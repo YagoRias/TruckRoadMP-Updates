@@ -565,6 +565,14 @@ int wmain(int argc, wchar_t* argv[]) {
         success = LaunchSuspendedAndInject(cfg);
     }
 
+    if (success && hSharedMem) {
+        // Keep shared memory mapping alive briefly while target process starts up
+        Sleep(4000);
+        CloseHandle(hSharedMem);
+    } else if (hSharedMem) {
+        CloseHandle(hSharedMem);
+    }
+
     HelperLog(L"[Status] Operation finished with result: " + std::wstring(success ? L"SUCCESS" : L"FAILED"));
     return success ? 0 : 1;
 }

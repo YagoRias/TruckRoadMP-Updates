@@ -987,7 +987,7 @@ function detectCheatProcess() {
     });
 }
 
-const LAUNCHER_VERSION = 'v0.2.6';
+const LAUNCHER_VERSION = 'v0.2.7';
 
 function getSecureUpdateToken() {
     if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
@@ -1548,18 +1548,68 @@ ipcMain.handle('launch-game', async (_event, gameType) => {
         ];
 
         debugLog(`[Launcher] Executing: ${activeHelperExe} ${helperArgs.join(' ')}`);
+        let helperFailed = false;
         execFile(activeHelperExe, helperArgs, { cwd: BIN_DIR, env: childEnv, windowsHide: true }, (err, stdout, stderr) => {
-            if (err) debugLog(`[GameHelper Error]: ${err.message}`);
+            if (err) {
+                helperFailed = true;
+                debugLog(`[GameHelper Error]: ${err.message}`);
+            }
             if (stdout) debugLog(`[GameHelper Output]: ${stdout}`);
             if (stderr) debugLog(`[GameHelper Stderr]: ${stderr}`);
         });
 
-        // Wait up to 30 seconds for the suspended process to resume and appear in task manager
-        for (let i = 0; i < 30; i++) {
+        // Wait up to 15 seconds for the suspended process to resume and appear in task manager
+        let gameStarted = false;
+        for (let i = 0; i < 15; i++) {
             await new Promise(r => setTimeout(r, 1000));
             if (await isProcessRunning(procName)) {
+                gameStarted = true;
                 break;
             }
+            if (helperFailed && i >= 2) {
+                break;
+            }
+        }
+
+        // Fallback: if direct suspended launch did not start the game, launch via Steam protocol and attach
+        if (!gameStarted) {
+            debugLog(`[Launcher] Direct suspend launch did not start ${procName}. Triggering Steam fallback: steam://rungameid/${appId}//-nointro%20-rdevice%20dx11`);
+            try {
+                shell.openExternal(`steam://rungameid/${appId}//-nointro%20-rdevice%20dx11`);
+            } catch (_) {}
+
+            for (let i = 0; i < 20; i++) {
+                await new Promise(r => setTimeout(r, 1000));
+                if (await isProcessRunning(procName)) {
+                    gameStarted = true;
+                    await new Promise(r => setTimeout(r, 1500));
+                    const attachArgs = [
+                        '-mode', 'attach',
+                        '-dll', CLIENT_DLL,
+                        '-user', session.user.username,
+                        '-steamid', activeSteamId,
+                        '-ticket', ticketVal,
+                        '-server', appConfig.serverHost || 'olivia.hidencloud.com',
+                        '-port', String(appConfig.serverPort || 24699)
+                    ];
+                    if (targetExe) attachArgs.push('-game', targetExe);
+                    execFile(activeHelperExe, attachArgs, { cwd: BIN_DIR, env: childEnv, windowsHide: true }, (err2) => {
+                        if (err2) debugLog(`[GameHelper Attach Fallback Error]: ${err2.message}`);
+                    });
+                    break;
+                }
+            }
+        }
+
+        if (!gameStarted) {
+            const failMsg = 'Oyun başlatılamadı! Lütfen Steam\'in açık olduğundan emin olun veya oyunu Steam\'den açıp tekrar OYNA\'ya basın.';
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('game-status-update', {
+                    state: 'error',
+                    message: failMsg
+                });
+            }
+            return { success: false, error: failMsg };
         }
     } else {
         // Game is already running: attach
