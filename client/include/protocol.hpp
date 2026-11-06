@@ -1,0 +1,155 @@
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+namespace TruckRoad {
+
+constexpr uint32_t MAGIC_HEADER = 0x504D5254; // "TRMP"
+constexpr uint16_t PROTOCOL_VERSION = 1;
+
+// Vehicle & Light Flags
+constexpr uint32_t FLAG_BLINKER_LEFT    = 1 << 0;
+constexpr uint32_t FLAG_BLINKER_RIGHT   = 1 << 1;
+constexpr uint32_t FLAG_LIGHTS_PARKING  = 1 << 2;
+constexpr uint32_t FLAG_LIGHTS_BEAM_LOW = 1 << 3;
+constexpr uint32_t FLAG_LIGHTS_BEAM_HIGH= 1 << 4;
+constexpr uint32_t FLAG_LIGHTS_BEACON   = 1 << 5;
+constexpr uint32_t FLAG_LIGHTS_BRAKE    = 1 << 6;
+constexpr uint32_t FLAG_LIGHTS_REVERSE  = 1 << 7;
+constexpr uint32_t FLAG_LIGHTS_HAZARD   = 1 << 8;
+constexpr uint32_t FLAG_TRAILER_ATTACHED= 1 << 9;
+constexpr uint32_t FLAG_HORN            = 1 << 10;
+constexpr uint32_t FLAG_AIR_HORN        = 1 << 11;
+constexpr uint32_t FLAG_WIPERS          = 1 << 12;
+constexpr uint32_t FLAG_IN_NCZ          = 1 << 13; // Inside No Collision Zone (Company/Service/Port)
+constexpr uint32_t FLAG_GHOST_MODE      = 1 << 14; // Temporary Spawn/Teleport Ghost Protection
+
+enum class PacketType : uint8_t {
+    HandshakeRequest  = 0x01,
+    HandshakeResponse = 0x02,
+    Ping              = 0x03,
+    Pong              = 0x04,
+    PlayerSync        = 0x05,
+    PlayerSpawn       = 0x06,
+    PlayerDespawn     = 0x07,
+    ChatMessage       = 0x08,
+    Disconnect        = 0x09,
+    VoiceData         = 0x0A,
+    AdminCommand      = 0x0B,
+    Unknown           = 0xFF
+};
+
+enum class AdminAction : uint8_t {
+    Kick = 1,
+    Ban  = 2,
+    TPR  = 3,
+    TPRK = 4
+};
+
+enum class HandshakeStatusCode : uint8_t {
+    Ok              = 0,
+    VersionMismatch = 1,
+    ServerFull      = 2,
+    Banned          = 3,
+    InvalidName     = 4
+};
+
+#pragma pack(push, 1)
+
+struct VoicePacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x0A
+    uint32_t sender_id;
+    uint32_t sequence;
+    uint16_t data_len;
+    uint8_t  audio_payload[960]; // 16-bit 16kHz PCM audio chunk, ~30ms
+};
+
+struct HandshakeRequestPacket {
+    uint32_t magic;             // 0x504D5254
+    uint8_t  packet_type;       // 0x01
+    uint16_t protocol_version;  // 1
+    uint64_t steam_id;
+    char     player_name[32];
+};
+
+struct HandshakeResponsePacket {
+    uint32_t magic;             // 0x504D5254
+    uint8_t  packet_type;       // 0x02
+    uint8_t  status;            // 0=OK
+    uint32_t assigned_player_id;
+    uint8_t  tick_rate;
+    uint16_t aoi_radius_m;
+    char     server_name[48];
+};
+
+struct PlayerSyncPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x05
+    uint32_t player_id;         // Assigned by server
+    uint32_t sequence;          // Incrementing counter
+    uint32_t timestamp_ms;      // Local game time
+    double   pos_x;             // ETS2 World coordinates
+    double   pos_y;             // Altitude / Height
+    double   pos_z;
+    float    heading;           // Yaw (steering orientation)
+    float    pitch;
+    float    roll;
+    float    speed_kph;         // Vehicle speed in km/h
+    float    steer_angle;       // Normalized steer (-1.0 to +1.0)
+    uint32_t flags;             // Bitflags for lights/signals/trailer
+    char     truck_model_id[16];// e.g. "scania_s"
+};
+
+struct PlayerSpawnPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x06
+    uint32_t player_id;
+    uint64_t steam_id;
+    char     player_name[32];
+    char     truck_model[32];
+    char     trailer_model[32];
+    double   initial_pos_x;
+    double   initial_pos_y;
+    double   initial_pos_z;
+    float    initial_heading;
+};
+
+struct PlayerDespawnPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x07
+    uint32_t player_id;
+};
+
+struct ChatPacket {
+    uint32_t magic;             // 0x504D5254
+    uint8_t  packet_type;       // 0x08
+    uint8_t  channel;           // 0=Global, 1=Local, 2=System
+    uint32_t sender_id;
+    char     sender_name[24];
+    char     message[128];
+};
+
+struct PingPongPacket {
+    uint32_t magic;             // 0x504D5254
+    uint8_t  packet_type;       // 0x03 (Ping) or 0x04 (Pong)
+    uint32_t sequence;
+    uint64_t timestamp_ms;
+};
+
+struct AdminCommandPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x0B (AdminCommand)
+    uint64_t admin_steam_id;
+    uint8_t  action_type;       // 1=Kick, 2=Ban, 3=TPR, 4=TPRK
+    uint64_t target_steam_id;
+    uint32_t target_player_id;
+    uint32_t duration_seconds;  // 0 for permanent, or seconds for temporary ban
+    char     reason[64];
+};
+
+#pragma pack(pop)
+
+} // namespace TruckRoad

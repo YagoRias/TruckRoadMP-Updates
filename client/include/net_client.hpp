@@ -1,0 +1,133 @@
+#pragma once
+
+#include "protocol.hpp"
+#include "telemetry.hpp"
+
+#include <string>
+#include <vector>
+#include <mutex>
+#include <atomic>
+#include <thread>
+#include <chrono>
+#include <unordered_map>
+#include <unordered_set>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+namespace TruckRoad {
+
+struct RemotePlayer {
+    uint32_t id = 0;
+    uint64_t steam_id = 0;
+    std::string name;
+    std::string tag; // Optional extracted clan/VTC tag
+    PlayerSyncPacket last_sync{};
+    float distance_m = 0.0f;
+    uint32_t ping_ms = 45;
+    bool is_muted = false;
+    std::chrono::steady_clock::time_point last_updated;
+
+    uint32_t get_permanent_truckroad_id() const {
+        if (steam_id > 76561197960265728ULL) {
+            return static_cast<uint32_t>(steam_id - 76561197960265728ULL);
+        }
+        if (steam_id != 0) {
+            return static_cast<uint32_t>(steam_id & 0x7FFFFFFF);
+        }
+        uint32_t hash = 5381;
+        for (char c : name) hash = ((hash << 5) + hash) + static_cast<uint8_t>(c);
+        return (hash & 0x7FFFFFFF);
+    }
+};
+
+struct ChatEntry {
+    uint8_t channel = 0;
+    uint32_t sender_id = 0;
+    std::string sender_name;
+    std::string text;
+    std::string time_str;
+};
+
+class NetworkClient {
+public:
+    NetworkClient();
+    ~NetworkClient();
+
+    bool start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id = 76561198000000000ULL);
+    void stop();
+
+    bool is_connected() const { return m_connected.load(); }
+    uint32_t get_local_player_id() const { return m_local_player_id.load(); }
+    uint32_t get_ping_ms() const { return m_ping_ms.load(); }
+    std::string get_server_name() const { return m_server_name; }
+    uint64_t get_steam_id() const { return m_steam_id; }
+    uint8_t get_tick_rate() const { return m_tick_rate.load(); }
+    uint32_t get_sync_interval_us() const {
+        uint8_t hz = m_tick_rate.load();
+        if (hz == 0) hz = 60;
+        return 1000000 / hz;
+    }
+
+    uint32_t get_local_truckroad_id() const {
+        if (m_steam_id > 76561197960265728ULL) {
+            return static_cast<uint32_t>(m_steam_id - 76561197960265728ULL);
+        }
+        if (m_steam_id != 0) {
+            return static_cast<uint32_t>(m_steam_id & 0x7FFFFFFF);
+        }
+        return 100000 + m_local_player_id.load();
+    }
+
+    void set_player_muted(uint32_t player_id, bool muted);
+    bool is_player_muted(uint32_t player_id);
+
+    void send_sync(const VehicleTelemetryData& data);
+    void send_chat(uint8_t channel, const std::string& message);
+    void send_voice(const uint8_t* audio_payload, uint16_t length);
+    void send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason);
+    void add_local_system_chat(const std::string& message);
+
+    std::vector<RemotePlayer> get_players_snapshot(double local_x, double local_y, double local_z);
+    void get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z);
+    std::vector<ChatEntry> get_chat_history();
+
+private:
+    void network_thread_func();
+    void send_handshake();
+    void send_ping();
+
+    std::string m_host;
+    uint16_t m_port = 7777;
+    std::string m_player_name;
+    uint64_t m_steam_id = 76561198000000000ULL;
+    std::string m_server_name;
+
+    std::atomic<bool> m_running{false};
+    std::atomic<bool> m_connected{false};
+    std::atomic<uint32_t> m_local_player_id{0};
+    std::atomic<uint32_t> m_ping_ms{0};
+    std::atomic<uint8_t> m_tick_rate{60};
+    std::atomic<double> m_local_pos_x{0.0};
+    std::atomic<double> m_local_pos_y{0.0};
+    std::atomic<double> m_local_pos_z{0.0};
+    std::atomic<bool> m_has_local_pos{false};
+    uint32_t m_sequence = 0;
+
+    SOCKET m_socket = INVALID_SOCKET;
+    sockaddr_in m_server_addr{};
+    std::mutex m_send_mutex;
+
+    std::thread m_worker_thread;
+    std::mutex m_players_mutex;
+    std::unordered_map<uint32_t, RemotePlayer> m_players;
+
+    std::mutex m_chat_mutex;
+    std::vector<ChatEntry> m_chat_history;
+
+    std::mutex m_muted_mutex;
+    std::unordered_set<uint32_t> m_muted_players;
+
+    std::chrono::steady_clock::time_point m_last_ping_sent;
+};
+
+} // namespace TruckRoad

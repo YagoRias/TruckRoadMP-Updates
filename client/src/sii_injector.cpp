@@ -1,0 +1,261 @@
+#include "sii_injector.hpp"
+#include <windows.h>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+#include <vector>
+#include <filesystem>
+
+namespace TruckRoad {
+
+static std::string ToCleanSiiIdentifier(const std::string& input) {
+    std::string out;
+    for (char c : input) {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            out.push_back(c);
+        } else if (c >= 'A' && c <= 'Z') {
+            out.push_back(static_cast<char>(tolower(c)));
+        } else if (c == '_' || c == '.') {
+            out.push_back(c);
+        } else if (c == ' ' || c == '-') {
+            out.push_back('_');
+        }
+    }
+    if (out.empty()) out = "default";
+    return out;
+}
+
+bool SiiInjector::inject_job(const JobContract& job, std::string& out_msg) {
+    m_active_job = job;
+    m_has_active_job = true;
+
+    // 1. Write to high-speed shared memory buffer for companion hook & telemetry
+    bool shm_ok = write_shared_memory(job);
+
+    // 2. Discover ETS2 User Profile and Document Paths
+    char user_profile[MAX_PATH] = { 0 };
+    std::string ets2_dir;
+    if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) > 0) {
+        ets2_dir = std::string(user_profile) + "\\Documents\\Euro Truck Simulator 2";
+    }
+
+    bool file_ok = false;
+    int saves_injected = 0;
+
+    if (!ets2_dir.empty() && std::filesystem::exists(ets2_dir)) {
+        // 3. Write active job SII manifest in ETS2 root
+        file_ok = write_sii_save_manifest(job, ets2_dir);
+
+        // 4. Scan profiles and steam_profiles for quicksave / autosave game.sii
+        std::vector<std::string> profile_folders = {
+            ets2_dir + "\\profiles",
+            ets2_dir + "\\steam_profiles"
+        };
+
+        for (const auto& p_dir : profile_folders) {
+            if (!std::filesystem::exists(p_dir)) continue;
+
+            try {
+                for (const auto& entry : std::filesystem::directory_iterator(p_dir)) {
+                    if (entry.is_directory()) {
+                        std::string save_dir = entry.path().string() + "\\save";
+                        if (!std::filesystem::exists(save_dir)) continue;
+
+                        std::string quicksave = save_dir + "\\quicksave\\game.sii";
+                        if (std::filesystem::exists(quicksave)) {
+                            if (inject_into_game_sii(quicksave, job)) {
+                                saves_injected++;
+                            }
+                        }
+
+                        std::string autosave = save_dir + "\\autosave\\game.sii";
+                        if (std::filesystem::exists(autosave)) {
+                            if (inject_into_game_sii(autosave, job)) {
+                                saves_injected++;
+                            }
+                        }
+                    }
+                }
+            } catch (...) {}
+        }
+    }
+
+    // 5. Write live job JSON in launcher directory
+    char app_data[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", app_data, sizeof(app_data)) > 0) {
+        std::string json_dir = std::string(app_data) + "\\truckroad-launcher";
+        std::filesystem::create_directories(json_dir);
+        std::string job_json = json_dir + "\\active_job.json";
+        std::ofstream ofs(job_json, std::ios::trunc);
+        if (ofs.is_open()) {
+            ofs << "{\n"
+                << "  \"cargoName\": \"" << job.cargo_name << "\",\n"
+                << "  \"cargoId\": \"" << job.cargo_id << "\",\n"
+                << "  \"weightTons\": " << job.weight_tons << ",\n"
+                << "  \"sourceCity\": \"" << job.source_city << "\",\n"
+                << "  \"sourceCompany\": \"" << job.source_company << "\",\n"
+                << "  \"destinationCity\": \"" << job.destination_city << "\",\n"
+                << "  \"destinationCompany\": \"" << job.destination_company << "\",\n"
+                << "  \"urgency\": " << job.urgency << ",\n"
+                << "  \"trailerModel\": \"" << job.trailer_model << "\",\n"
+                << "  \"teleportLoadingBay\": " << (job.teleport_loading_bay ? "true" : "false") << ",\n"
+                << "  \"active\": true\n"
+                << "}\n";
+        }
+    }
+
+    std::ostringstream ss;
+    ss << "İş başarıyla atandı! [Kargo: " << job.cargo_name << " (" << job.weight_tons << " t) | "
+       << job.source_city << " (" << job.source_company << ") -> "
+       << job.destination_city << " (" << job.destination_company << ")]";
+
+    if (saves_injected > 0) {
+        ss << " | " << saves_injected << " save profiline yüklendi.";
+    } else {
+        ss << " | Shared memory & SII hazırlandı.";
+    }
+
+    out_msg = ss.str();
+    return true;
+}
+
+bool SiiInjector::get_active_job(JobContract& out_job) {
+    if (m_has_active_job) {
+        out_job = m_active_job;
+        return true;
+    }
+    return false;
+}
+
+void SiiInjector::clear_job() {
+    m_has_active_job = false;
+    m_active_job = JobContract{};
+
+    HANDLE hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\TruckRoad_JobDispatcher");
+    if (hMap) {
+        auto* data = reinterpret_cast<SharedMemoryJobData*>(MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, sizeof(SharedMemoryJobData)));
+        if (data) {
+            data->active = 0;
+            UnmapViewOfFile(data);
+        }
+        CloseHandle(hMap);
+    }
+}
+
+bool SiiInjector::write_shared_memory(const JobContract& job) {
+    HANDLE hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedMemoryJobData), "Local\\TruckRoad_JobDispatcher");
+    if (!hMap) {
+        hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\TruckRoad_JobDispatcher");
+    }
+    if (!hMap) return false;
+
+    auto* data = reinterpret_cast<SharedMemoryJobData*>(MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, sizeof(SharedMemoryJobData)));
+    if (!data) {
+        CloseHandle(hMap);
+        return false;
+    }
+
+    memset(data, 0, sizeof(SharedMemoryJobData));
+    data->magic = 0x54524A42; // "TRJB"
+    data->version = 1;
+    strncpy_s(data->source_city, job.source_city.c_str(), sizeof(data->source_city) - 1);
+    strncpy_s(data->source_company, job.source_company.c_str(), sizeof(data->source_company) - 1);
+    strncpy_s(data->dest_city, job.destination_city.c_str(), sizeof(data->dest_city) - 1);
+    strncpy_s(data->dest_company, job.destination_company.c_str(), sizeof(data->dest_company) - 1);
+    strncpy_s(data->cargo_name, job.cargo_name.c_str(), sizeof(data->cargo_name) - 1);
+    strncpy_s(data->cargo_id, job.cargo_id.c_str(), sizeof(data->cargo_id) - 1);
+    data->weight_tons = job.weight_tons;
+    data->urgency = static_cast<uint32_t>(job.urgency);
+    strncpy_s(data->trailer_model, job.trailer_model.c_str(), sizeof(data->trailer_model) - 1);
+    data->active = 1;
+
+    UnmapViewOfFile(data);
+    // Keep hMap open for lifetime of client
+    return true;
+}
+
+bool SiiInjector::write_sii_save_manifest(const JobContract& job, const std::string& ets2_docs_dir) {
+    std::string sii_path = ets2_docs_dir + "\\truckroad_job.sii";
+    std::ofstream ofs(sii_path, std::ios::trunc);
+    if (!ofs.is_open()) return false;
+
+    std::string clean_src_comp = ToCleanSiiIdentifier(job.source_company);
+    std::string clean_src_city = ToCleanSiiIdentifier(job.source_city);
+    std::string clean_dst_comp = ToCleanSiiIdentifier(job.destination_company);
+    std::string clean_dst_city = ToCleanSiiIdentifier(job.destination_city);
+    std::string clean_cargo = ToCleanSiiIdentifier(job.cargo_id.empty() ? job.cargo_name : job.cargo_id);
+
+    ofs << "SiiNunit\n"
+        << "{\n"
+        << "job_offer_data : _nameless.truckroad.job {\n"
+        << " target: \"company.volatile." << clean_dst_comp << "." << clean_dst_city << "\"\n"
+        << " expiration_time: nil\n"
+        << " urgency: " << job.urgency << "\n"
+        << " shortest_distance_km: 840\n"
+        << " ferry_time: 0\n"
+        << " ferry_price: 0\n"
+        << " cargo: \"cargo." << clean_cargo << "\"\n"
+        << " company_truck: \"\"\n"
+        << " trailer_variant: \"default\"\n"
+        << " trailer_definition: \"trailer." << ToCleanSiiIdentifier(job.trailer_model) << "\"\n"
+        << " units_count: " << static_cast<int>(job.weight_tons) << "\n"
+        << " fill_ratio: 1\n"
+        << " military_cargo: false\n"
+        << "}\n"
+        << "}\n";
+
+    return true;
+}
+
+bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobContract& job) {
+    std::ifstream ifs(file_path, std::ios::binary);
+    if (!ifs.is_open()) return false;
+
+    std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    ifs.close();
+
+    // Verify it is a valid plaintext / decrypted SII file
+    if (content.find("SiiNunit") == std::string::npos) {
+        return false;
+    }
+
+    std::string clean_dst_comp = ToCleanSiiIdentifier(job.destination_company);
+    std::string clean_dst_city = ToCleanSiiIdentifier(job.destination_city);
+    std::string clean_cargo = ToCleanSiiIdentifier(job.cargo_id.empty() ? job.cargo_name : job.cargo_id);
+
+    // If job already present in savegame, update target & cargo
+    size_t job_pos = content.find("job_offer_data");
+    if (job_pos != std::string::npos) {
+        std::ostringstream block;
+        block << "job_offer_data : _nameless.truckroad.job {\n"
+              << " target: \"company.volatile." << clean_dst_comp << "." << clean_dst_city << "\"\n"
+              << " expiration_time: nil\n"
+              << " urgency: " << job.urgency << "\n"
+              << " shortest_distance_km: 840\n"
+              << " ferry_time: 0\n"
+              << " ferry_price: 0\n"
+              << " cargo: \"cargo." << clean_cargo << "\"\n"
+              << " company_truck: \"\"\n"
+              << " trailer_variant: \"default\"\n"
+              << " trailer_definition: \"trailer." << ToCleanSiiIdentifier(job.trailer_model) << "\"\n"
+              << " units_count: " << static_cast<int>(job.weight_tons) << "\n"
+              << " fill_ratio: 1\n"
+              << " military_cargo: false\n"
+              << "}\n";
+
+        // Append active job definition before closing brace
+        size_t last_brace = content.rfind('}');
+        if (last_brace != std::string::npos) {
+            content.insert(last_brace, "\n" + block.str());
+            std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+            if (ofs.is_open()) {
+                ofs.write(content.data(), content.size());
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+} // namespace TruckRoad

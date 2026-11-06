@@ -1,0 +1,102 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+
+#include <winsock2.h>
+#include <windows.h>
+#include <mmsystem.h>
+
+namespace TruckRoad {
+
+class NetworkClient;
+
+class VoiceEngine {
+public:
+    static VoiceEngine& get();
+
+    bool initialize(NetworkClient* net = nullptr);
+    void shutdown();
+
+    void set_network_client(NetworkClient* net) { m_net = net; }
+    void set_typing_in_chat(bool typing) { m_typing_in_chat.store(typing); }
+    void set_volumes(float master_vol, float voice_vol);
+    void set_roger_beep(bool enabled) { m_roger_beep_enabled.store(enabled); }
+
+    // Audio Playback with distance attenuation and cutoff
+    void play_voice(uint32_t sender_id, const uint8_t* audio_data, uint16_t len, float distance_m = 0.0f);
+
+    // CB Radio Sound Effect (Transmission start & end squelch/roger beeps)
+    void radioBeepEffect(bool start);
+
+    // Live status queries for DirectX 11 UI Overlay
+    bool is_transmitting() const { return m_is_transmitting.load(); }
+    float get_transmit_level() const { return m_transmit_level.load(); }
+
+    bool is_receiving() const;
+    uint32_t get_active_speaker_id() const;
+    float get_receive_level() const { return m_receive_level.load(); }
+
+    bool is_player_speaking(uint32_t player_id) const;
+
+private:
+    VoiceEngine();
+    ~VoiceEngine();
+
+    void capture_thread_func();
+    void play_pcm_raw(const int16_t* samples, size_t count);
+    void generate_beeps();
+
+    NetworkClient* m_net = nullptr;
+    std::atomic<bool> m_initialized{false};
+    std::atomic<bool> m_running{false};
+    std::atomic<bool> m_mic_available{false};
+    std::atomic<bool> m_playback_available{false};
+    std::atomic<bool> m_typing_in_chat{false};
+    std::atomic<bool> m_is_transmitting{false};
+    std::atomic<float> m_transmit_level{0.0f};
+    std::atomic<float> m_receive_level{0.0f};
+
+    std::atomic<float> m_master_volume{80.0f};
+    std::atomic<float> m_voice_volume{85.0f};
+    std::atomic<bool> m_roger_beep_enabled{true};
+
+    // waveIn audio capture (16kHz 16-bit mono PCM)
+    HWAVEIN m_hWaveIn = nullptr;
+    HANDLE m_hWaveInEvent = nullptr;
+    std::thread m_capture_thread;
+
+    static constexpr size_t CAPTURE_BUFFERS = 4;
+    static constexpr size_t CHUNK_SAMPLES = 480; // 30ms @ 16kHz
+    static constexpr size_t CHUNK_BYTES = CHUNK_SAMPLES * sizeof(int16_t); // 960 bytes
+
+    WAVEHDR m_inHeaders[CAPTURE_BUFFERS]{};
+    int16_t m_inBuffers[CAPTURE_BUFFERS][CHUNK_SAMPLES]{};
+
+    // waveOut audio playback
+    HWAVEOUT m_hWaveOut = nullptr;
+    HANDLE m_hWaveOutEvent = nullptr;
+
+    static constexpr size_t PLAYBACK_BUFFERS = 16;
+    WAVEHDR m_outHeaders[PLAYBACK_BUFFERS]{};
+    int16_t m_outBuffers[PLAYBACK_BUFFERS][CHUNK_SAMPLES]{};
+    size_t m_outBufferIndex = 0;
+    std::mutex m_play_mutex;
+
+    // Speaker tracking
+    mutable std::mutex m_speakers_mutex;
+    std::unordered_map<uint32_t, uint64_t> m_speaker_ticks;
+    std::atomic<uint32_t> m_last_speaker_id{0};
+    std::atomic<uint64_t> m_last_speaker_tick{0};
+
+    // Pre-synthesized Roger Beep sounds
+    std::vector<int16_t> m_start_beep;
+    std::vector<int16_t> m_end_beep;
+};
+
+} // namespace TruckRoad

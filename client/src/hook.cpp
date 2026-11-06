@@ -1,0 +1,520 @@
+#include "hook.hpp"
+#include "gui.hpp"
+#include "net_client.hpp"
+#include "telemetry.hpp"
+#include "session_shared.hpp"
+#include "vehicle_manager.hpp"
+#include "voice_chat.hpp"
+#include "dynamic_scanner.hpp"
+
+#include "MinHook.h"
+#include "imgui.h"
+#include "backends/imgui_impl_win32.h"
+#include "backends/imgui_impl_dx11.h"
+
+#include <chrono>
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <cmath>
+
+#include <vector>
+
+static std::vector<std::string> GetHookLogPaths() {
+    std::vector<std::string> paths;
+    paths.push_back("truckroad_client.log");
+
+    char userProfile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", userProfile, sizeof(userProfile)) > 0) {
+        paths.push_back(std::string(userProfile) + "\\Desktop\\truckroad_client.log");
+    }
+
+    char appData[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+        paths.push_back(std::string(appData) + "\\truckroad-launcher\\client.log");
+    }
+
+    return paths;
+}
+
+static void HookLog(const std::string& msg) {
+    auto now = std::chrono::system_clock::now();
+    std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    char timeBuf[32] = { 0 };
+    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+
+    std::string formatted = "[" + std::string(timeBuf) + "] [Hook] " + msg;
+
+    for (const auto& p : GetHookLogPaths()) {
+        try {
+            std::ofstream ofs(p, std::ios::app);
+            if (ofs.is_open()) {
+                ofs << formatted << std::endl;
+            }
+        } catch (...) {}
+    }
+}
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+namespace TruckRoad {
+
+typedef HRESULT(__stdcall* Present_t)(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
+typedef HRESULT(__stdcall* ResizeBuffers_t)(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags);
+
+static Present_t oPresent = nullptr;
+static ResizeBuffers_t oResizeBuffers = nullptr;
+static WNDPROC oWndProc = nullptr;
+
+static HWND g_hwnd = nullptr;
+static ID3D11Device* g_d3d_device = nullptr;
+static ID3D11DeviceContext* g_d3d_context = nullptr;
+static ID3D11RenderTargetView* g_main_render_target = nullptr;
+
+static bool g_initialized = false;
+static GuiOverlay g_gui;
+static NetworkClient g_net_client;
+static TelemetryReader g_telemetry_reader;
+static VehicleTelemetryData g_telemetry_data;
+
+static std::chrono::steady_clock::time_point g_last_sync_time = std::chrono::steady_clock::now();
+
+LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    if (g_initialized) {
+        // Alt-Tab / Focus loss handling: Ensure cursor is unclipped when game loses focus
+        if (uMsg == WM_ACTIVATE || uMsg == WM_ACTIVATEAPP || uMsg == WM_KILLFOCUS) {
+            bool losing_focus = (uMsg == WM_KILLFOCUS) ||
+                                (uMsg == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE) ||
+                                (uMsg == WM_ACTIVATEAPP && wParam == FALSE);
+            if (losing_focus) {
+                ClipCursor(nullptr);
+                ImGui::GetIO().MouseDrawCursor = false;
+            }
+        }
+
+        if (uMsg == WM_KEYDOWN) {
+            if (wParam == VK_TAB) {
+                // Ignore repeated key events from Windows key repeat delay
+                if (lParam & (1 << 30)) {
+                    return true;
+                }
+
+                // If game is explicitly paused (F1), let ETS2 handle pause normally
+                if (g_telemetry_data.game_paused) {
+                    if (g_gui.is_tab_open() || g_gui.is_modal_open()) {
+                        g_gui.set_tab_open(false);
+                        g_gui.close_all_modals();
+                        g_gui.set_cursor_mode(false);
+                    }
+                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
+                }
+
+                // TAB is a true TOGGLE: Press once to open & stay open with cursor free; press again to close!
+                if (g_gui.is_tab_open()) {
+                    g_gui.set_tab_open(false);
+                    g_gui.close_all_modals();
+                    g_gui.set_cursor_mode(false);
+                } else {
+                    g_gui.set_tab_open(true);
+                    g_gui.set_cursor_mode(true);
+                }
+                return true;
+            } else if (wParam == 'T' || wParam == 't' || wParam == 'Y' || wParam == 'y') {
+                if (g_telemetry_data.game_paused) {
+                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
+                }
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open()) {
+                    g_gui.set_chat_open(true);
+                    g_gui.set_cursor_mode(true);
+                    return true;
+                }
+            } else if (wParam == VK_ESCAPE) {
+                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open()) {
+                    g_gui.set_tab_open(false);
+                    g_gui.set_chat_open(false);
+                    g_gui.close_all_modals();
+                    g_gui.set_cursor_mode(false);
+                    return true;
+                }
+            }
+        } else if (uMsg == WM_KEYUP) {
+            if (wParam == VK_TAB) {
+                if (g_telemetry_data.game_paused) {
+                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
+                }
+                // Never auto-close on keyup; TAB stays open until pressed again or ESC!
+                return true;
+            }
+        }
+
+        // Pass message to Dear ImGui handler first
+        if (ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam)) {
+            return true;
+        }
+
+        ImGuiIO& io = ImGui::GetIO();
+        bool in_menu = g_gui.is_tab_open() ||
+                       g_gui.is_chat_open() ||
+                       g_gui.is_settings_open() ||
+                       g_gui.is_modal_open();
+
+        if (in_menu) {
+            // Free Windows cursor from any game-window constraint
+            ClipCursor(nullptr);
+            io.MouseDrawCursor = true;
+
+            // Block RawInput (WM_INPUT) so ETS2 camera does not rotate or steer while player uses menus
+            if (uMsg == WM_INPUT) {
+                DefWindowProc(hWnd, uMsg, wParam, lParam);
+                return 0;
+            }
+
+            // Ensure arrow cursor is displayed
+            if (uMsg == WM_SETCURSOR) {
+                SetCursor(LoadCursor(NULL, IDC_ARROW));
+                return true;
+            }
+
+            // Block all mouse events from reaching ETS2 while interacting with ImGui
+            if (uMsg == WM_MOUSEMOVE || uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP ||
+                uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP || uMsg == WM_MBUTTONDOWN ||
+                uMsg == WM_MBUTTONUP || uMsg == WM_MOUSEWHEEL || uMsg == WM_MOUSEHWHEEL) {
+                return true;
+            }
+        } else {
+            io.MouseDrawCursor = false;
+        }
+    }
+
+    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
+}
+
+static void CreateRenderTarget(IDXGISwapChain* pSwapChain) {
+    if (!pSwapChain || !g_d3d_device) {
+        HookLog("CreateRenderTarget skipped: swapchain or g_d3d_device is null");
+        return;
+    }
+    ID3D11Texture2D* pBackBuffer = nullptr;
+    HRESULT hr = pSwapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer));
+    if (SUCCEEDED(hr) && pBackBuffer) {
+        hr = g_d3d_device->CreateRenderTargetView(pBackBuffer, nullptr, &g_main_render_target);
+        pBackBuffer->Release();
+        if (FAILED(hr)) {
+            HookLog("CreateRenderTargetView failed! hr: " + std::to_string(hr));
+        } else {
+            HookLog("CreateRenderTargetView succeeded.");
+        }
+    } else {
+        HookLog("pSwapChain->GetBuffer(0) failed! hr: " + std::to_string(hr));
+    }
+}
+
+static void CleanupRenderTarget() {
+    if (g_d3d_context) {
+        ID3D11RenderTargetView* nullViews[] = { nullptr };
+        g_d3d_context->OMSetRenderTargets(1, nullViews, nullptr);
+    }
+    if (g_main_render_target) {
+        g_main_render_target->Release();
+        g_main_render_target = nullptr;
+        HookLog("CleanupRenderTarget released g_main_render_target.");
+    }
+}
+
+HRESULT __stdcall HookedResizeBuffers(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags) {
+    HookLog("HookedResizeBuffers called: " + std::to_string(Width) + "x" + std::to_string(Height));
+    CleanupRenderTarget();
+    if (g_initialized && ImGui::GetCurrentContext()) {
+        ImGui_ImplDX11_InvalidateDeviceObjects();
+    }
+    HRESULT hr = oResizeBuffers ? oResizeBuffers(pSwapChain, BufferCount, Width, Height, NewFormat, SwapChainFlags) : E_FAIL;
+    if (SUCCEEDED(hr)) {
+        CreateRenderTarget(pSwapChain);
+        if (g_initialized && ImGui::GetCurrentContext()) {
+            ImGui_ImplDX11_CreateDeviceObjects();
+        }
+    }
+    return hr;
+}
+
+static double g_session_distance_km = 0.0;
+static auto g_last_calc_time = std::chrono::steady_clock::now();
+static auto g_last_save_time = std::chrono::steady_clock::now();
+static double g_prev_pos_x = 0.0;
+static double g_prev_pos_z = 0.0;
+static bool g_has_prev_pos = false;
+
+static void UpdateSessionDistance(const VehicleTelemetryData& tel) {
+    auto now = std::chrono::steady_clock::now();
+    double dt = std::chrono::duration<double>(now - g_last_calc_time).count();
+    g_last_calc_time = now;
+
+    bool is_moving = false;
+
+    if (tel.connected && !tel.game_paused) {
+        if (tel.speed_kph > 1.5f && dt > 0.0 && dt < 1.0) {
+            double delta_km = (tel.speed_kph / 3600.0) * dt;
+            if (delta_km > 0.0 && delta_km < 0.1) {
+                g_session_distance_km += delta_km;
+                is_moving = true;
+            }
+        } else if (tel.speed_kph <= 0.0f && std::abs(tel.pos_x) > 0.001 && std::abs(tel.pos_z) > 0.001) {
+            if (g_has_prev_pos) {
+                double dx = tel.pos_x - g_prev_pos_x;
+                double dz = tel.pos_z - g_prev_pos_z;
+                double dist_m = std::sqrt(dx * dx + dz * dz);
+                if (dist_m > 0.1 && dist_m < 80.0) {
+                    double speed_calc_kph = (dt > 0.0) ? (dist_m / dt) * 3.6 : 0.0;
+                    if (speed_calc_kph > 1.5) {
+                        g_session_distance_km += (dist_m / 1000.0);
+                        is_moving = true;
+                    }
+                }
+            }
+            g_prev_pos_x = tel.pos_x;
+            g_prev_pos_z = tel.pos_z;
+            g_has_prev_pos = true;
+        }
+    }
+
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - g_last_save_time).count() >= 1000) {
+        g_last_save_time = now;
+        char appData[MAX_PATH] = { 0 };
+        if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+            std::string sessionFile = std::string(appData) + "\\truckroad-launcher\\live_session.json";
+            std::ofstream ofs(sessionFile, std::ios::trunc);
+            if (ofs.is_open()) {
+                ofs << "{\n"
+                    << "  \"sessionDistanceKm\": " << g_session_distance_km << ",\n"
+                    << "  \"speedKph\": " << tel.speed_kph << ",\n"
+                    << "  \"isMoving\": " << (is_moving ? "true" : "false") << ",\n"
+                    << "  \"connected\": " << (tel.connected ? "true" : "false") << "\n"
+                    << "}\n";
+            }
+        }
+    }
+}
+
+HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags) {
+    if (!g_initialized) {
+        if (SUCCEEDED(pSwapChain->GetDevice(IID_PPV_ARGS(&g_d3d_device)))) {
+            g_d3d_device->GetImmediateContext(&g_d3d_context);
+
+            DXGI_SWAP_CHAIN_DESC sd;
+            pSwapChain->GetDesc(&sd);
+            g_hwnd = sd.OutputWindow;
+
+            CreateRenderTarget(pSwapChain);
+
+            ImGui::CreateContext();
+            g_gui.initialize();
+            RemoteVehicleManager::get().initialize();
+
+            ImGui_ImplWin32_Init(g_hwnd);
+            ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context);
+
+            oWndProc = (WNDPROC)SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)HookedWndProc);
+
+            // Read authenticated session data from gamehelper.exe via shared memory
+            std::string serverHost = "olivia.hidencloud.com";
+            uint16_t serverPort = 24699;
+            std::string playerName = "Trucker_01";
+            uint64_t steamId = 76561198000000000ULL;
+
+            HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+            if (hMap) {
+                auto* pSession = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
+                if (pSession && pSession->magic == TRMP_MAGIC) {
+                    if (pSession->username[0] != '\0') playerName = pSession->username;
+                    if (pSession->server_host[0] != '\0') serverHost = pSession->server_host;
+                    if (pSession->server_port > 0) serverPort = pSession->server_port;
+                    if (pSession->steam_id != 0) steamId = pSession->steam_id;
+                }
+                if (pSession) UnmapViewOfFile(pSession);
+                CloseHandle(hMap);
+            } else {
+                // Fallback to environment variables
+                char buf[128];
+                if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
+                if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
+                if (GetEnvironmentVariableA("TRMP_SERVER_PORT", buf, sizeof(buf)) > 0) serverPort = static_cast<uint16_t>(std::atoi(buf));
+                if (GetEnvironmentVariableA("TRMP_STEAM_ID", buf, sizeof(buf)) > 0) steamId = std::strtoull(buf, nullptr, 10);
+            }
+
+            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort));
+            g_gui.set_driver_name(playerName);
+            g_gui.set_server_target(serverHost, serverPort);
+            g_gui.set_telemetry_reader(&g_telemetry_reader);
+
+            // Connect to dedicated server with verified identity
+            bool netOk = g_net_client.start(serverHost, serverPort, playerName, steamId);
+            VoiceEngine::get().initialize(&g_net_client);
+            HookLog(std::string("Network client start result: ") + (netOk ? "OK" : "FAILED"));
+
+            g_initialized = true;
+            HookLog("DirectXHook HookedPresent initialized successfully for: " + playerName);
+        } else {
+            return oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : E_FAIL;
+        }
+    }
+
+    if (!g_main_render_target) {
+        CreateRenderTarget(pSwapChain);
+    }
+
+    // 1. Read game telemetry & position
+    g_telemetry_reader.update(g_telemetry_data);
+    UpdateSessionDistance(g_telemetry_data);
+
+    // 2. Transmit sync packet at 60 Hz (dynamic based on server tick rate, 16.6ms at 60Hz)
+    auto now = std::chrono::steady_clock::now();
+    uint32_t interval_us = g_net_client.get_sync_interval_us();
+    if (std::chrono::duration_cast<std::chrono::microseconds>(now - g_last_sync_time).count() >= interval_us) {
+        g_last_sync_time = now;
+        if (!g_telemetry_data.game_paused) {
+            g_net_client.send_sync(g_telemetry_data);
+        }
+    }
+
+    // 2.5 Replicate & tick remote vehicle actors in Prism3D world space
+    double dt = 1.0 / static_cast<double>(g_net_client.get_tick_rate());
+    RemoteVehicleManager::get().on_engine_tick(dt);
+
+    // 3. Render ImGui Overlay
+    if (g_d3d_context && g_main_render_target) {
+        // Save ETS2's original render target and depth stencil view
+        ID3D11RenderTargetView* prev_rtvs[1] = { nullptr };
+        ID3D11DepthStencilView* prev_dsv = nullptr;
+        g_d3d_context->OMGetRenderTargets(1, prev_rtvs, &prev_dsv);
+
+        ImGui_ImplDX11_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+
+        g_gui.render(g_net_client, g_telemetry_data);
+
+        ImGui::Render();
+
+        g_d3d_context->OMSetRenderTargets(1, &g_main_render_target, nullptr);
+        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+
+        // Restore ETS2's original render target and depth stencil view
+        g_d3d_context->OMSetRenderTargets(1, prev_rtvs, prev_dsv);
+        if (prev_rtvs[0]) prev_rtvs[0]->Release();
+        if (prev_dsv) prev_dsv->Release();
+    }
+
+    HRESULT hr = oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : E_FAIL;
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+        HRESULT reason = g_d3d_device ? g_d3d_device->GetDeviceRemovedReason() : hr;
+        HookLog("DirectX device removed/lost: 0x" + std::to_string(reason));
+        CleanupRenderTarget();
+        if (g_initialized && ImGui::GetCurrentContext()) {
+            ImGui_ImplDX11_InvalidateDeviceObjects();
+        }
+        g_initialized = false;
+    }
+    return hr;
+}
+
+bool DirectXHook::install() {
+    HookLog("DirectXHook::install() started");
+    MH_STATUS mh_status = MH_Initialize();
+    if (mh_status != MH_OK && mh_status != MH_ERROR_ALREADY_INITIALIZED) {
+        HookLog(std::string("MH_Initialize failed with code: ") + std::to_string(mh_status));
+        return false;
+    }
+    HookLog("MinHook initialized OK");
+
+    // Create a dummy swapchain to locate the D3D11 Present method pointer
+    WNDCLASSEX wc = { sizeof(WNDCLASSEX), CS_CLASSDC, DefWindowProc, 0L, 0L, GetModuleHandle(nullptr), nullptr, nullptr, nullptr, nullptr, "TruckRoadDummy", nullptr };
+    RegisterClassEx(&wc);
+    HWND dummyHwnd = CreateWindow("TruckRoadDummy", "Dummy", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, nullptr, nullptr, wc.hInstance, nullptr);
+
+    D3D_FEATURE_LEVEL featureLevel;
+    const D3D_FEATURE_LEVEL featureLevels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1 };
+
+    DXGI_SWAP_CHAIN_DESC scd{};
+    scd.BufferCount = 1;
+    scd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    scd.OutputWindow = dummyHwnd;
+    scd.SampleDesc.Count = 1;
+    scd.Windowed = TRUE;
+    scd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+    IDXGISwapChain* dummySwapChain = nullptr;
+    ID3D11Device* dummyDevice = nullptr;
+    ID3D11DeviceContext* dummyContext = nullptr;
+
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+        featureLevels, 2, D3D11_SDK_VERSION, &scd,
+        &dummySwapChain, &dummyDevice, &featureLevel, &dummyContext
+    );
+
+    if (FAILED(hr)) {
+        HookLog(std::string("D3D11CreateDeviceAndSwapChain failed! HRESULT: ") + std::to_string(hr));
+        DestroyWindow(dummyHwnd);
+        UnregisterClass("TruckRoadDummy", wc.hInstance);
+        return false;
+    }
+    HookLog("Dummy D3D11 swapchain created OK");
+
+    void* presentAddress = Scanner::GetVTableFunction(dummySwapChain, 8);
+    void* resizeBuffersAddress = Scanner::GetVTableFunction(dummySwapChain, 13);
+    HookLog("Dynamic VTable resolution complete. Present=0x" + std::to_string(reinterpret_cast<uintptr_t>(presentAddress)) + 
+            ", ResizeBuffers=0x" + std::to_string(reinterpret_cast<uintptr_t>(resizeBuffersAddress)));
+
+    dummySwapChain->Release();
+    dummyDevice->Release();
+    dummyContext->Release();
+    DestroyWindow(dummyHwnd);
+    UnregisterClass("TruckRoadDummy", wc.hInstance);
+
+    if (MH_CreateHook(presentAddress, (void*)&HookedPresent, reinterpret_cast<void**>(&oPresent)) != MH_OK) {
+        HookLog("MH_CreateHook(Present) failed!");
+        return false;
+    }
+
+    if (MH_CreateHook(resizeBuffersAddress, (void*)&HookedResizeBuffers, reinterpret_cast<void**>(&oResizeBuffers)) != MH_OK) {
+        HookLog("MH_CreateHook(ResizeBuffers) failed!");
+        return false;
+    }
+
+    MH_STATUS en_stat = MH_EnableHook(MH_ALL_HOOKS);
+    if (en_stat != MH_OK) {
+        HookLog(std::string("MH_EnableHook failed! Code: ") + std::to_string(en_stat));
+        return false;
+    }
+    HookLog("DirectX 11 Present hook ENABLED SUCCESSFUL!");
+
+    return true;
+}
+
+void DirectXHook::uninstall() {
+    VoiceEngine::get().shutdown();
+    g_net_client.stop();
+
+    if (g_initialized) {
+        SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)oWndProc);
+        ImGui_ImplDX11_Shutdown();
+        ImGui_ImplWin32_Shutdown();
+        ImGui::DestroyContext();
+        CleanupRenderTarget();
+        g_initialized = false;
+    }
+
+    MH_DisableHook(MH_ALL_HOOKS);
+    MH_Uninitialize();
+}
+
+HWND DirectXHook::get_game_hwnd() {
+    return g_hwnd;
+}
+
+bool DirectXHook::is_ready() {
+    return g_initialized;
+}
+
+} // namespace TruckRoad

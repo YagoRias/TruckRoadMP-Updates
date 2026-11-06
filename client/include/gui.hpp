@@ -1,0 +1,225 @@
+#pragma once
+
+#include "net_client.hpp"
+#include "telemetry.hpp"
+
+#include <string>
+#include <vector>
+
+namespace TruckRoad {
+
+struct FreightJob {
+    int id = 0;
+    std::string title;
+    std::string cargo_type;
+    float weight_tons = 0.0f;
+    std::string source_city;
+    std::string destination_city;
+    std::string destination_country;
+    int distance_km = 0;
+    int reward_eur = 0;
+    std::string urgency;
+};
+
+struct PlayerReportEntry {
+    uint32_t report_id = 0;
+    std::string time_str;
+    std::string target_name;
+    uint32_t target_server_id = 0;
+    uint32_t target_truckroad_id = 0;
+    std::string reason;
+    std::string notes;
+    std::string status;
+};
+
+class GuiOverlay {
+public:
+    GuiOverlay();
+    ~GuiOverlay();
+
+    void initialize();
+    void render(NetworkClient& net, const VehicleTelemetryData& telemetry);
+
+    bool is_tab_open() const { return m_show_tab; }
+    void set_tab_open(bool open) {
+        m_show_tab = open;
+        if (open) {
+            m_cursor_mode = true;
+        } else if (!is_modal_open()) {
+            m_cursor_mode = false;
+        }
+    }
+
+    bool is_chat_open() const { return m_show_chat; }
+    void set_chat_open(bool open) {
+        m_show_chat = open;
+        if (open) m_cursor_mode = true;
+    }
+
+    bool is_settings_open() const { return m_show_settings; }
+    void toggle_settings() {
+        m_show_settings = !m_show_settings;
+        if (m_show_settings) {
+            m_cursor_mode = true;
+        }
+    }
+
+    // Cursor mode (Always active when TAB or any modal is open, returns to ETS2 when closed)
+    bool is_cursor_mode() const { return m_cursor_mode || m_show_tab || is_modal_open() || m_show_chat; }
+    void set_cursor_mode(bool enable) { m_cursor_mode = enable; }
+    void toggle_cursor_mode() { m_cursor_mode = !m_cursor_mode; }
+
+    bool is_modal_open() const {
+        return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal;
+    }
+    void close_all_modals() {
+        m_show_report_modal = false;
+        m_show_dispatcher_modal = false;
+        m_show_history_modal = false;
+        m_show_settings = false;
+        m_show_context_popup = false;
+        m_show_admin_modal = false;
+        if (!m_show_tab && !m_show_chat) {
+            m_cursor_mode = false;
+        }
+    }
+
+    bool is_admin_open() const { return m_show_admin_modal; }
+    void toggle_admin() {
+        m_show_admin_modal = !m_show_admin_modal;
+        if (m_show_admin_modal) m_cursor_mode = true;
+    }
+
+    void set_driver_name(const std::string& name);
+    void set_server_target(const std::string& host, uint16_t port);
+
+    void set_telemetry_reader(TelemetryReader* reader) { m_telemetry_reader = reader; }
+
+    // Vehicle Repair Feature (/fix or /repair command or UI button)
+    bool trigger_repair(NetworkClient& net, VehicleTelemetryData* telemetry = nullptr);
+    uint32_t get_repair_cooldown_remaining_sec() const;
+
+private:
+    void render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    void render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    void render_chat_window(NetworkClient& net);
+    void render_settings_window(NetworkClient& net);
+    void render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    void render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    void render_voice_hud(NetworkClient& net, const VehicleTelemetryData& telemetry);
+
+    // TruckersMP-style TAB Modals & Popups
+    void render_player_context_popup(NetworkClient& net);
+    void render_report_modal(NetworkClient& net);
+    void render_dispatcher_modal(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    void render_history_modal(NetworkClient& net);
+    void render_admin_modal(NetworkClient& net);
+
+    bool m_show_tab = false;
+    bool m_show_chat = false;
+    bool m_show_settings = false;
+    bool m_cursor_mode = false; // Right-click cursor mode toggle
+
+    // Modals
+    bool m_show_context_popup = false;
+    bool m_show_report_modal = false;
+    bool m_show_dispatcher_modal = false;
+    bool m_show_history_modal = false;
+    bool m_show_admin_modal = false;
+
+    // Selected player for context actions (Report, Copy ID, Steam Profile, Mute)
+    uint32_t m_selected_server_id = 0;
+    uint64_t m_selected_steam_id = 0;
+    uint32_t m_selected_truckroad_id = 0;
+    std::string m_selected_player_name;
+    float m_selected_player_distance = 0.0f;
+    bool m_selected_is_local = false;
+
+    // Reporting form state
+    int m_report_reason_idx = 0;
+    char m_report_notes[256] = {0};
+    uint32_t m_next_report_number = 1042;
+    std::vector<PlayerReportEntry> m_report_history;
+
+    // Freight Dispatcher state (Modern 2-Column TruckersMP Layout)
+    std::vector<FreightJob> m_freight_jobs;
+    int m_active_freight_id = -1;
+    std::string m_active_freight_title;
+    int m_disp_source_city_idx = 0;
+    int m_disp_source_comp_idx = 0;
+    int m_disp_dest_city_idx = 1;
+    int m_disp_dest_comp_idx = 2;
+    bool m_disp_legal_countries_only = true;
+    bool m_disp_teleport_loading_bay = true;
+    int m_disp_cargo_idx = 0;
+    int m_disp_priority_idx = 0; // 0=Standard, 1=Important, 2=Urgent
+
+    // Admin View Moderation Dashboard State (3-Column Layout)
+    struct AdminReportEntry {
+        std::string report_id_str;
+        std::string reason;
+        std::string reported_name;
+        std::string reporter_name;
+        std::string date_str;
+        std::string status_str;
+        bool claimed = false;
+        std::string claimed_by;
+        uint64_t steam_id = 76561198000000000ULL;
+        float demo_duration_sec = 60.0f;
+    };
+    std::vector<AdminReportEntry> m_admin_reports;
+    int m_admin_selected_report_idx = 0;
+    bool m_admin_demo_playing = false;
+    float m_admin_demo_time_sec = 42.0f;
+    float m_admin_demo_speed = 1.0f;
+    char m_admin_reason_input[128] = "Kasitli Carpma (Ramming)";
+    int m_admin_ban_months = 0;
+    int m_admin_ban_weeks = 0;
+    int m_admin_ban_days = 3;
+    std::string m_admin_active_player;
+    uint64_t m_admin_active_steam_id = 0;
+    std::string m_admin_selected_player_name;
+    uint64_t m_admin_selected_player_steam_id = 0;
+    uint64_t m_admin_copy_feedback_tick = 0;
+    uint64_t m_admin_last_demo_tick = 0;
+
+    // TAB search filter
+    char m_search_filter[64] = {0};
+
+    // Telemetry & Repair state
+    TelemetryReader* m_telemetry_reader = nullptr;
+    VehicleTelemetryData* m_active_telemetry = nullptr;
+    uint64_t m_last_repair_tick = 0;
+
+    char m_chat_input[128] = {0};
+    uint8_t m_current_channel = 0; // 0=Global, 1=Local
+    bool m_chat_focus_requested = false;
+
+    char m_server_ip[64] = "olivia.hidencloud.com";
+    int m_server_port = 24699;
+    char m_driver_name[32] = "Trucker_01";
+
+    // In-Game DirectX 11 Settings (Sound, CB Radio, Graphics LOD, TAB Opacity)
+    float m_lod_distance = 450.0f;
+    int m_headlights_lod = 1;
+    bool m_render_cabin_accessories = false;
+    bool m_simplified_physics = true;
+
+    float m_master_volume = 80.0f;
+    float m_voice_volume = 85.0f;
+    bool m_roger_beep = true;
+    float m_mic_sensitivity = 70.0f;
+
+    float m_tab_opacity = 85.0f;
+    bool m_show_ping_speed = true;
+    bool m_show_gps_player_dots = true;
+    float m_gps_range_m = 500.0f;
+
+    // Zero-Lag High-FPS Cached Snapshots & Pre-allocated Buffers
+    std::vector<RemotePlayer> m_cached_snapshot;
+    std::vector<RemotePlayer> m_cached_tab_players;
+    std::chrono::steady_clock::time_point m_last_snapshot_time;
+    bool m_snapshot_initialized = false;
+};
+
+} // namespace TruckRoad

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500">
+  <!-- Solid Black Background -->
+  <rect width="100%" height="100%" fill="#000000" />
+
+  <!-- Monogram TR with Sharp Racing Slant -->
+  <g transform="translate(60, 60)">
+    <!-- 'T' Character: Top bar and thick slanted vertical stroke -->
+    <!-- Top Horizontal Bar of T -->
+    <polygon points="0,45 230,45 200,95 25,95" fill="#ffffff" />
+    <!-- Slanted Stem of T -->
+    <polygon points="100,95 155,95 65,340 10,340" fill="#ffffff" />
+
+    <!-- 'R' Character: Interlocking with T, open loop and bottom kick -->
+    <!-- R Upper Slanted Loop Bar -->
+    <polygon points="175,95 330,95 305,150 160,150" fill="#ffffff" />
+    <polygon points="305,150 345,150 315,220 185,220" fill="#ffffff" />
+    <!-- R Middle Crossbar -->
+    <polygon points="135,220 280,220 260,265 115,265" fill="#ffffff" />
+    <!-- R Slanted Leg extending with parallel speedline -->
+    <polygon points="190,265 245,265 335,340 270,340" fill="#ffffff" />
+    <!-- Bottom Double Stripe Accent (Like TruckLine bottom stripe) -->
+    <polygon points="120,355 350,355 335,395 105,395" fill="#ffffff" />
+  </g>
+</svg>

@@ -1,0 +1,38 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / Electron
+node_modules/
+/launcher-gui/node_modules/
+/launcher-gui/dist/
+**/.launcher_cache/
+
+# Logs
+*.log
+
+# Archives
+*.zip
+
+# C++ / CMake
+/client/build/
+.cache/
+compile_commands.json
+
+# IDE
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Operating System
+Thumbs.db
+Desktop.ini
+
+# Secrets & Environment
+.env
+.env.*
+*.token
+*.pem
+*.key
+*credential*

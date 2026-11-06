@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 280" width="1100" height="280">
+  <!-- Solid Black Background -->
+  <rect width="100%" height="100%" fill="#000000" />
+
+  <g transform="translate(40, 30)">
+    <!-- ========================================== -->
+    <!-- CAB SILHOUETTE (Left)                      -->
+    <!-- ========================================== -->
+    <!-- Cab Body White Silhouette -->
+    <path d="M 0 160 
+             C 15 130, 45 105, 95 85 
+             C 125 72, 175 40, 240 30 
+             L 255 30 
+             L 255 160 
+             Z" 
+          fill="#ffffff" />
+    
+    <!-- Windshield & Window Cutout (Black) -->
+    <path d="M 100 85 
+             C 125 72, 165 48, 220 40 
+             L 220 85 
+             C 170 85, 130 90, 100 135 
+             Z" 
+          fill="#000000" />
+    
+    <!-- Aerodynamic Side Window Cutout -->
+    <path d="M 105 130 
+             L 165 95 
+             L 165 135 
+             L 110 145 
+             Z" 
+          fill="#000000" />
+
+    <!-- Front Bumper & Fender Arch -->
+    <path d="M 0 160 
+             L 20 160 
+             C 20 125, 75 125, 75 160 
+             L 155 160 
+             L 155 170 
+             L 0 170 
+             Z" 
+          fill="#ffffff" />
+
+    <!-- Cab Front Wheel -->
+    <circle cx="48" cy="160" r="28" fill="#ffffff" />
+    <circle cx="48" cy="160" r="22" fill="#000000" />
+    <circle cx="48" cy="160" r="14" fill="#ffffff" />
+    <circle cx="48" cy="160" r="7" fill="#000000" />
+
+    <!-- Cab Rear Tandem Drive Wheels -->
+    <!-- Cab Rear Wheel 1 -->
+    <circle cx="215" cy="160" r="28" fill="#ffffff" />
+    <circle cx="215" cy="160" r="22" fill="#000000" />
+    <circle cx="215" cy="160" r="14" fill="#ffffff" />
+    <circle cx="215" cy="160" r="7" fill="#000000" />
+
+    <!-- Cab Rear Wheel 2 -->
+    <circle cx="275" cy="160" r="28" fill="#ffffff" />
+    <circle cx="275" cy="160" r="22" fill="#000000" />
+    <circle cx="275" cy="160" r="14" fill="#ffffff" />
+    <circle cx="275" cy="160" r="7" fill="#000000" />
+
+    <!-- ========================================== -->
+    <!-- TRAILER FLATBED CHASSIS (Spanning Right)   -->
+    <!-- ========================================== -->
+    <!-- Horizontal Flatbed Base Bar -->
+    <rect x="255" y="152" width="765" height="10" fill="#ffffff" />
+
+    <!-- Trailer Landing Gear Support (The "T" leg) -->
+    <rect x="375" y="162" width="12" height="35" fill="#ffffff" />
+    <rect x="365" y="195" width="32" height="6" fill="#ffffff" />
+
+    <!-- Trailer Rear Dual Wheels (Right) -->
+    <!-- Wheel 1 -->
+    <circle cx="780" cy="168" r="28" fill="#ffffff" />
+    <circle cx="780" cy="168" r="22" fill="#000000" />
+    <circle cx="780" cy="168" r="14" fill="#ffffff" />
+    <circle cx="780" cy="168" r="7" fill="#000000" />
+
+    <!-- Wheel 2 -->
+    <circle cx="840" cy="168" r="28" fill="#ffffff" />
+    <circle cx="840" cy="168" r="22" fill="#000000" />
+    <circle cx="840" cy="168" r="14" fill="#ffffff" />
+    <circle cx="840" cy="168" r="7" fill="#000000" />
+
+    <!-- ========================================== -->
+    <!-- TYPOGRAPHY SITTING ON TRAILER BED          -->
+    <!-- ========================================== -->
+    <g transform="translate(265, 148)">
+      <!-- 'TRUCKROAD' in Bold Heavy Condensed Italic White -->
+      <text x="0" y="0" 
+            font-family="'Impact', 'Arial Black', 'Montserrat', sans-serif" 
+            font-size="124" 
+            font-weight="900" 
+            font-style="italic" 
+            letter-spacing="-1" 
+            fill="#ffffff">
+        TRUCKROAD
+      </text>
+
+      <!-- 'MP' in Bold Heavy Condensed Italic Racing Red -->
+      <text x="645" y="0" 
+            font-family="'Impact', 'Arial Black', 'Montserrat', sans-serif" 
+            font-size="124" 
+            font-weight="900" 
+            font-style="italic" 
+            letter-spacing="-1" 
+            fill="#d63031">
+        MP
+      </text>
+    </g>
+  </g>
+</svg>

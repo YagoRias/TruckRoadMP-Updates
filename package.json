@@ -1,0 +1,12 @@
+{
+  "name": "truckroadmp",
+  "version": "1.0.0",
+  "description": "TruckRoadMP Root Workspace",
+  "scripts": {
+    "start": "npm start --prefix launcher-gui"
+  },
+  "dependencies": {
+    "@electron/asar": "^4.3.1",
+    "7zip-bin": "^5.2.0"
+  }
+}

@@ -1,0 +1,118 @@
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::time::Instant;
+use truckroad_shared::PlayerSyncPacket;
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct PlayerSession {
+    pub id: u32,
+    pub addr: SocketAddr,
+    pub name: String,
+    pub steam_id: u64,
+    pub last_seen: Instant,
+    pub ping_ms: u32,
+    pub last_sync: Option<PlayerSyncPacket>,
+    pub is_admin: bool,
+    pub spawned_at: Instant,
+    pub last_telemetry_log: Instant,
+    pub aoi_known_players: std::collections::HashSet<u32>,
+}
+
+pub struct SessionManager {
+    next_id: u32,
+    players: HashMap<u32, PlayerSession>,
+    addr_to_id: HashMap<SocketAddr, u32>,
+}
+
+impl SessionManager {
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            players: HashMap::new(),
+            addr_to_id: HashMap::new(),
+        }
+    }
+
+    pub fn register(&mut self, addr: SocketAddr, name: String, steam_id: u64) -> u32 {
+        if let Some(&existing_id) = self.addr_to_id.get(&addr) {
+            if let Some(player) = self.players.get_mut(&existing_id) {
+                player.last_seen = Instant::now();
+                player.name = name;
+                return existing_id;
+            }
+        }
+
+        let id = self.next_id;
+        self.next_id += 1;
+
+        let session = PlayerSession {
+            id,
+            addr,
+            name,
+            steam_id,
+            last_seen: Instant::now(),
+            ping_ms: 0,
+            last_sync: None,
+            is_admin: false,
+            spawned_at: Instant::now(),
+            last_telemetry_log: Instant::now(),
+            aoi_known_players: std::collections::HashSet::new(),
+        };
+
+        self.players.insert(id, session);
+        self.addr_to_id.insert(addr, id);
+        id
+    }
+
+    pub fn get_by_id(&self, id: u32) -> Option<&PlayerSession> {
+        self.players.get(&id)
+    }
+
+    pub fn get_by_id_mut(&mut self, id: u32) -> Option<&mut PlayerSession> {
+        self.players.get_mut(&id)
+    }
+
+    pub fn get_id_by_addr(&self, addr: &SocketAddr) -> Option<u32> {
+        self.addr_to_id.get(addr).copied()
+    }
+
+    pub fn remove(&mut self, id: u32) -> Option<PlayerSession> {
+        if let Some(player) = self.players.remove(&id) {
+            self.addr_to_id.remove(&player.addr);
+            Some(player)
+        } else {
+            None
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.players.len()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &PlayerSession> {
+        self.players.values()
+    }
+
+    pub fn prune_timeouts(&mut self, timeout_secs: u64) -> Vec<PlayerSession> {
+        let now = Instant::now();
+        let timed_out_ids: Vec<u32> = self.players
+            .iter()
+            .filter_map(|(&id, session)| {
+                if now.duration_since(session.last_seen).as_secs() >= timeout_secs {
+                    Some(id)
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        let mut removed = Vec::new();
+        for id in timed_out_ids {
+            if let Some(player) = self.remove(id) {
+                removed.push(player);
+            }
+        }
+        removed
+    }
+}

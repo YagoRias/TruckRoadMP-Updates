@@ -1,0 +1,36 @@
+======================================================================
+                  TRUCKROAD MULTIPLAYER (TRMP) v0.2.0-BETA
+======================================================================
+
+TruckRoadMP'ye Hoş Geldiniz!
+
+KURULUM VE BAŞLATMA ADIMLARI:
+----------------------------------------------------------------------
+1. Bu ZIP dosyasını bilgisayarınızda istediğiniz bir klasöre çıkartın
+   (Örn: Masaüstü veya C:\TruckRoadMP).
+
+2. Klasörün içindeki "TruckRoadLauncher.exe" dosyasına çift tıklayın.
+
+3. Başlatıcı açıldığında:
+   - "GİRİŞ YAP / KAYIT OL" butonuna tıklayın.
+   - "Steam ile Doğrula" seçeneğiyle Steam hesabınızı bağlayın
+     (Euro Truck Simulator 2 lisansı ve en az 2 saat oynama gereklidir).
+   - "OYUNA BAŞLA" butonuna basarak sunucuya bağlanın ve konvoya katılın!
+
+----------------------------------------------------------------------
+GEREKSİNİMLER & ÖZELLİKLER:
+- Resmi Euro Truck Simulator 2 (Steam AppID: 227300)
+- Windows 10 veya 11 (64-bit)
+- DirectX 11 destekli ekran kartı
+- SCS Telemetri eklentisi başlatıcı tarafından otomatik yüklenir.
+- Oyun içi sohbet: 'Y' tuşuna basarak açılır.
+- Tamir: Sohbete '/fix' veya '/repair' yazarak (veya sol üstteki butona basarak) tır ve dorsenizi %0 hasara tamir edebilirsiniz (60 saniye bekleme süresi vardır).
+
+----------------------------------------------------------------------
+SORUN GİDERME & LOG (GÜNLÜK) DOSYALARI:
+- Herhangi bir sorun yaşarsanız veya oyun açılmazsa, otomatik olarak
+  oluşturulan şu log dosyalarını geliştiriciye gönderin:
+    1. truckroad_launcher.log (Masaüstünüzde veya launcher klasöründe)
+    2. truckroad_gamehelper.log (Enjeksiyon ve oyun tespit raporu)
+    3. truckroad_client.log (Oyun içi DirectX 11 ve ağ bağlantı raporu)
+======================================================================

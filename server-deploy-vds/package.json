@@ -1,0 +1,9 @@
+{
+  "name": "truckroad-server",
+  "version": "0.1.0",
+  "description": "TruckRoad Dedicated Multiplayer Server",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  }
+}

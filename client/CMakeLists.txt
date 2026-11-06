@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.20)
+project(TruckRoadClient LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(MSVC)
+    add_compile_options(/utf-8)
+else()
+    add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
+endif()
+
+include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui
+    ${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui/backends
+    ${CMAKE_CURRENT_SOURCE_DIR}/deps/minhook/include
+)
+
+set(IMGUI_SOURCES
+    deps/imgui/imgui.cpp
+    deps/imgui/imgui_draw.cpp
+    deps/imgui/imgui_tables.cpp
+    deps/imgui/imgui_widgets.cpp
+    deps/imgui/backends/imgui_impl_win32.cpp
+    deps/imgui/backends/imgui_impl_dx11.cpp
+)
+
+set(MINHOOK_SOURCES
+    deps/minhook/src/buffer.c
+    deps/minhook/src/hook.c
+    deps/minhook/src/trampoline.c
+    deps/minhook/src/hde/hde64.c
+)
+
+set(CLIENT_SOURCES
+    src/main.cpp
+    src/hook.cpp
+    src/gui.cpp
+    src/net_client.cpp
+    src/telemetry.cpp
+    src/vehicle_manager.cpp
+    src/voice_chat.cpp
+    src/sii_injector.cpp
+    ${IMGUI_SOURCES}
+    ${MINHOOK_SOURCES}
+)
+
+add_library(TruckRoadClient SHARED ${CLIENT_SOURCES})
+
+target_link_libraries(TruckRoadClient PRIVATE
+    d3d11
+    d3dcompiler
+    dxgi
+    dwmapi
+    ws2_32
+    user32
+    gdi32
+    winmm
+    psapi
+)
+
+target_link_options(TruckRoadClient PRIVATE
+    -static
+    -static-libgcc
+    -static-libstdc++
+)
+
+set_target_properties(TruckRoadClient PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build/bin"
+    PREFIX ""
+)

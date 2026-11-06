@@ -1,0 +1,688 @@
+// TruckRoadMP Shared Binary Packet Definitions
+// Packed binary format compatible with C++ (#pragma pack(push, 1))
+
+pub const MAGIC_HEADER: u32 = 0x504D5254; // "TRMP" in Little-Endian (0x54, 0x52, 0x4D, 0x50)
+pub const PROTOCOL_VERSION: u16 = 1;
+
+// Light and Vehicle Flags
+pub const FLAG_BLINKER_LEFT: u32     = 1 << 0;
+pub const FLAG_BLINKER_RIGHT: u32    = 1 << 1;
+pub const FLAG_LIGHTS_PARKING: u32   = 1 << 2;
+pub const FLAG_LIGHTS_BEAM_LOW: u32  = 1 << 3;
+pub const FLAG_LIGHTS_BEAM_HIGH: u32 = 1 << 4;
+pub const FLAG_LIGHTS_BEACON: u32    = 1 << 5;
+pub const FLAG_LIGHTS_BRAKE: u32     = 1 << 6;
+pub const FLAG_LIGHTS_REVERSE: u32   = 1 << 7;
+pub const FLAG_LIGHTS_HAZARD: u32    = 1 << 8;
+pub const FLAG_TRAILER_ATTACHED: u32 = 1 << 9;
+pub const FLAG_HORN: u32             = 1 << 10;
+pub const FLAG_AIR_HORN: u32         = 1 << 11;
+pub const FLAG_WIPERS: u32           = 1 << 12;
+pub const FLAG_IN_NCZ: u32           = 1 << 13; // Oyuncu NCZ (Çarpışmasız Bölge: Servis/Şirket/Liman) içinde
+pub const FLAG_GHOST_MODE: u32       = 1 << 14; // Doğuş / Işınlanma sonrası 15 saniyelik hayalet koruması
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PacketType {
+    HandshakeRequest  = 0x01,
+    HandshakeResponse = 0x02,
+    Ping              = 0x03,
+    Pong              = 0x04,
+    PlayerSync        = 0x05,
+    PlayerSpawn       = 0x06,
+    PlayerDespawn     = 0x07,
+    ChatMessage       = 0x08,
+    Disconnect        = 0x09,
+    VoiceData         = 0x0A,
+    AdminCommand      = 0x0B,
+    Unknown           = 0xFF,
+}
+
+impl From<u8> for PacketType {
+    fn from(val: u8) -> Self {
+        match val {
+            0x01 => PacketType::HandshakeRequest,
+            0x02 => PacketType::HandshakeResponse,
+            0x03 => PacketType::Ping,
+            0x04 => PacketType::Pong,
+            0x05 => PacketType::PlayerSync,
+            0x06 => PacketType::PlayerSpawn,
+            0x07 => PacketType::PlayerDespawn,
+            0x08 => PacketType::ChatMessage,
+            0x09 => PacketType::Disconnect,
+            0x0A => PacketType::VoiceData,
+            0x0B => PacketType::AdminCommand,
+            _ => PacketType::Unknown,
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// Handshake Request (Client -> Server)
+// --------------------------------------------------------------------------
+#[derive(Debug, Clone)]
+pub struct HandshakeRequest {
+    pub protocol_version: u16,
+    pub player_name: String, // Max 32 chars
+    pub steam_id: u64,
+}
+
+impl HandshakeRequest {
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(64);
+        buf.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        buf.push(PacketType::HandshakeRequest as u8);
+        buf.extend_from_slice(&self.protocol_version.to_le_bytes());
+        buf.extend_from_slice(&self.steam_id.to_le_bytes());
+        
+        let mut name_bytes = [0u8; 32];
+        let bytes = self.player_name.as_bytes();
+        let len = bytes.len().min(31);
+        name_bytes[..len].copy_from_slice(&bytes[..len]);
+        buf.extend_from_slice(&name_bytes);
+        buf
+    }
+
+    pub fn deserialize(data: &[u8]) -> Option<Self> {
+        if data.len() < 4 + 1 + 2 + 8 + 32 {
+            return None;
+        }
+        let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+        if magic != MAGIC_HEADER {
+            return None;
+        }
+        let packet_type = data[4];
+        if packet_type != PacketType::HandshakeRequest as u8 {
+            return None;
+        }
+        let protocol_version = u16::from_le_bytes(data[5..7].try_into().ok()?);
+        let steam_id = u64::from_le_bytes(data[7..15].try_into().ok()?);
+        
+        let name_slice = &data[15..47];
+        let null_pos = name_slice.iter().position(|&c| c == 0).unwrap_or(32);
+        let player_name = String::from_utf8_lossy(&name_slice[..null_pos]).trim().to_string();
+
+        Some(Self {
+            protocol_version,
+            player_name,
+            steam_id,
+        })
+    }
+}
+
+// --------------------------------------------------------------------------
+// Handshake Response (Server -> Client)
+// --------------------------------------------------------------------------
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandshakeStatus {
+    Ok = 0,
+    VersionMismatch = 1,
+    ServerFull = 2,
+    Banned = 3,
+    InvalidName = 4,
+}
+
+#[derive(Debug, Clone)]
+pub struct HandshakeResponse {
+    pub status: HandshakeStatus,
+    pub assigned_player_id: u32,
+    pub tick_rate: u8,
+    pub aoi_radius_m: u16,
+    pub server_name: String, // Max 48 chars
+}
+
+impl HandshakeResponse {
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(64);
+        buf.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        buf.push(PacketType::HandshakeResponse as u8);
+        buf.push(self.status as u8);
+        buf.extend_from_slice(&self.assigned_player_id.to_le_bytes());
+        buf.push(self.tick_rate);
+        buf.extend_from_slice(&self.aoi_radius_m.to_le_bytes());
+
+        let mut s_name = [0u8; 48];
+        let bytes = self.server_name.as_bytes();
+        let len = bytes.len().min(47);
+        s_name[..len].copy_from_slice(&bytes[..len]);
+        buf.extend_from_slice(&s_name);
+        buf
+    }
+
+    pub fn deserialize(data: &[u8]) -> Option<Self> {
+        if data.len() < 4 + 1 + 1 + 4 + 1 + 2 + 48 {
+            return None;
+        }
+        let status = match data[5] {
+            0 => HandshakeStatus::Ok,
+            1 => HandshakeStatus::VersionMismatch,
+            2 => HandshakeStatus::ServerFull,
+            3 => HandshakeStatus::Banned,
+            _ => HandshakeStatus::InvalidName,
+        };
+        let assigned_player_id = u32::from_le_bytes(data[6..10].try_into().ok()?);
+        let tick_rate = data[10];
+        let aoi_radius_m = u16::from_le_bytes(data[11..13].try_into().ok()?);
+
+        let name_slice = &data[13..61];
+        let null_pos = name_slice.iter().position(|&c| c == 0).unwrap_or(48);
+        let server_name = String::from_utf8_lossy(&name_slice[..null_pos]).trim().to_string();
+
+        Some(Self {
+            status,
+            assigned_player_id,
+            tick_rate,
+            aoi_radius_m,
+            server_name,
+        })
+    }
+}
+
+// --------------------------------------------------------------------------
+// Player State Synchronization (Client -> Server -> Nearby Clients)
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerSyncPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x05
+    pub player_id: u32,         // Assigned by server
+    pub sequence: u32,          // Frame/tick index
+    pub timestamp_ms: u32,      // Local timestamp
+    pub pos_x: f64,             // World X position
+    pub pos_y: f64,             // World Y position (Height)
+    pub pos_z: f64,             // World Z position
+    pub heading: f32,           // Yaw (0..1 normalized or radians)
+    pub pitch: f32,             // Pitch
+    pub roll: f32,              // Roll
+    pub speed_kph: f32,         // Speed in km/h
+    pub steer_angle: f32,       // Steering angle (-1.0 .. 1.0)
+    pub flags: u32,             // Bitflags (lights, blinkers, horn, trailer)
+    pub truck_model_id: [u8; 16], // e.g. "scania_s", "volvo_fh16"
+}
+
+impl PlayerSyncPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::PlayerSync as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// Player Spawn (Server -> Client)
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerSpawnPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x06
+    pub player_id: u32,
+    pub steam_id: u64,
+    pub player_name: [u8; 32],
+    pub truck_model: [u8; 32],
+    pub trailer_model: [u8; 32],
+    pub initial_pos_x: f64,
+    pub initial_pos_y: f64,
+    pub initial_pos_z: f64,
+    pub initial_heading: f32,
+}
+
+impl PlayerSpawnPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::PlayerSpawn as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// Player Despawn (Server -> Client)
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerDespawnPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x07
+    pub player_id: u32,
+}
+
+impl PlayerDespawnPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::PlayerDespawn as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+
+// --------------------------------------------------------------------------
+// Chat Message (Bidirectional)
+// --------------------------------------------------------------------------
+#[derive(Debug, Clone)]
+pub struct ChatPacket {
+    pub channel: u8, // 0 = Global, 1 = Local/Proximity, 2 = System/Notification
+    pub sender_id: u32,
+    pub sender_name: String, // Max 24 chars
+    pub message: String,     // Max 128 chars
+}
+
+impl ChatPacket {
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(180);
+        buf.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        buf.push(PacketType::ChatMessage as u8);
+        buf.push(self.channel);
+        buf.extend_from_slice(&self.sender_id.to_le_bytes());
+
+        let mut name_bytes = [0u8; 24];
+        let n_bytes = self.sender_name.as_bytes();
+        let n_len = n_bytes.len().min(23);
+        name_bytes[..n_len].copy_from_slice(&n_bytes[..n_len]);
+        buf.extend_from_slice(&name_bytes);
+
+        let mut msg_bytes = [0u8; 128];
+        let m_bytes = self.message.as_bytes();
+        let m_len = m_bytes.len().min(127);
+        msg_bytes[..m_len].copy_from_slice(&m_bytes[..m_len]);
+        buf.extend_from_slice(&msg_bytes);
+
+        buf
+    }
+
+    pub fn deserialize(data: &[u8]) -> Option<Self> {
+        if data.len() < 4 + 1 + 1 + 4 + 24 + 128 {
+            return None;
+        }
+        let channel = data[5];
+        let sender_id = u32::from_le_bytes(data[6..10].try_into().ok()?);
+
+        let name_slice = &data[10..34];
+        let n_null = name_slice.iter().position(|&c| c == 0).unwrap_or(24);
+        let sender_name = String::from_utf8_lossy(&name_slice[..n_null]).trim().to_string();
+
+        let msg_slice = &data[34..162];
+        let m_null = msg_slice.iter().position(|&c| c == 0).unwrap_or(128);
+        let message = String::from_utf8_lossy(&msg_slice[..m_null]).trim().to_string();
+
+        Some(Self {
+            channel,
+            sender_id,
+            sender_name,
+            message,
+        })
+    }
+}
+
+// --------------------------------------------------------------------------
+// Ping / Pong Latency Measurement
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct PingPongPacket {
+    pub magic: u32,
+    pub packet_type: u8,
+    pub sequence: u32,
+    pub timestamp_ms: u64,
+}
+
+impl PingPongPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8], expected_type: PacketType) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (expected_type as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// Voice Data (Bidirectional - CB Radio / Telsiz)
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct VoicePacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x0A
+    pub sender_id: u32,
+    pub sequence: u32,
+    pub data_len: u16,
+    pub audio_payload: [u8; 960],
+}
+
+impl VoicePacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < 15 {
+            return None;
+        }
+        let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+        let packet_type = data[4];
+        if magic != MAGIC_HEADER || packet_type != (PacketType::VoiceData as u8) {
+            return None;
+        }
+        let sender_id = u32::from_le_bytes(data[5..9].try_into().ok()?);
+        let sequence = u32::from_le_bytes(data[9..13].try_into().ok()?);
+        let raw_data_len = u16::from_le_bytes(data[13..15].try_into().ok()?);
+        let mut audio_payload = [0u8; 960];
+        let copy_len = (raw_data_len as usize).min(960).min(data.len() - 15);
+        audio_payload[..copy_len].copy_from_slice(&data[15..15 + copy_len]);
+
+        Some(Self {
+            magic,
+            packet_type,
+            sender_id,
+            sequence,
+            data_len: copy_len as u16,
+            audio_payload,
+        })
+    }
+}
+
+// --------------------------------------------------------------------------
+// Admin Command (Client -> Server)
+// --------------------------------------------------------------------------
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminAction {
+    Kick = 1,
+    Ban = 2,
+    Tpr = 3,
+    Tprk = 4,
+}
+
+impl From<u8> for AdminAction {
+    fn from(val: u8) -> Self {
+        match val {
+            1 => AdminAction::Kick,
+            2 => AdminAction::Ban,
+            3 => AdminAction::Tpr,
+            4 => AdminAction::Tprk,
+            _ => AdminAction::Kick,
+        }
+    }
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct AdminCommandPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x0B (AdminCommand)
+    pub admin_steam_id: u64,
+    pub action_type: u8,        // 1=Kick, 2=Ban, 3=TPR, 4=TPRK
+    pub target_steam_id: u64,
+    pub target_player_id: u32,
+    pub duration_seconds: u32,  // 0 for perma, or duration in seconds
+    pub reason: [u8; 64],
+}
+
+impl AdminCommandPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+        let packet_type = data[4];
+        if magic != MAGIC_HEADER || packet_type != (PacketType::AdminCommand as u8) {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            let dst = &mut pkt as *mut Self as *mut u8;
+            std::ptr::copy_nonoverlapping(data.as_ptr(), dst, Self::SIZE);
+        }
+        Some(pkt)
+    }
+
+    pub fn reason_str(&self) -> String {
+        let null_pos = self.reason.iter().position(|&c| c == 0).unwrap_or(64);
+        String::from_utf8_lossy(&self.reason[..null_pos]).trim().to_string()
+    }
+
+    pub fn new(
+        admin_steam_id: u64,
+        action: AdminAction,
+        target_steam_id: u64,
+        target_player_id: u32,
+        duration_seconds: u32,
+        reason_str: &str,
+    ) -> Self {
+        let mut reason_buf = [0u8; 64];
+        let rbytes = reason_str.as_bytes();
+        let len = rbytes.len().min(63);
+        reason_buf[..len].copy_from_slice(&rbytes[..len]);
+
+        Self {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::AdminCommand as u8,
+            admin_steam_id,
+            action_type: action as u8,
+            target_steam_id,
+            target_player_id,
+            duration_seconds,
+            reason: reason_buf,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_packet_type_voice_data() {
+        assert_eq!(PacketType::VoiceData as u8, 0x0A);
+        assert_eq!(PacketType::from(0x0A), PacketType::VoiceData);
+    }
+
+    #[test]
+    fn test_voice_packet_size() {
+        assert_eq!(VoicePacket::SIZE, 975);
+        assert_eq!(std::mem::size_of::<VoicePacket>(), 975);
+    }
+
+    #[test]
+    fn test_voice_packet_roundtrip() {
+        let mut payload = [0u8; 960];
+        for i in 0..960 {
+            payload[i] = (i % 256) as u8;
+        }
+
+        let pkt = VoicePacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::VoiceData as u8,
+            sender_id: 42,
+            sequence: 1001,
+            data_len: 960,
+            audio_payload: payload,
+        };
+
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 975);
+
+        let parsed = VoicePacket::from_bytes(&bytes).expect("Should deserialize VoicePacket successfully");
+        let magic = parsed.magic;
+        let ptype = parsed.packet_type;
+        let sender_id = parsed.sender_id;
+        let sequence = parsed.sequence;
+        let data_len = parsed.data_len;
+        let payload = parsed.audio_payload;
+
+        assert_eq!(magic, MAGIC_HEADER);
+        assert_eq!(ptype, 0x0A);
+        assert_eq!(sender_id, 42);
+        assert_eq!(sequence, 1001);
+        assert_eq!(data_len, 960);
+        assert_eq!(payload, payload);
+    }
+
+    #[test]
+    fn test_voice_packet_invalid_magic() {
+        let pkt = VoicePacket {
+            magic: 0xDEADBEEF,
+            packet_type: PacketType::VoiceData as u8,
+            sender_id: 1,
+            sequence: 1,
+            data_len: 10,
+            audio_payload: [0u8; 960],
+        };
+        let bytes = pkt.to_bytes();
+        assert!(VoicePacket::from_bytes(&bytes).is_none());
+    }
+
+    #[test]
+    fn test_voice_packet_truncated() {
+        let bytes = [0u8; 14]; // Less than 15 bytes header
+        assert!(VoicePacket::from_bytes(&bytes).is_none());
+    }
+
+    #[test]
+    fn test_admin_command_packet_size_and_roundtrip() {
+        assert_eq!(PacketType::AdminCommand as u8, 0x0B);
+        assert_eq!(PacketType::from(0x0B), PacketType::AdminCommand);
+        assert_eq!(AdminCommandPacket::SIZE, 94);
+        assert_eq!(std::mem::size_of::<AdminCommandPacket>(), 94);
+
+        let admin_pkt = AdminCommandPacket::new(
+            76561198000000001u64,
+            AdminAction::Ban,
+            76561198000000099u64,
+            42,
+            86400 * 7,
+            "Ters yon ve kafa kafaya carpisma",
+        );
+
+        let bytes = admin_pkt.to_bytes();
+        assert_eq!(bytes.len(), 94);
+
+        let deserialized = AdminCommandPacket::from_bytes(&bytes).expect("Should deserialize AdminCommandPacket");
+        let magic = deserialized.magic;
+        let ptype = deserialized.packet_type;
+        let admin_steam_id = deserialized.admin_steam_id;
+        let action_type = deserialized.action_type;
+        let target_steam_id = deserialized.target_steam_id;
+        let target_player_id = deserialized.target_player_id;
+        let duration_seconds = deserialized.duration_seconds;
+
+        assert_eq!(magic, MAGIC_HEADER);
+        assert_eq!(ptype, 0x0B);
+        assert_eq!(admin_steam_id, 76561198000000001u64);
+        assert_eq!(action_type, AdminAction::Ban as u8);
+        assert_eq!(target_steam_id, 76561198000000099u64);
+        assert_eq!(target_player_id, 42);
+        assert_eq!(duration_seconds, 86400 * 7);
+        assert_eq!(deserialized.reason_str(), "Ters yon ve kafa kafaya carpisma");
+    }
+
+    #[test]
+    fn test_admin_command_invalid_magic_or_truncated() {
+        let bytes = [0u8; 93]; // Less than 94 bytes
+        assert!(AdminCommandPacket::from_bytes(&bytes).is_none());
+
+        let mut pkt = AdminCommandPacket::new(1, AdminAction::Kick, 2, 3, 0, "test");
+        pkt.magic = 0x12345678;
+        let b = pkt.to_bytes();
+        assert!(AdminCommandPacket::from_bytes(&b).is_none());
+    }
+}
+

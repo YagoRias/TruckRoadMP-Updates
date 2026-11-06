@@ -1,0 +1,582 @@
+#include "net_client.hpp"
+#include "vehicle_manager.hpp"
+#include "voice_chat.hpp"
+#include <cmath>
+#include <ctime>
+#include <iomanip>
+#include <sstream>
+#include <fstream>
+#include <vector>
+
+#pragma comment(lib, "ws2_32.lib")
+
+namespace TruckRoad {
+
+static std::vector<std::string> GetNetLogPaths() {
+    std::vector<std::string> paths;
+    paths.push_back("truckroad_client.log");
+
+    char userProfile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", userProfile, sizeof(userProfile)) > 0) {
+        paths.push_back(std::string(userProfile) + "\\Desktop\\truckroad_client.log");
+    }
+
+    char appData[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+        paths.push_back(std::string(appData) + "\\truckroad-launcher\\client.log");
+    }
+
+    return paths;
+}
+
+static void NetLog(const std::string& msg) {
+    auto now = std::chrono::system_clock::now();
+    std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    char timeBuf[32] = { 0 };
+    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+
+    std::string formatted = "[" + std::string(timeBuf) + "] [Network] " + msg;
+
+    for (const auto& p : GetNetLogPaths()) {
+        try {
+            std::ofstream ofs(p, std::ios::app);
+            if (ofs.is_open()) {
+                ofs << formatted << std::endl;
+            }
+        } catch (...) {}
+    }
+}
+
+NetworkClient::NetworkClient() {
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    m_players.reserve(256);
+    m_chat_history.reserve(256);
+    m_muted_players.reserve(128);
+}
+
+NetworkClient::~NetworkClient() {
+    stop();
+    WSACleanup();
+}
+
+bool NetworkClient::start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id) {
+    if (m_running.load()) {
+        return true;
+    }
+
+    m_host = host;
+    m_port = port;
+    m_player_name = player_name;
+    m_steam_id = (steam_id != 0) ? steam_id : 76561198000000000ULL;
+
+    m_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (m_socket == INVALID_SOCKET) {
+        return false;
+    }
+
+    // Set non-blocking
+    u_long mode = 1;
+    ioctlsocket(m_socket, FIONBIO, &mode);
+
+    // Disable WSAECONNRESET on UDP socket (fixes Windows dropping UDP if ICMP port unreachable occurred)
+    #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+    BOOL bNewBehavior = FALSE;
+    DWORD dwBytesReturned = 0;
+    WSAIoctl(m_socket, SIO_UDP_CONNRESET, &bNewBehavior, sizeof(bNewBehavior), NULL, 0, &dwBytesReturned, NULL, NULL);
+
+    memset(&m_server_addr, 0, sizeof(m_server_addr));
+    m_server_addr.sin_family = AF_INET;
+    m_server_addr.sin_port = htons(port);
+    if (inet_pton(AF_INET, host.c_str(), &m_server_addr.sin_addr) <= 0) {
+        // Resolve hostname (DNS resolution for e.g. olivia.hidencloud.com)
+        struct addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        if (getaddrinfo(host.c_str(), nullptr, &hints, &res) == 0 && res) {
+            m_server_addr.sin_addr = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr;
+            freeaddrinfo(res);
+        }
+    }
+
+    m_running.store(true);
+    m_worker_thread = std::thread(&NetworkClient::network_thread_func, this);
+
+    send_handshake();
+    return true;
+}
+
+void NetworkClient::stop() {
+    if (!m_running.load()) {
+        return;
+    }
+
+    // Send disconnect packet
+    if (m_connected.load() && m_socket != INVALID_SOCKET) {
+        uint8_t dc_pkt[5];
+        memcpy(dc_pkt, &MAGIC_HEADER, 4);
+        dc_pkt[4] = static_cast<uint8_t>(PacketType::Disconnect);
+        sendto(m_socket, reinterpret_cast<const char*>(dc_pkt), 5, 0,
+               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    }
+
+    m_running.store(false);
+    if (m_worker_thread.joinable()) {
+        m_worker_thread.join();
+    }
+
+    if (m_socket != INVALID_SOCKET) {
+        closesocket(m_socket);
+        m_socket = INVALID_SOCKET;
+    }
+
+    m_connected.store(false);
+}
+
+void NetworkClient::send_handshake() {
+    HandshakeRequestPacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::HandshakeRequest);
+    pkt.protocol_version = PROTOCOL_VERSION;
+    pkt.steam_id = m_steam_id;
+    strncpy(pkt.player_name, m_player_name.c_str(), sizeof(pkt.player_name) - 1);
+
+    NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) + " as '" + m_player_name + "' (SteamID: " + std::to_string(m_steam_id) + ")");
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    int res = sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    if (res == SOCKET_ERROR) {
+        NetLog("[Error] send_handshake failed! Error: " + std::to_string(WSAGetLastError()));
+    }
+}
+
+static auto g_last_sync_log = std::chrono::steady_clock::now();
+static uint32_t g_sync_count = 0;
+
+void NetworkClient::send_ping() {
+    PingPongPacket ping{};
+    ping.magic = MAGIC_HEADER;
+    ping.packet_type = static_cast<uint8_t>(PacketType::Ping);
+    ping.sequence = ++m_sequence;
+    ping.timestamp_ms = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
+
+    m_last_ping_sent = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    int res = sendto(m_socket, reinterpret_cast<const char*>(&ping), sizeof(ping), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    if (res == SOCKET_ERROR) {
+        NetLog("[Error] send_ping failed! Error: " + std::to_string(WSAGetLastError()));
+    }
+}
+
+void NetworkClient::send_sync(const VehicleTelemetryData& data) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET) {
+        return;
+    }
+
+    PlayerSyncPacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::PlayerSync);
+    pkt.player_id = m_local_player_id.load();
+    pkt.sequence = ++m_sequence;
+    pkt.timestamp_ms = static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
+    m_local_pos_x.store(data.pos_x);
+    m_local_pos_y.store(data.pos_y);
+    m_local_pos_z.store(data.pos_z);
+    m_has_local_pos.store(true);
+
+    pkt.pos_x = data.pos_x;
+    pkt.pos_y = data.pos_y;
+    pkt.pos_z = data.pos_z;
+    pkt.heading = data.heading;
+    pkt.pitch = data.pitch;
+    pkt.roll = data.roll;
+    pkt.speed_kph = data.speed_kph;
+    pkt.steer_angle = data.steer_angle;
+    pkt.flags = data.flags;
+    strncpy(pkt.truck_model_id, data.truck_model[0] ? data.truck_model : "default", sizeof(pkt.truck_model_id) - 1);
+
+    {
+        std::lock_guard<std::mutex> lock(m_send_mutex);
+        int res = sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        if (res == SOCKET_ERROR) {
+            NetLog("[Error] send_sync failed! Error: " + std::to_string(WSAGetLastError()));
+        }
+    }
+
+    g_sync_count++;
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::seconds>(now - g_last_sync_log).count() >= 5) {
+        g_last_sync_log = now;
+        NetLog("Heartbeat/Sync active (" + std::to_string(m_tick_rate.load()) + "Hz, sent " + std::to_string(g_sync_count) + " pkts) | Pos: X=" + std::to_string(pkt.pos_x) + ", Z=" + std::to_string(pkt.pos_z) + " | Speed=" + std::to_string(pkt.speed_kph) + " | Ping=" + std::to_string(m_ping_ms.load()) + "ms");
+    }
+}
+
+void NetworkClient::send_chat(uint8_t channel, const std::string& message) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET || message.empty()) {
+        return;
+    }
+
+    ChatPacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::ChatMessage);
+    pkt.channel = channel;
+    pkt.sender_id = m_local_player_id.load();
+    strncpy(pkt.sender_name, m_player_name.c_str(), sizeof(pkt.sender_name) - 1);
+    strncpy(pkt.message, message.c_str(), sizeof(pkt.message) - 1);
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    int res = sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    if (res == SOCKET_ERROR) {
+        NetLog("[Error] send_chat failed! Error: " + std::to_string(WSAGetLastError()));
+    }
+}
+
+void NetworkClient::send_voice(const uint8_t* audio_payload, uint16_t length) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET || !audio_payload || length == 0) {
+        return;
+    }
+
+    VoicePacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::VoiceData);
+    pkt.sender_id = m_local_player_id.load();
+    pkt.sequence = ++m_sequence;
+    pkt.data_len = (std::min)(length, static_cast<uint16_t>(sizeof(pkt.audio_payload)));
+    memcpy(pkt.audio_payload, audio_payload, pkt.data_len);
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    size_t send_len = sizeof(VoicePacket);
+    sendto(m_socket, reinterpret_cast<const char*>(&pkt), static_cast<int>(send_len), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+}
+
+void NetworkClient::send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET) {
+        return;
+    }
+
+    AdminCommandPacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::AdminCommand);
+    pkt.admin_steam_id = m_steam_id;
+    pkt.action_type = action;
+    pkt.target_steam_id = target_steam_id;
+    pkt.target_player_id = target_player_id;
+    pkt.duration_seconds = duration_sec;
+    strncpy_s(pkt.reason, reason.c_str(), sizeof(pkt.reason) - 1);
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+
+    NetLog("[Admin] Sent AdminCommand (Action: " + std::to_string(action) + ", TargetSteam: " + std::to_string(target_steam_id) + ", TargetID: " + std::to_string(target_player_id) + ")");
+}
+
+void NetworkClient::network_thread_func() {
+    char buffer[2048];
+    auto last_ping_time = std::chrono::steady_clock::now();
+    auto last_prune_time = std::chrono::steady_clock::now();
+
+    while (m_running.load()) {
+        sockaddr_in from{};
+        int from_len = sizeof(from);
+
+        int bytes = recvfrom(m_socket, buffer, sizeof(buffer), 0,
+                             reinterpret_cast<sockaddr*>(&from), &from_len);
+
+        if (bytes >= 5) {
+            uint32_t magic = *reinterpret_cast<const uint32_t*>(buffer);
+            if (magic == MAGIC_HEADER) {
+                uint8_t type = static_cast<uint8_t>(buffer[4]);
+
+                if (type == static_cast<uint8_t>(PacketType::HandshakeResponse) && bytes >= sizeof(HandshakeResponsePacket)) {
+                    const auto* resp = reinterpret_cast<const HandshakeResponsePacket*>(buffer);
+                    if (resp->status == 0) {
+                        m_local_player_id.store(resp->assigned_player_id);
+                        m_server_name = resp->server_name;
+                        if (resp->tick_rate >= 10 && resp->tick_rate <= 128) {
+                            m_tick_rate.store(resp->tick_rate);
+                        }
+                        m_connected.store(true);
+                        NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
+                    } else if (resp->status == 1) {
+                        std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
+                        NetLog(err);
+                        add_local_system_chat(err);
+                    } else if (resp->status == 2) {
+                        std::string err = "[HATA] Sunucu Dolu: Sunucudaki maksimum oyuncu kapasitesine ulaşıldı.";
+                        NetLog(err);
+                        add_local_system_chat(err);
+                    } else if (resp->status == 3) {
+                        std::string err = "[HATA] Sunucudan Yasaklandınız: Hesabınız bu sunucudan yasaklanmıştır (BANNED).";
+                        NetLog(err);
+                        add_local_system_chat(err);
+                    } else {
+                        std::string err = "[HATA] Sunucu bağlantısı reddedildi! Kod: " + std::to_string(resp->status);
+                        NetLog(err);
+                        add_local_system_chat(err);
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::Pong) && bytes >= sizeof(PingPongPacket)) {
+                    auto now = std::chrono::steady_clock::now();
+                    auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_ping_sent).count();
+                    m_ping_ms.store(static_cast<uint32_t>(diff));
+                } else if (type == static_cast<uint8_t>(PacketType::PlayerSync) && bytes >= sizeof(PlayerSyncPacket)) {
+                    const auto* sync = reinterpret_cast<const PlayerSyncPacket*>(buffer);
+                    if (sync->player_id != m_local_player_id.load()) {
+                        bool within_500m = true;
+                        if (m_has_local_pos.load()) {
+                            double dx = sync->pos_x - m_local_pos_x.load();
+                            double dy = sync->pos_y - m_local_pos_y.load();
+                            double dz = sync->pos_z - m_local_pos_z.load();
+                            double dist_sq = dx * dx + dy * dy + dz * dz;
+                            if (dist_sq > (500.0 * 500.0)) {
+                                within_500m = false;
+                            }
+                        }
+
+                        if (!within_500m) {
+                            // Enforce strict 500m isolation: immediately despawn any vehicle beyond 500m
+                            {
+                                std::lock_guard<std::mutex> lock(m_players_mutex);
+                                m_players.erase(sync->player_id);
+                            }
+                            RemoteVehicleManager::get().despawn_vehicle(sync->player_id);
+                        } else {
+                            {
+                                std::lock_guard<std::mutex> lock(m_players_mutex);
+                                auto& remote = m_players[sync->player_id];
+                                remote.id = sync->player_id;
+                                remote.last_sync = *sync;
+                                remote.last_updated = std::chrono::steady_clock::now();
+                                if (remote.name.empty()) {
+                                    remote.name = "Driver #" + std::to_string(sync->player_id);
+                                }
+                            }
+                            // Replicate vehicle actor in Prism3D world
+                            RemoteVehicleManager::get().update_vehicle_sync(*sync);
+                        }
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::PlayerSpawn) && bytes >= sizeof(PlayerSpawnPacket)) {
+                    const auto* spawn = reinterpret_cast<const PlayerSpawnPacket*>(buffer);
+                    if (spawn->player_id != m_local_player_id.load()) {
+                        bool within_500m = true;
+                        if (m_has_local_pos.load()) {
+                            double dx = spawn->initial_pos_x - m_local_pos_x.load();
+                            double dy = spawn->initial_pos_y - m_local_pos_y.load();
+                            double dz = spawn->initial_pos_z - m_local_pos_z.load();
+                            double dist_sq = dx * dx + dy * dy + dz * dz;
+                            if (dist_sq > (500.0 * 500.0)) {
+                                within_500m = false;
+                            }
+                        }
+
+                        if (within_500m) {
+                            char nameBuf[33] = {0};
+                            memcpy(nameBuf, spawn->player_name, 32);
+                            std::string pName = nameBuf;
+                            if (pName.empty()) pName = "Driver #" + std::to_string(spawn->player_id);
+
+                            char modelBuf[33] = {0};
+                            memcpy(modelBuf, spawn->truck_model, 32);
+                            std::string tModel = modelBuf;
+
+                            {
+                                std::lock_guard<std::mutex> lock(m_players_mutex);
+                                auto& remote = m_players[spawn->player_id];
+                                remote.id = spawn->player_id;
+                                remote.steam_id = spawn->steam_id;
+                                remote.name = pName;
+                                remote.last_updated = std::chrono::steady_clock::now();
+                                remote.last_sync.player_id = spawn->player_id;
+                                remote.last_sync.pos_x = spawn->initial_pos_x;
+                                remote.last_sync.pos_y = spawn->initial_pos_y;
+                                remote.last_sync.pos_z = spawn->initial_pos_z;
+                                remote.last_sync.heading = spawn->initial_heading;
+                            }
+
+                            RemoteVehicleManager::get().spawn_vehicle(
+                                spawn->player_id, spawn->steam_id, pName, tModel,
+                                spawn->initial_pos_x, spawn->initial_pos_y, spawn->initial_pos_z, spawn->initial_heading
+                            );
+                        }
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::PlayerDespawn) && bytes >= sizeof(PlayerDespawnPacket)) {
+                    const auto* despawn = reinterpret_cast<const PlayerDespawnPacket*>(buffer);
+                    {
+                        std::lock_guard<std::mutex> lock(m_players_mutex);
+                        m_players.erase(despawn->player_id);
+                    }
+                    RemoteVehicleManager::get().despawn_vehicle(despawn->player_id);
+                } else if (type == static_cast<uint8_t>(PacketType::ChatMessage) && bytes >= sizeof(ChatPacket)) {
+                    const auto* chat = reinterpret_cast<const ChatPacket*>(buffer);
+                    if (!is_player_muted(chat->sender_id)) {
+                        {
+                            std::lock_guard<std::mutex> lock(m_players_mutex);
+                            auto it = m_players.find(chat->sender_id);
+                            if (it != m_players.end() && chat->sender_name[0] != '\0') {
+                                it->second.name = chat->sender_name;
+                            }
+                        }
+                        std::lock_guard<std::mutex> lock(m_chat_mutex);
+
+                        auto now = std::time(nullptr);
+                        auto tm = *std::localtime(&now);
+                        std::ostringstream oss;
+                        oss << std::put_time(&tm, "%H:%M:%S");
+
+                        ChatEntry entry;
+                        entry.channel = chat->channel;
+                        entry.sender_id = chat->sender_id;
+                        entry.sender_name = chat->sender_name;
+                        entry.text = chat->message;
+                        entry.time_str = oss.str();
+
+                        m_chat_history.push_back(entry);
+                        if (m_chat_history.size() > 50) {
+                            m_chat_history.erase(m_chat_history.begin());
+                        }
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::VoiceData) && bytes >= 15) {
+                    const auto* voice = reinterpret_cast<const VoicePacket*>(buffer);
+                    uint16_t available_payload = static_cast<uint16_t>(bytes - 15);
+                    uint16_t safe_len = (std::min)(voice->data_len, available_payload);
+                    safe_len = (std::min)(safe_len, static_cast<uint16_t>(sizeof(voice->audio_payload)));
+                    if (voice->sender_id != m_local_player_id.load() && safe_len > 0) {
+                        if (!is_player_muted(voice->sender_id)) {
+                            float dist_m = 0.0f;
+                            bool found_pos = false;
+                            if (m_has_local_pos.load()) {
+                                double lx = m_local_pos_x.load();
+                                double ly = m_local_pos_y.load();
+                                double lz = m_local_pos_z.load();
+                                std::lock_guard<std::mutex> lock(m_players_mutex);
+                                auto it = m_players.find(voice->sender_id);
+                                if (it != m_players.end()) {
+                                    found_pos = true;
+                                    double dx = it->second.last_sync.pos_x - lx;
+                                    double dy = it->second.last_sync.pos_y - ly;
+                                    double dz = it->second.last_sync.pos_z - lz;
+                                    dist_m = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
+                                }
+                            }
+                            // Strict 500m isolation: ONLY play voice if sender position is verified and within 500m
+                            if (found_pos && dist_m <= 500.0f) {
+                                VoiceEngine::get().play_voice(voice->sender_id, voice->audio_payload, safe_len, dist_m);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Periodic Ping (every 2 seconds)
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_ping_time).count() >= 2) {
+            last_ping_time = now;
+            if (m_connected.load()) {
+                send_ping();
+            } else {
+                send_handshake();
+            }
+        }
+
+        // Prune stale players (inactive for > 2 seconds / 120 dropped 60Hz ticks)
+        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_prune_time).count() >= 1) {
+            last_prune_time = now;
+            std::vector<uint32_t> pruned_ids;
+            {
+                std::lock_guard<std::mutex> lock(m_players_mutex);
+                for (auto it = m_players.begin(); it != m_players.end();) {
+                    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->second.last_updated).count();
+                    if (elapsed_ms > 2000) {
+                        pruned_ids.push_back(it->first);
+                        it = m_players.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+            for (uint32_t id : pruned_ids) {
+                RemoteVehicleManager::get().despawn_vehicle(id);
+            }
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
+void NetworkClient::set_player_muted(uint32_t player_id, bool muted) {
+    std::lock_guard<std::mutex> lock(m_muted_mutex);
+    if (muted) {
+        m_muted_players.insert(player_id);
+    } else {
+        m_muted_players.erase(player_id);
+    }
+}
+
+bool NetworkClient::is_player_muted(uint32_t player_id) {
+    std::lock_guard<std::mutex> lock(m_muted_mutex);
+    return m_muted_players.find(player_id) != m_muted_players.end();
+}
+
+void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z) {
+    out.clear();
+    std::lock_guard<std::mutex> lock(m_players_mutex);
+    std::lock_guard<std::mutex> lock_muted(m_muted_mutex);
+
+    if (out.capacity() < m_players.size()) {
+        out.reserve((std::max)(m_players.size(), static_cast<size_t>(128)));
+    }
+
+    for (const auto& pair : m_players) {
+        RemotePlayer p = pair.second;
+        double dx = p.last_sync.pos_x - local_x;
+        double dy = p.last_sync.pos_y - local_y;
+        double dz = p.last_sync.pos_z - local_z;
+        p.distance_m = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
+        p.is_muted = (m_muted_players.find(p.id) != m_muted_players.end());
+        out.push_back(p);
+    }
+}
+
+std::vector<RemotePlayer> NetworkClient::get_players_snapshot(double local_x, double local_y, double local_z) {
+    std::vector<RemotePlayer> result;
+    get_players_snapshot(result, local_x, local_y, local_z);
+    return result;
+}
+
+std::vector<ChatEntry> NetworkClient::get_chat_history() {
+    std::lock_guard<std::mutex> lock(m_chat_mutex);
+    return m_chat_history;
+}
+
+void NetworkClient::add_local_system_chat(const std::string& message) {
+    std::lock_guard<std::mutex> lock(m_chat_mutex);
+    auto now = std::time(nullptr);
+    auto tm = *std::localtime(&now);
+    std::ostringstream oss;
+    oss << std::put_time(&tm, "%H:%M:%S");
+
+    ChatEntry entry;
+    entry.channel = 2; // System channel
+    entry.sender_id = 0;
+    entry.sender_name = "TruckRoad";
+    entry.text = message;
+    entry.time_str = oss.str();
+
+    m_chat_history.push_back(entry);
+    if (m_chat_history.size() > 50) {
+        m_chat_history.erase(m_chat_history.begin());
+    }
+}
+
+} // namespace TruckRoad

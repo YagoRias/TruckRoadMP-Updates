@@ -1,0 +1,344 @@
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BanEntry {
+    pub steam_id: u64,
+    pub player_name: String,
+    pub banned_by_steam_id: u64,
+    pub reason: String,
+    pub banned_at: u64,   // Unix timestamp in seconds
+    pub expires_at: u64,  // 0 = permanent, >0 = expiration timestamp in seconds
+}
+
+#[derive(Debug, Clone)]
+pub struct BanDatabase {
+    pub file_path: PathBuf,
+    pub roles: HashMap<u64, String>,
+    pub bans: HashMap<u64, BanEntry>,
+}
+
+#[allow(dead_code)]
+impl BanDatabase {
+    pub fn new<P: AsRef<Path>>(path: P) -> Self {
+        let mut db = Self {
+            file_path: path.as_ref().to_path_buf(),
+            roles: HashMap::new(),
+            bans: HashMap::new(),
+        };
+
+        // Seed default owner / admin steam IDs
+        db.roles.insert(76561198000000000u64, "Owner".to_string());
+        db.roles.insert(76561198000000001u64, "Admin".to_string());
+        db.roles.insert(76561198000000010u64, "Admin".to_string());
+
+        // Read optional ADMIN_STEAM_IDS env var (comma-separated list of 64-bit Steam IDs)
+        if let Ok(admins_str) = std::env::var("ADMIN_STEAM_IDS") {
+            for part in admins_str.split(',') {
+                let trimmed = part.trim();
+                if let Ok(steam_id) = trimmed.parse::<u64>() {
+                    db.roles.insert(steam_id, "Admin".to_string());
+                }
+            }
+        }
+
+        db
+    }
+
+    pub fn load_or_init(&mut self) -> io::Result<()> {
+        if !self.file_path.exists() {
+            return self.save_atomic();
+        }
+
+        let mut file = File::open(&self.file_path)?;
+        let mut content = String::new();
+        file.read_to_string(&mut content)?;
+
+        self.parse_json(&content);
+        Ok(())
+    }
+
+    pub fn is_admin(&self, steam_id: u64) -> bool {
+        if let Some(role) = self.roles.get(&steam_id) {
+            let r = role.to_ascii_lowercase();
+            return r == "owner" || r == "admin" || r == "moderator";
+        }
+        false
+    }
+
+    pub fn set_role(&mut self, steam_id: u64, role: &str) -> io::Result<()> {
+        self.roles.insert(steam_id, role.to_string());
+        self.save_atomic()
+    }
+
+    pub fn is_banned(&self, steam_id: u64, now_secs: u64) -> Option<&BanEntry> {
+        if let Some(entry) = self.bans.get(&steam_id) {
+            if entry.expires_at == 0 || entry.expires_at > now_secs {
+                return Some(entry);
+            }
+        }
+        None
+    }
+
+    pub fn add_ban(&mut self, entry: BanEntry) -> io::Result<()> {
+        self.bans.insert(entry.steam_id, entry);
+        self.save_atomic()
+    }
+
+    pub fn remove_ban(&mut self, steam_id: u64) -> io::Result<bool> {
+        let removed = self.bans.remove(&steam_id).is_some();
+        if removed {
+            self.save_atomic()?;
+        }
+        Ok(removed)
+    }
+
+    pub fn prune_expired(&mut self, now_secs: u64) -> usize {
+        let before = self.bans.len();
+        self.bans.retain(|_, entry| entry.expires_at == 0 || entry.expires_at > now_secs);
+        let pruned = before - self.bans.len();
+        if pruned > 0 {
+            let _ = self.save_atomic();
+        }
+        pruned
+    }
+
+    pub fn save_atomic(&self) -> io::Result<()> {
+        if let Some(parent) = self.file_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let temp_path = self.file_path.with_extension("tmp");
+        {
+            let mut file = File::create(&temp_path)?;
+            let json = self.to_json();
+            file.write_all(json.as_bytes())?;
+            file.flush()?;
+        }
+
+        // Atomic file replacement
+        if let Err(e) = fs::rename(&temp_path, &self.file_path) {
+            // Windows fallback when destination exists
+            let _ = fs::remove_file(&self.file_path);
+            fs::rename(&temp_path, &self.file_path).map_err(|_| e)?;
+        }
+
+        Ok(())
+    }
+
+    fn to_json(&self) -> String {
+        let mut out = String::with_capacity(2048);
+        out.push_str("{\n  \"roles\": {\n");
+
+        let mut role_vec: Vec<_> = self.roles.iter().collect();
+        role_vec.sort_by_key(|&(k, _)| *k);
+        for (i, (&steam_id, role)) in role_vec.iter().enumerate() {
+            out.push_str(&format!("    \"{}\": \"{}\"", steam_id, escape_str(role)));
+            if i + 1 < role_vec.len() {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+
+        out.push_str("  },\n  \"bans\": [\n");
+
+        let mut ban_vec: Vec<_> = self.bans.values().collect();
+        ban_vec.sort_by_key(|b| b.steam_id);
+        for (i, ban) in ban_vec.iter().enumerate() {
+            out.push_str("    {\n");
+            out.push_str(&format!("      \"steam_id\": {},\n", ban.steam_id));
+            out.push_str(&format!("      \"player_name\": \"{}\",\n", escape_str(&ban.player_name)));
+            out.push_str(&format!("      \"banned_by\": {},\n", ban.banned_by_steam_id));
+            out.push_str(&format!("      \"reason\": \"{}\",\n", escape_str(&ban.reason)));
+            out.push_str(&format!("      \"banned_at\": {},\n", ban.banned_at));
+            out.push_str(&format!("      \"expires_at\": {}\n", ban.expires_at));
+            out.push_str("    }");
+            if i + 1 < ban_vec.len() {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+
+        out.push_str("  ]\n}\n");
+        out
+    }
+
+    fn parse_json(&mut self, content: &str) {
+        // Robust lightweight JSON parser without external crates
+        let mut in_roles = false;
+        let mut in_bans = false;
+        let mut cur_ban: Option<BanEntry> = None;
+
+        for line in content.lines() {
+            let trimmed = line.trim();
+
+            if trimmed.starts_with("\"roles\"") {
+                in_roles = true;
+                in_bans = false;
+                continue;
+            }
+
+            if trimmed.starts_with("\"bans\"") {
+                in_roles = false;
+                in_bans = true;
+                continue;
+            }
+
+            if in_roles {
+                if trimmed.starts_with('}') {
+                    in_roles = false;
+                    continue;
+                }
+                // e.g. "76561198000000000": "Admin"
+                if let Some((k, v)) = parse_kv_string(trimmed) {
+                    if let Ok(sid) = k.parse::<u64>() {
+                        self.roles.insert(sid, v);
+                    }
+                }
+            } else if in_bans {
+                if trimmed.starts_with('{') {
+                    cur_ban = Some(BanEntry {
+                        steam_id: 0,
+                        player_name: String::new(),
+                        banned_by_steam_id: 0,
+                        reason: String::new(),
+                        banned_at: 0,
+                        expires_at: 0,
+                    });
+                } else if trimmed.starts_with('}') {
+                    if let Some(b) = cur_ban.take() {
+                        if b.steam_id != 0 {
+                            self.bans.insert(b.steam_id, b);
+                        }
+                    }
+                } else if let Some(ref mut b) = cur_ban {
+                    if trimmed.starts_with("\"steam_id\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            b.steam_id = val;
+                        }
+                    } else if trimmed.starts_with("\"player_name\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            b.player_name = val;
+                        }
+                    } else if trimmed.starts_with("\"banned_by\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            b.banned_by_steam_id = val;
+                        }
+                    } else if trimmed.starts_with("\"reason\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            b.reason = val;
+                        }
+                    } else if trimmed.starts_with("\"banned_at\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            b.banned_at = val;
+                        }
+                    } else if trimmed.starts_with("\"expires_at\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            b.expires_at = val;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn escape_str(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+fn parse_kv_string(line: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = line.splitn(2, ':').collect();
+    if parts.len() == 2 {
+        let key = extract_string_value(parts[0])?;
+        let val = extract_string_value(parts[1])?;
+        return Some((key, val));
+    }
+    None
+}
+
+fn extract_string_value(s: &str) -> Option<String> {
+    let target = if let Some(idx) = s.find(':') {
+        &s[idx + 1..]
+    } else {
+        s
+    };
+    let first = target.find('"')?;
+    let second = target[first + 1..].find('"')?;
+    Some(target[first + 1..first + 1 + second].replace("\\\"", "\"").replace("\\\\", "\\"))
+}
+
+fn extract_numeric_value(s: &str) -> Option<u64> {
+    let parts: Vec<&str> = s.splitn(2, ':').collect();
+    if parts.len() == 2 {
+        let val_str = parts[1].trim().trim_end_matches(',').trim();
+        return val_str.parse::<u64>().ok();
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ban_database_roundtrip_and_auth() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_db");
+        let _ = fs::create_dir_all(&temp_dir);
+        let db_file = temp_dir.join("test_bans.json");
+        let _ = fs::remove_file(&db_file);
+
+        let mut db = BanDatabase::new(&db_file);
+        assert!(db.is_admin(76561198000000000u64));
+        assert!(db.is_admin(76561198000000001u64));
+        assert!(!db.is_admin(76561198000000099u64));
+
+        // Add a temporary ban (expires at 2000)
+        let ban_temp = BanEntry {
+            steam_id: 76561198000000099u64,
+            player_name: "TrollDriver".to_string(),
+            banned_by_steam_id: 76561198000000001u64,
+            reason: "Ters Yon".to_string(),
+            banned_at: 1000,
+            expires_at: 2000,
+        };
+        db.add_ban(ban_temp).unwrap();
+
+        // Add a permanent ban (expires at 0)
+        let ban_perm = BanEntry {
+            steam_id: 76561198000000088u64,
+            player_name: "Cheater".to_string(),
+            banned_by_steam_id: 76561198000000000u64,
+            reason: "Fly Hack".to_string(),
+            banned_at: 1000,
+            expires_at: 0,
+        };
+        db.add_ban(ban_perm).unwrap();
+
+        // Check ban statuses
+        assert!(db.is_banned(76561198000000099u64, 1500).is_some());
+        assert!(db.is_banned(76561198000000099u64, 2001).is_none()); // Expired!
+        assert!(db.is_banned(76561198000000088u64, 999999).is_some()); // Perm ban stays active!
+
+        // Reload from file to ensure disk persistence
+        let mut reloaded = BanDatabase::new(&db_file);
+        reloaded.load_or_init().unwrap();
+        assert!(reloaded.is_admin(76561198000000001u64));
+        assert!(reloaded.is_banned(76561198000000099u64, 1500).is_some());
+        assert_eq!(
+            reloaded.is_banned(76561198000000099u64, 1500).unwrap().reason,
+            "Ters Yon"
+        );
+        assert!(reloaded.is_banned(76561198000000088u64, 999999).is_some());
+
+        // Test Unban
+        assert!(reloaded.remove_ban(76561198000000099u64).unwrap());
+        assert!(reloaded.is_banned(76561198000000099u64, 1500).is_none());
+
+        let _ = fs::remove_file(&db_file);
+    }
+}
