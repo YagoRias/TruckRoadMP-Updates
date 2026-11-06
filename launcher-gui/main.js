@@ -987,7 +987,7 @@ function detectCheatProcess() {
     });
 }
 
-const LAUNCHER_VERSION = 'v0.2.5';
+const LAUNCHER_VERSION = 'v0.2.6';
 
 function getSecureUpdateToken() {
     if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
@@ -1059,9 +1059,12 @@ let pendingLauncherUpdate = null;
 function checkForUpdates() {
     return new Promise((resolve) => {
         const updateToken = getSecureUpdateToken();
+        const repoPath = updateToken
+            ? '/repos/YagoRias/TruckRoadMP/releases/latest'
+            : '/repos/YagoRias/TruckRoadMP-Updates/releases/latest';
         const options = {
             hostname: 'api.github.com',
-            path: '/repos/YagoRias/TruckRoadMP/releases/latest',
+            path: repoPath,
             method: 'GET',
             headers: {
                 'User-Agent': 'TruckRoadMP-Launcher/' + LAUNCHER_VERSION,

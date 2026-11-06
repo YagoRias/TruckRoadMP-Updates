@@ -61,10 +61,35 @@ namespace TruckRoad {
 
 typedef HRESULT(__stdcall* Present_t)(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
 typedef HRESULT(__stdcall* ResizeBuffers_t)(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags);
+typedef UINT(WINAPI* GetRawInputData_t)(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader);
 
 static Present_t oPresent = nullptr;
 static ResizeBuffers_t oResizeBuffers = nullptr;
+static GetRawInputData_t oGetRawInputData = nullptr;
 static WNDPROC oWndProc = nullptr;
+
+// Raw Input seviyesinde Ctrl+F9 / F9 ışınlanmasını engeller (Prism3D / DirectInput / RawInput koruması)
+static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader) {
+    UINT res = oGetRawInputData ? oGetRawInputData(hRawInput, uiCommand, pData, pcbSize, cbSizeHeader) : 0;
+    if (res != (UINT)-1 && pData != nullptr && uiCommand == RID_INPUT) {
+        RAWINPUT* raw = reinterpret_cast<RAWINPUT*>(pData);
+        if (raw->header.dwType == RIM_TYPEKEYBOARD) {
+            USHORT vkey = raw->data.keyboard.VKey;
+            USHORT scan = raw->data.keyboard.MakeCode;
+            // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
+            if (vkey == VK_F9 || scan == 0x43) {
+                if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+                    (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
+                    (GetAsyncKeyState(VK_RCONTROL) & 0x8000)) {
+                    raw->data.keyboard.VKey = 0;
+                    raw->data.keyboard.MakeCode = 0;
+                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                }
+            }
+        }
+    }
+    return res;
+}
 
 static HWND g_hwnd = nullptr;
 static ID3D11Device* g_d3d_device = nullptr;
@@ -90,6 +115,21 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 ClipCursor(nullptr);
                 ImGui::GetIO().MouseDrawCursor = false;
             }
+        }
+
+        // Serbest kamera ışınlanması (Ctrl+F9 / Sağ Ctrl+F9): tuş oyuna ulaşmadan yutulur.
+        // `0` ile kamera açma/bakınma serbest; yalnızca "tırı kameranın yerine bırak" engellenir.
+        if (uMsg == WM_INPUT) {
+            if ((GetAsyncKeyState(VK_F9) & 0x8000) &&
+                ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+                 (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
+                 (GetAsyncKeyState(VK_RCONTROL) & 0x8000))) {
+                return DefWindowProc(hWnd, uMsg, wParam, lParam);
+            }
+        }
+        if ((uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) &&
+            wParam == VK_F9 && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            return 0;
         }
 
         if (uMsg == WM_KEYDOWN) {
@@ -480,6 +520,15 @@ bool DirectXHook::install() {
     if (MH_CreateHook(resizeBuffersAddress, (void*)&HookedResizeBuffers, reinterpret_cast<void**>(&oResizeBuffers)) != MH_OK) {
         HookLog("MH_CreateHook(ResizeBuffers) failed!");
         return false;
+    }
+
+    // Hook GetRawInputData in user32.dll to block Ctrl+F9 teleport even if ETS2 uses RawInput/DirectInput
+    if (HMODULE hUser32 = GetModuleHandleA("user32.dll")) {
+        if (void* pGetRawInputData = reinterpret_cast<void*>(GetProcAddress(hUser32, "GetRawInputData"))) {
+            if (MH_CreateHook(pGetRawInputData, (void*)&HookedGetRawInputData, reinterpret_cast<void**>(&oGetRawInputData)) == MH_OK) {
+                HookLog("MH_CreateHook(GetRawInputData) installed for Ctrl+F9 anti-teleport");
+            }
+        }
     }
 
     MH_STATUS en_stat = MH_EnableHook(MH_ALL_HOOKS);
