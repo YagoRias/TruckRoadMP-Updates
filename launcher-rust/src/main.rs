@@ -20,7 +20,7 @@ fn main() {
         "check-game" => handle_check_game(&args[2..]),
         "hwid" => handle_hwid(),
         "version" => {
-            println!("TruckRoadMP Rust Security Core v0.3.1");
+            println!("TruckRoadMP Rust Security Core v0.3.2");
         }
         _ => {
             eprintln!("Unknown command: {}", args[1]);

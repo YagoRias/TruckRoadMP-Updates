@@ -234,7 +234,7 @@ pub fn download_mod(filename: &str, url: &str) -> serde_json::Value {
         return serde_json::json!({ "success": false, "error": "Güvenlik hatası: Yalnızca HTTP/HTTPS URL desteklenir." });
     }
 
-    let req = ureq::get(url).header("User-Agent", "TruckRoadMP-ModDownloader/0.3.1");
+    let req = ureq::get(url).header("User-Agent", "TruckRoadMP-ModDownloader/0.3.2");
     match req.call() {
         Ok(res) => {
             if res.status().as_u16() >= 200 && res.status().as_u16() < 300 {

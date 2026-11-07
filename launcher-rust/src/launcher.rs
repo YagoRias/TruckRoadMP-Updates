@@ -132,6 +132,12 @@ fn main() {
 
     window.set_visible(true);
 
+    // tao re-adds WS_CAPTION/WS_BORDER when visibility changes; strip the white frame afterwards.
+    let win_w = window.inner_size().width as i32;
+    let win_h = window.inner_size().height as i32;
+    #[cfg(windows)]
+    strip_window_frame(window.hwnd() as *mut _, win_w, win_h);
+
     let webview_ref = Arc::new(_webview);
 
     // Background Telemetry & Driver Stats tracker (accumulates genuine distance & driving status)
@@ -213,6 +219,13 @@ fn main() {
             } => {
                 *control_flow = ControlFlow::Exit;
             }
+            #[cfg(windows)]
+            Event::WindowEvent {
+                event: WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Moved(_),
+                ..
+            } => {
+                strip_window_frame(window.hwnd() as *mut _, win_w, win_h);
+            }
             _ => {}
         }
     });
@@ -239,17 +252,6 @@ fn configure_dark_frameless_window(hwnd: *mut std::ffi::c_void) {
             nIndex: i32,
             dwNewLong: isize,
         ) -> isize;
-        fn GetWindowLongW(hwnd: *mut c_void, nIndex: i32) -> i32;
-        fn SetWindowLongW(hwnd: *mut c_void, nIndex: i32, dwNewLong: i32) -> i32;
-        fn SetWindowPos(
-            hwnd: *mut c_void,
-            hWndInsertAfter: *mut c_void,
-            X: i32,
-            Y: i32,
-            cx: i32,
-            cy: i32,
-            uFlags: u32,
-        ) -> i32;
     }
 
     #[link(name = "gdi32")]
@@ -278,19 +280,115 @@ fn configure_dark_frameless_window(hwnd: *mut std::ffi::c_void) {
         let corner_pref: u32 = 2;
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref as *const _ as _, 4);
 
-        // 5. Remove any WS_BORDER / WS_THICKFRAME style that Windows DWM might outline
-        const GWL_STYLE: i32 = -16;
-        const WS_BORDER: i32 = 0x00800000;
-        const WS_THICKFRAME: i32 = 0x00040000;
-        let style = GetWindowLongW(hwnd, GWL_STYLE);
-        SetWindowLongW(hwnd, GWL_STYLE, style & !WS_BORDER & !WS_THICKFRAME);
+        // 5. Disable DWM non-client rendering entirely (no frame, no accent border).
+        let ncrp_disabled: u32 = 1; // DWMNCRP_DISABLED
+        DwmSetWindowAttribute(hwnd, 2 /* DWMWA_NCRENDERING_POLICY */, &ncrp_disabled as *const _ as _, 4);
 
-        // 6. Refresh frame
-        const SWP_FRAMECHANGED: u32 = 0x0020;
-        const SWP_NOMOVE: u32 = 0x0002;
-        const SWP_NOSIZE: u32 = 0x0001;
-        const SWP_NOZORDER: u32 = 0x0004;
-        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        // 6. Make the whole window rectangle the client area (no invisible 8px resize border).
+        SetWindowSubclass(hwnd, Some(no_frame_subclass_proc), 0x5452_4D50, 0);
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "comctl32")]
+extern "system" {
+    fn SetWindowSubclass(
+        hwnd: *mut std::ffi::c_void,
+        pfn: Option<
+            unsafe extern "system" fn(*mut std::ffi::c_void, u32, usize, isize, usize, usize) -> isize,
+        >,
+        uid_subclass: usize,
+        dw_ref_data: usize,
+    ) -> i32;
+    fn DefSubclassProc(hwnd: *mut std::ffi::c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn no_frame_subclass_proc(
+    hwnd: *mut std::ffi::c_void,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+    _uid: usize,
+    _data: usize,
+) -> isize {
+    const WM_NCCALCSIZE: u32 = 0x0083;
+    if msg == WM_NCCALCSIZE && wparam != 0 {
+        // Returning 0 with wParam == TRUE keeps the proposed rect as the client rect.
+        return 0;
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// tao re-writes the window style (adding WS_CAPTION | WS_BORDER for its "undecorated shadow")
+/// every time a window flag changes (e.g. set_visible, minimize/restore). Windows then paints an
+/// 8px white non-client frame around our web content. This strips the frame again and snaps the
+/// window to the exact client size. Idempotent: returns immediately when the frame is already gone.
+#[cfg(windows)]
+fn strip_window_frame(hwnd: *mut std::ffi::c_void, width: i32, height: i32) {
+    use std::ffi::c_void;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongW(hwnd: *mut c_void, nIndex: i32) -> i32;
+        fn SetWindowLongW(hwnd: *mut c_void, nIndex: i32, dwNewLong: i32) -> i32;
+        fn GetSystemMetrics(nIndex: i32) -> i32;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            hWndInsertAfter: *mut c_void,
+            X: i32,
+            Y: i32,
+            cx: i32,
+            cy: i32,
+            uFlags: u32,
+        ) -> i32;
+    }
+
+    const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_CAPTION: u32 = 0x00C0_0000; // WS_BORDER | WS_DLGFRAME
+    const WS_THICKFRAME: u32 = 0x0004_0000;
+    const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
+    const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
+    const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+    const WS_EX_STATICEDGE: u32 = 0x0002_0000;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        if style & (WS_CAPTION | WS_THICKFRAME) == 0 {
+            return; // already frameless
+        }
+
+        let mut rect = [0i32; 4];
+        GetWindowRect(hwnd, &mut rect);
+        let (mut x, mut y) = (rect[0], rect[1]);
+        let (sw, sh) = (GetSystemMetrics(0), GetSystemMetrics(1));
+        if sw > 0 && sh > 0 {
+            x = ((sw - width) / 2).max(0);
+            y = ((sh - height) / 2).max(0);
+        }
+
+        let new_style = (style & !(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP;
+        SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
+
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let new_ex = ex & !(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+        SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex as i32);
+
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 
