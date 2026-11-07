@@ -241,7 +241,35 @@ void VoiceEngine::shutdown() {
 
 void VoiceEngine::set_volumes(float master_vol, float voice_vol) {
     m_master_volume.store(std::clamp(master_vol, 0.0f, 100.0f));
-    m_voice_volume.store(std::clamp(voice_vol, 0.0f, 100.0f));
+    m_voice_volume.store(std::clamp(voice_vol, 0.0f, 200.0f));
+}
+
+void VoiceEngine::set_player_volume(uint32_t player_id, float volume) {
+    std::lock_guard<std::mutex> lock(m_player_audio_mutex);
+    m_player_volumes[player_id] = std::clamp(volume, 0.0f, 2.0f);
+}
+
+float VoiceEngine::get_player_volume(uint32_t player_id) const {
+    std::lock_guard<std::mutex> lock(m_player_audio_mutex);
+    auto it = m_player_volumes.find(player_id);
+    if (it != m_player_volumes.end()) {
+        return it->second;
+    }
+    return 1.0f;
+}
+
+void VoiceEngine::set_player_muted(uint32_t player_id, bool muted) {
+    std::lock_guard<std::mutex> lock(m_player_audio_mutex);
+    if (muted) {
+        m_muted_players.insert(player_id);
+    } else {
+        m_muted_players.erase(player_id);
+    }
+}
+
+bool VoiceEngine::is_player_muted(uint32_t player_id) const {
+    std::lock_guard<std::mutex> lock(m_player_audio_mutex);
+    return m_muted_players.find(player_id) != m_muted_players.end();
 }
 
 void VoiceEngine::capture_thread_func() {
@@ -262,8 +290,10 @@ void VoiceEngine::capture_thread_func() {
             }
         }
 
+        bool mic_muted = m_mic_muted.load();
+        bool mic_testing = m_mic_test.load();
         bool x_pressed = is_foreground && (((GetAsyncKeyState('X') & 0x8000) != 0) || ((GetAsyncKeyState('V') & 0x8000) != 0));
-        bool can_speak = x_pressed && !m_typing_in_chat.load();
+        bool can_speak = x_pressed && !m_typing_in_chat.load() && !mic_muted;
 
         if (can_speak && !was_transmitting) {
             was_transmitting = true;
@@ -274,7 +304,9 @@ void VoiceEngine::capture_thread_func() {
         } else if (!can_speak && was_transmitting) {
             was_transmitting = false;
             m_is_transmitting.store(false);
-            m_transmit_level.store(0.0f);
+            if (!mic_testing) {
+                m_transmit_level.store(0.0f);
+            }
             if (m_roger_beep_enabled.load()) {
                 radioBeepEffect(false);
             }
@@ -284,24 +316,39 @@ void VoiceEngine::capture_thread_func() {
 
         for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
             if (m_inHeaders[i].dwFlags & WHDR_DONE) {
-                if (can_speak && m_inHeaders[i].dwBytesRecorded > 0) {
-                    // Compute live RMS energy for audio visualizer
+                if (m_inHeaders[i].dwBytesRecorded > 0) {
                     const int16_t* samples = m_inBuffers[i];
                     size_t sample_cnt = m_inHeaders[i].dwBytesRecorded / sizeof(int16_t);
+                    float gain_factor = m_mic_gain.load() / 100.0f; // 100% = 1.0, 200% = 2.0
+
+                    // Compute live RMS energy for audio visualizer
                     float sum = 0.0f;
                     for (size_t s = 0; s < sample_cnt; ++s) {
-                        float v = samples[s] / 32768.0f;
+                        float v = (samples[s] / 32768.0f) * gain_factor;
                         sum += v * v;
                     }
                     float rms = std::sqrt(sum / (sample_cnt > 0 ? sample_cnt : 1));
-                    m_transmit_level.store((std::min)(1.0f, rms * 5.0f));
+                    if (can_speak || mic_testing) {
+                        m_transmit_level.store((std::min)(1.0f, rms * 5.0f));
+                    } else {
+                        m_transmit_level.store(0.0f);
+                    }
 
-                    // Send voice data chunk to server
-                    if (m_net && m_net->is_connected()) {
-                        m_net->send_voice(
-                            reinterpret_cast<const uint8_t*>(m_inBuffers[i]),
-                            static_cast<uint16_t>(m_inHeaders[i].dwBytesRecorded)
-                        );
+                    // Send voice data chunk to server if transmitting
+                    if (can_speak) {
+                        int16_t gained_samples[CHUNK_SAMPLES];
+                        size_t to_send = (std::min)(sample_cnt, CHUNK_SAMPLES);
+                        for (size_t s = 0; s < to_send; ++s) {
+                            int32_t val = static_cast<int32_t>(samples[s] * gain_factor);
+                            gained_samples[s] = static_cast<int16_t>(std::clamp(val, -32768, 32767));
+                        }
+
+                        if (m_net && m_net->is_connected()) {
+                            m_net->send_voice(
+                                reinterpret_cast<const uint8_t*>(gained_samples),
+                                static_cast<uint16_t>(to_send * sizeof(int16_t))
+                            );
+                        }
                     }
                 }
 
@@ -337,6 +384,9 @@ void VoiceEngine::capture_thread_func() {
 void VoiceEngine::play_voice(uint32_t sender_id, const uint8_t* audio_data, uint16_t len, float distance_m) {
     if (!m_playback_available.load() || !m_hWaveOut || !audio_data || len == 0) return;
 
+    if (m_voice_muted.load()) return;
+    if (is_player_muted(sender_id)) return;
+
     // Strict 500m Isolation: Drivers beyond 500m cannot be heard at all
     if (distance_m > 500.0f) {
         return;
@@ -347,8 +397,8 @@ void VoiceEngine::play_voice(uint32_t sender_id, const uint8_t* audio_data, uint
     float dist_att = (distance_m <= 50.0f) ? 1.0f : (1.0f - (distance_m - 50.0f) / 450.0f);
     dist_att = std::clamp(dist_att, 0.0f, 1.0f);
 
-    float vol = (m_voice_volume.load() / 100.0f) * (m_master_volume.load() / 100.0f);
-    vol = std::clamp(vol, 0.0f, 1.0f) * dist_att;
+    float player_gain = get_player_volume(sender_id);
+    float vol = (m_voice_volume.load() / 100.0f) * (m_master_volume.load() / 100.0f) * player_gain * dist_att;
 
     if (vol <= 0.001f) {
         return; // Attenuated to silence, skip playback

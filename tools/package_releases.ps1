@@ -15,20 +15,22 @@ $oldZips = @(
     "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.5.zip",
     "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.6.zip",
     "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.7.zip",
+    "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.8.zip",
     "D:\TruckRoadMP\TruckRoadMP-Lite-v0.1.0-Direct.zip",
     "D:\TruckRoadMP\TruckRoadMP-Client-v0.1.0-Alpha.zip",
     "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.0.zip",
     "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.4.zip",
     "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.5.zip",
     "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.6.zip",
-    "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.7.zip"
+    "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.7.zip",
+    "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.8.zip"
 )
 foreach ($z in $oldZips) {
     if (Test-Path $z) { Remove-Item $z -Force }
 }
 
 # -------------------------------------------------------------
-# Package Full Client v0.2.8 ZIP
+# Package Full Client v0.2.9 ZIP
 # -------------------------------------------------------------
 $clientStage = "$stageRoot\full\TruckRoadMP"
 New-Item -ItemType Directory -Path "$clientStage\bin" -Force | Out-Null
@@ -55,14 +57,14 @@ if (Test-Path "$clientStage\launcher-dist\truckroad_launcher.log") {
     Remove-Item "$clientStage\launcher-dist\truckroad_launcher.log" -Force
 }
 
-$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.8.zip"
-$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.8.zip"
+$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.9.zip"
+$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.2.9.zip"
 if (Test-Path $clientZipDest) { Remove-Item $clientZipDest -Force }
 if (Test-Path $clientZipLocal) { Remove-Item $clientZipLocal -Force }
 
 Compress-Archive -Path "$stageRoot\full\TruckRoadMP" -DestinationPath $clientZipDest -CompressionLevel Optimal
 Copy-Item $clientZipDest -Destination $clientZipLocal -Force
-Write-Host "[OK] Created $clientZipDest and $clientZipLocal (v0.2.8)" -ForegroundColor Green
+Write-Host "[OK] Created $clientZipDest and $clientZipLocal (v0.2.9)" -ForegroundColor Green
 
 # Cleanup stage
 Remove-Item $stageRoot -Recurse -Force

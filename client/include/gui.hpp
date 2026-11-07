@@ -45,27 +45,43 @@ public:
         m_show_tab = open;
         if (open) {
             m_cursor_mode = true;
-        } else if (!is_modal_open()) {
-            m_cursor_mode = false;
+        } else {
+            if (!is_modal_open() && !m_show_chat) {
+                m_cursor_mode = false;
+            }
         }
     }
 
     bool is_chat_open() const { return m_show_chat; }
     void set_chat_open(bool open) {
         m_show_chat = open;
-        if (open) m_cursor_mode = true;
+        if (open) {
+            m_cursor_mode = true;
+            m_chat_focus_requested = true;
+        } else if (!m_show_tab && !is_modal_open()) {
+            m_cursor_mode = false;
+        }
     }
+
+    void set_chat_channel(int ch) { m_current_channel = (ch == 1) ? 1 : 0; }
+    int get_chat_channel() const { return m_current_channel; }
 
     bool is_settings_open() const { return m_show_settings; }
     void toggle_settings() {
         m_show_settings = !m_show_settings;
         if (m_show_settings) {
             m_cursor_mode = true;
+        } else if (!m_show_tab && !m_show_chat && !is_modal_open()) {
+            m_cursor_mode = false;
         }
     }
 
-    // Cursor mode (Always active when TAB or any modal is open, returns to ETS2 when closed)
-    bool is_cursor_mode() const { return m_cursor_mode || m_show_tab || is_modal_open() || m_show_chat; }
+    // Cursor mode (Active when modals/chat open, or when toggled in TAB via RMB)
+    bool is_cursor_mode() const {
+        if (is_modal_open() || m_show_chat) return true;
+        if (m_show_tab) return m_cursor_mode;
+        return m_cursor_mode;
+    }
     void set_cursor_mode(bool enable) { m_cursor_mode = enable; }
     void toggle_cursor_mode() { m_cursor_mode = !m_cursor_mode; }
 
@@ -89,6 +105,15 @@ public:
         m_show_admin_modal = !m_show_admin_modal;
         if (m_show_admin_modal) m_cursor_mode = true;
     }
+
+    void accumulate_mouse_look(int dx, int dy) {
+        // Track camera horizontal look offset when steering with mouse
+        m_camera_yaw_offset += dx * 0.06f;
+        while (m_camera_yaw_offset > 180.0f) m_camera_yaw_offset -= 360.0f;
+        while (m_camera_yaw_offset < -180.0f) m_camera_yaw_offset += 360.0f;
+    }
+    void reset_mouse_look() { m_camera_yaw_offset = 0.0f; }
+    float get_camera_yaw_offset() const { return m_camera_yaw_offset; }
 
     void set_driver_name(const std::string& name);
     void set_server_target(const std::string& host, uint16_t port);
@@ -192,7 +217,7 @@ private:
     uint64_t m_last_repair_tick = 0;
 
     char m_chat_input[128] = {0};
-    uint8_t m_current_channel = 0; // 0=Global, 1=Local
+    int m_current_channel = 0; // 0=Global, 1=Local (CB Radio)
     bool m_chat_focus_requested = false;
 
     char m_server_ip[64] = "olivia.hidencloud.com";
@@ -206,9 +231,16 @@ private:
     bool m_simplified_physics = true;
 
     float m_master_volume = 80.0f;
-    float m_voice_volume = 85.0f;
+    float m_voice_volume = 100.0f;
+    float m_mic_gain = 100.0f;
+    bool m_mic_muted = false;
+    bool m_voice_muted = false;
+    bool m_mic_test = false;
+    int m_cb_channel = 19;
     bool m_roger_beep = true;
     float m_mic_sensitivity = 70.0f;
+
+    float m_camera_yaw_offset = 0.0f;
 
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;

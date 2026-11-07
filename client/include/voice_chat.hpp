@@ -7,6 +7,8 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
+#include <algorithm>
 
 #include <winsock2.h>
 #include <windows.h>
@@ -26,7 +28,28 @@ public:
     void set_network_client(NetworkClient* net) { m_net = net; }
     void set_typing_in_chat(bool typing) { m_typing_in_chat.store(typing); }
     void set_volumes(float master_vol, float voice_vol);
+    void set_master_volume(float vol) { m_master_volume.store(std::clamp(vol, 0.0f, 100.0f)); }
+    float get_master_volume() const { return m_master_volume.load(); }
+    void set_voice_volume(float vol) { m_voice_volume.store(std::clamp(vol, 0.0f, 200.0f)); }
+    float get_voice_volume() const { return m_voice_volume.load(); }
+    void set_mic_gain(float gain) { m_mic_gain.store(std::clamp(gain, 0.0f, 200.0f)); }
+    float get_mic_gain() const { return m_mic_gain.load(); }
+    void set_mic_muted(bool muted) { m_mic_muted.store(muted); }
+    bool is_mic_muted() const { return m_mic_muted.load(); }
+    void set_voice_muted(bool muted) { m_voice_muted.store(muted); }
+    bool is_voice_muted() const { return m_voice_muted.load(); }
+    void set_mic_test(bool test) { m_mic_test.store(test); }
+    bool is_mic_test() const { return m_mic_test.load(); }
+    void set_cb_channel(uint8_t ch) { m_cb_channel.store(ch < 1 ? 1 : (ch > 40 ? 40 : ch)); }
+    uint8_t get_cb_channel() const { return m_cb_channel.load(); }
+
+    void set_player_volume(uint32_t player_id, float volume);
+    float get_player_volume(uint32_t player_id) const;
+    void set_player_muted(uint32_t player_id, bool muted);
+    bool is_player_muted(uint32_t player_id) const;
+
     void set_roger_beep(bool enabled) { m_roger_beep_enabled.store(enabled); }
+    bool get_roger_beep() const { return m_roger_beep_enabled.load(); }
 
     // Audio Playback with distance attenuation and cutoff
     void play_voice(uint32_t sender_id, const uint8_t* audio_data, uint16_t len, float distance_m = 0.0f);
@@ -63,8 +86,18 @@ private:
     std::atomic<float> m_receive_level{0.0f};
 
     std::atomic<float> m_master_volume{80.0f};
-    std::atomic<float> m_voice_volume{85.0f};
+    std::atomic<float> m_voice_volume{100.0f};
+    std::atomic<float> m_mic_gain{100.0f};
+    std::atomic<bool> m_mic_muted{false};
+    std::atomic<bool> m_voice_muted{false};
+    std::atomic<bool> m_mic_test{false};
+    std::atomic<uint8_t> m_cb_channel{19};
     std::atomic<bool> m_roger_beep_enabled{true};
+
+    // Per-player audio configuration
+    mutable std::mutex m_player_audio_mutex;
+    std::unordered_map<uint32_t, float> m_player_volumes;
+    std::unordered_set<uint32_t> m_muted_players;
 
     // waveIn audio capture (16kHz 16-bit mono PCM)
     HWAVEIN m_hWaveIn = nullptr;

@@ -987,7 +987,7 @@ function detectCheatProcess() {
     });
 }
 
-const LAUNCHER_VERSION = 'v0.2.8';
+const LAUNCHER_VERSION = 'v0.2.9';
 
 function getSecureUpdateToken() {
     if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;

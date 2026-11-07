@@ -215,7 +215,33 @@ void NetworkClient::send_sync(const VehicleTelemetryData& data) {
 }
 
 void NetworkClient::send_chat(uint8_t channel, const std::string& message) {
-    if (!m_connected.load() || m_socket == INVALID_SOCKET || message.empty()) {
+    if (message.empty()) {
+        return;
+    }
+
+    // Immediately record message into local chat history for zero lag and local preview
+    {
+        std::lock_guard<std::mutex> lock(m_chat_mutex);
+        auto now = std::time(nullptr);
+        auto tm = *std::localtime(&now);
+        std::ostringstream oss;
+        oss << std::put_time(&tm, "%H:%M:%S");
+
+        ChatEntry entry;
+        entry.channel = channel;
+        entry.sender_id = m_local_player_id.load();
+        entry.sender_name = m_player_name.empty() ? "Ben" : m_player_name;
+        entry.text = message;
+        entry.time_str = oss.str();
+
+        m_chat_history.push_back(entry);
+        if (m_chat_history.size() > 50) {
+            m_chat_history.erase(m_chat_history.begin());
+        }
+    }
+
+    if (!m_connected.load() || m_socket == INVALID_SOCKET) {
+        add_local_system_chat("[Sohbet] Çevrimdışı moddasınız. Sunucuya bağlanıldığında mesajlar diğer oyunculara iletilir.");
         return;
     }
 
@@ -477,7 +503,8 @@ void NetworkClient::network_thread_func() {
                     RemoteVehicleManager::get().update_ai_traffic_batch(ai_pkt);
                 } else if (type == static_cast<uint8_t>(PacketType::ChatMessage) && bytes >= static_cast<int>(sizeof(ChatPacket))) {
                     const auto* chat = reinterpret_cast<const ChatPacket*>(buffer);
-                    if (!is_player_muted(chat->sender_id)) {
+                    uint32_t my_id = m_local_player_id.load();
+                    if (chat->sender_id != my_id && !is_player_muted(chat->sender_id)) {
                         {
                             std::lock_guard<std::mutex> lock(m_players_mutex);
                             auto it = m_players.find(chat->sender_id);

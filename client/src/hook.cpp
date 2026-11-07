@@ -62,13 +62,65 @@ namespace TruckRoad {
 typedef HRESULT(__stdcall* Present_t)(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
 typedef HRESULT(__stdcall* ResizeBuffers_t)(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags);
 typedef UINT(WINAPI* GetRawInputData_t)(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader);
+typedef UINT(WINAPI* GetRawInputBuffer_t)(PRAWINPUT pData, PUINT pcbSize, UINT cbSizeHeader);
+typedef BOOL(WINAPI* SetCursorPos_t)(int X, int Y);
+typedef BOOL(WINAPI* ClipCursor_t)(const RECT* lpRect);
+typedef int(WINAPI* ShowCursor_t)(BOOL bShow);
 
 static Present_t oPresent = nullptr;
 static ResizeBuffers_t oResizeBuffers = nullptr;
 static GetRawInputData_t oGetRawInputData = nullptr;
+static GetRawInputBuffer_t oGetRawInputBuffer = nullptr;
+static SetCursorPos_t oSetCursorPos = nullptr;
+static ClipCursor_t oClipCursor = nullptr;
+static ShowCursor_t oShowCursor = nullptr;
 static WNDPROC oWndProc = nullptr;
 
-// Raw Input seviyesinde Ctrl+F9 / F9 ışınlanmasını engeller (Prism3D / DirectInput / RawInput koruması)
+static HWND g_hwnd = nullptr;
+static ID3D11Device* g_d3d_device = nullptr;
+static ID3D11DeviceContext* g_d3d_context = nullptr;
+static ID3D11RenderTargetView* g_main_render_target = nullptr;
+
+static bool g_initialized = false;
+static GuiOverlay g_gui;
+static NetworkClient g_net_client;
+static TelemetryReader g_telemetry_reader;
+static VehicleTelemetryData g_telemetry_data;
+
+static std::chrono::steady_clock::time_point g_last_sync_time = std::chrono::steady_clock::now();
+static bool s_swallow_next_chat_char = false;
+
+// Hook SetCursorPos: Prevent ETS2 from centering/locking cursor while user is interacting with UI
+static BOOL WINAPI HookedSetCursorPos(int X, int Y) {
+    if (g_initialized && g_gui.is_cursor_mode()) {
+        return TRUE;
+    }
+    return oSetCursorPos ? oSetCursorPos(X, Y) : TRUE;
+}
+
+// Hook ClipCursor: Prevent ETS2 from trapping cursor in a bounding box while UI is active
+static BOOL WINAPI HookedClipCursor(const RECT* lpRect) {
+    if (g_initialized && g_gui.is_cursor_mode()) {
+        if (oClipCursor) oClipCursor(nullptr);
+        return TRUE;
+    }
+    return oClipCursor ? oClipCursor(lpRect) : TRUE;
+}
+
+// Hook ShowCursor: Ensure cursor stays visible when UI is active
+static int WINAPI HookedShowCursor(BOOL bShow) {
+    if (g_initialized && g_gui.is_cursor_mode()) {
+        if (!bShow) {
+            return oShowCursor ? oShowCursor(TRUE) : 0;
+        }
+    }
+    return oShowCursor ? oShowCursor(bShow) : (bShow ? 1 : -1);
+}
+
+// Raw Input hook:
+// 1) Blocks Ctrl+F9 / F9 teleport
+// 2) Zeros mouse movement deltas when UI cursor mode is active so camera NEVER spins
+// 3) Accumulates mouse look deltas when driving for 3D world projections
 static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader) {
     UINT res = oGetRawInputData ? oGetRawInputData(hRawInput, uiCommand, pData, pcbSize, cbSizeHeader) : 0;
     if (res != (UINT)-1 && pData != nullptr && uiCommand == RID_INPUT) {
@@ -86,23 +138,43 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                     raw->data.keyboard.Flags |= RI_KEY_BREAK;
                 }
             }
+        } else if (raw->header.dwType == RIM_TYPEMOUSE) {
+            if (g_initialized && g_gui.is_cursor_mode()) {
+                // UI / Cursor mode: ZERO OUT raw mouse motion deltas so ETS2 camera NEVER spins
+                raw->data.mouse.lLastX = 0;
+                raw->data.mouse.lLastY = 0;
+                raw->data.mouse.usButtonFlags = 0;
+            } else if (g_initialized && !g_telemetry_data.game_paused) {
+                // Driving mode: Track mouse horizontal movement for 3D world projections
+                g_gui.accumulate_mouse_look(raw->data.mouse.lLastX, raw->data.mouse.lLastY);
+            }
         }
     }
     return res;
 }
 
-static HWND g_hwnd = nullptr;
-static ID3D11Device* g_d3d_device = nullptr;
-static ID3D11DeviceContext* g_d3d_context = nullptr;
-static ID3D11RenderTargetView* g_main_render_target = nullptr;
+#ifndef QWORD
+typedef unsigned __int64 QWORD;
+#endif
 
-static bool g_initialized = false;
-static GuiOverlay g_gui;
-static NetworkClient g_net_client;
-static TelemetryReader g_telemetry_reader;
-static VehicleTelemetryData g_telemetry_data;
-
-static std::chrono::steady_clock::time_point g_last_sync_time = std::chrono::steady_clock::now();
+// Hook GetRawInputBuffer in case ETS2 drains raw input in batch
+static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT cbSizeHeader) {
+    UINT res = oGetRawInputBuffer ? oGetRawInputBuffer(pData, pcbSize, cbSizeHeader) : 0;
+    if (res != (UINT)-1 && res > 0 && pData != nullptr) {
+        if (g_initialized && g_gui.is_cursor_mode()) {
+            PRAWINPUT pri = pData;
+            for (UINT i = 0; i < res; ++i) {
+                if (pri->header.dwType == RIM_TYPEMOUSE) {
+                    pri->data.mouse.lLastX = 0;
+                    pri->data.mouse.lLastY = 0;
+                    pri->data.mouse.usButtonFlags = 0;
+                }
+                pri = NEXTRAWINPUTBLOCK(pri);
+            }
+        }
+    }
+    return res;
+}
 
 LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     if (g_initialized) {
@@ -118,7 +190,6 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         // Serbest kamera ışınlanması (Ctrl+F9 / Sağ Ctrl+F9): tuş oyuna ulaşmadan yutulur.
-        // `0` ile kamera açma/bakınma serbest; yalnızca "tırı kameranın yerine bırak" engellenir.
         if (uMsg == WM_INPUT) {
             if ((GetAsyncKeyState(VK_F9) & 0x8000) &&
                 ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
@@ -132,40 +203,75 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             return 0;
         }
 
+        // Right-Click (RMB): In TAB menu, toggles free mouse cursor on/off (TruckersMP style)
+        if (uMsg == WM_RBUTTONDOWN) {
+            if (g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_gui.is_chat_open()) {
+                g_gui.toggle_cursor_mode();
+                if (g_gui.is_cursor_mode()) {
+                    ClipCursor(nullptr);
+                    while (ShowCursor(TRUE) < 0);
+                    ImGui::GetIO().MouseDrawCursor = true;
+                    ReleaseCapture();
+                } else {
+                    ImGui::GetIO().MouseDrawCursor = false;
+                }
+                return true;
+            }
+        } else if (uMsg == WM_RBUTTONUP) {
+            if (g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_gui.is_chat_open()) {
+                return true;
+            }
+        }
+
+        // Middle Mouse Button: resets camera look offset
+        if (uMsg == WM_MBUTTONDOWN) {
+            g_gui.reset_mouse_look();
+        }
+
         if (uMsg == WM_KEYDOWN) {
             if (wParam == VK_TAB) {
-                // Ignore repeated key events from Windows key repeat delay
                 if (lParam & (1 << 30)) {
                     return true;
                 }
 
-                // If game is explicitly paused (F1), let ETS2 handle pause normally
                 if (g_telemetry_data.game_paused) {
                     if (g_gui.is_tab_open() || g_gui.is_modal_open()) {
                         g_gui.set_tab_open(false);
                         g_gui.close_all_modals();
                         g_gui.set_cursor_mode(false);
+                        ImGui::GetIO().MouseDrawCursor = false;
                     }
                     return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
                 }
 
-                // TAB is a true TOGGLE: Press once to open & stay open with cursor free; press again to close!
+                // TAB is a true toggle: opening TAB immediately frees the cursor!
                 if (g_gui.is_tab_open()) {
                     g_gui.set_tab_open(false);
                     g_gui.close_all_modals();
                     g_gui.set_cursor_mode(false);
+                    ImGui::GetIO().MouseDrawCursor = false;
                 } else {
                     g_gui.set_tab_open(true);
-                    g_gui.set_cursor_mode(true);
+                    g_gui.set_cursor_mode(true); // Opening TAB immediately frees the cursor!
+                    ClipCursor(nullptr);
+                    while (ShowCursor(TRUE) < 0);
+                    ImGui::GetIO().MouseDrawCursor = true;
+                    ReleaseCapture();
                 }
                 return true;
             } else if (wParam == 'T' || wParam == 't' || wParam == 'Y' || wParam == 'y') {
                 if (g_telemetry_data.game_paused) {
                     return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
                 }
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open()) {
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    g_gui.set_chat_channel((wParam == 'Y' || wParam == 'y') ? 1 : 0);
                     g_gui.set_chat_open(true);
                     g_gui.set_cursor_mode(true);
+                    ClipCursor(nullptr);
+                    while (ShowCursor(TRUE) < 0);
+                    ImGui::GetIO().MouseDrawCursor = true;
+                    ReleaseCapture();
+                    s_swallow_next_chat_char = true;
                     return true;
                 }
             } else if (wParam == VK_ESCAPE) {
@@ -174,6 +280,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     g_gui.set_chat_open(false);
                     g_gui.close_all_modals();
                     g_gui.set_cursor_mode(false);
+                    ImGui::GetIO().MouseDrawCursor = false;
                     return true;
                 }
             }
@@ -182,8 +289,15 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 if (g_telemetry_data.game_paused) {
                     return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
                 }
-                // Never auto-close on keyup; TAB stays open until pressed again or ESC!
                 return true;
+            }
+        } else if (uMsg == WM_CHAR) {
+            // Swallow initial 't' / 'y' char produced from opening chat keypress
+            if (s_swallow_next_chat_char) {
+                s_swallow_next_chat_char = false;
+                if (wParam == 't' || wParam == 'T' || wParam == 'y' || wParam == 'Y') {
+                    return true;
+                }
             }
         }
 
@@ -193,12 +307,9 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         ImGuiIO& io = ImGui::GetIO();
-        bool in_menu = g_gui.is_tab_open() ||
-                       g_gui.is_chat_open() ||
-                       g_gui.is_settings_open() ||
-                       g_gui.is_modal_open();
+        bool in_cursor_mode = g_gui.is_cursor_mode();
 
-        if (in_menu) {
+        if (in_cursor_mode) {
             // Free Windows cursor from any game-window constraint
             ClipCursor(nullptr);
             io.MouseDrawCursor = true;
@@ -220,6 +331,15 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP || uMsg == WM_MBUTTONDOWN ||
                 uMsg == WM_MBUTTONUP || uMsg == WM_MOUSEWHEEL || uMsg == WM_MOUSEHWHEEL) {
                 return true;
+            }
+
+            // If chat is open or text input is focused in ImGui, block ALL keyboard events from ETS2
+            // so typing words does NOT trigger truck throttle, braking, engine shutoff, or lights!
+            if (g_gui.is_chat_open() || io.WantTextInput) {
+                if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_CHAR ||
+                    uMsg == WM_DEADCHAR || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
+                    return true;
+                }
             }
         } else {
             io.MouseDrawCursor = false;
@@ -434,6 +554,14 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         ID3D11DepthStencilView* prev_dsv = nullptr;
         g_d3d_context->OMGetRenderTargets(1, prev_rtvs, &prev_dsv);
 
+        ImGuiIO& io = ImGui::GetIO();
+        if (g_gui.is_cursor_mode()) {
+            ClipCursor(nullptr);
+            io.MouseDrawCursor = true;
+        } else {
+            io.MouseDrawCursor = false;
+        }
+
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
@@ -529,11 +657,31 @@ bool DirectXHook::install() {
         return false;
     }
 
-    // Hook GetRawInputData in user32.dll to block Ctrl+F9 teleport even if ETS2 uses RawInput/DirectInput
+    // Hook GetRawInputData, SetCursorPos, ClipCursor, ShowCursor in user32.dll for camera lock & cursor freedom
     if (HMODULE hUser32 = GetModuleHandleA("user32.dll")) {
         if (void* pGetRawInputData = reinterpret_cast<void*>(GetProcAddress(hUser32, "GetRawInputData"))) {
             if (MH_CreateHook(pGetRawInputData, (void*)&HookedGetRawInputData, reinterpret_cast<void**>(&oGetRawInputData)) == MH_OK) {
-                HookLog("MH_CreateHook(GetRawInputData) installed for Ctrl+F9 anti-teleport");
+                HookLog("MH_CreateHook(GetRawInputData) installed for camera lock & anti-teleport");
+            }
+        }
+        if (void* pGetRawInputBuffer = reinterpret_cast<void*>(GetProcAddress(hUser32, "GetRawInputBuffer"))) {
+            if (MH_CreateHook(pGetRawInputBuffer, (void*)&HookedGetRawInputBuffer, reinterpret_cast<void**>(&oGetRawInputBuffer)) == MH_OK) {
+                HookLog("MH_CreateHook(GetRawInputBuffer) installed for bulk camera lock");
+            }
+        }
+        if (void* pSetCursorPos = reinterpret_cast<void*>(GetProcAddress(hUser32, "SetCursorPos"))) {
+            if (MH_CreateHook(pSetCursorPos, (void*)&HookedSetCursorPos, reinterpret_cast<void**>(&oSetCursorPos)) == MH_OK) {
+                HookLog("MH_CreateHook(SetCursorPos) installed for cursor liberation");
+            }
+        }
+        if (void* pClipCursor = reinterpret_cast<void*>(GetProcAddress(hUser32, "ClipCursor"))) {
+            if (MH_CreateHook(pClipCursor, (void*)&HookedClipCursor, reinterpret_cast<void**>(&oClipCursor)) == MH_OK) {
+                HookLog("MH_CreateHook(ClipCursor) installed for unclipped cursor");
+            }
+        }
+        if (void* pShowCursor = reinterpret_cast<void*>(GetProcAddress(hUser32, "ShowCursor"))) {
+            if (MH_CreateHook(pShowCursor, (void*)&HookedShowCursor, reinterpret_cast<void**>(&oShowCursor)) == MH_OK) {
+                HookLog("MH_CreateHook(ShowCursor) installed for cursor visibility");
             }
         }
     }

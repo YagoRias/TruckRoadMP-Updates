@@ -280,6 +280,11 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     ImGuiIO& io = ImGui::GetIO();
     VoiceEngine::get().set_typing_in_chat(io.WantTextInput || m_show_chat);
     VoiceEngine::get().set_volumes(m_master_volume, m_voice_volume);
+    VoiceEngine::get().set_mic_gain(m_mic_gain);
+    VoiceEngine::get().set_mic_muted(m_mic_muted);
+    VoiceEngine::get().set_voice_muted(m_voice_muted);
+    VoiceEngine::get().set_mic_test(m_mic_test);
+    VoiceEngine::get().set_cb_channel(static_cast<uint8_t>(m_cb_channel));
     VoiceEngine::get().set_roger_beep(m_roger_beep);
 
     // Zero-Lag Snapshot caching (max once every ~50ms, zero heap allocs on Present frames)
@@ -342,9 +347,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         render_history_modal(net);
     }
 
-    if (m_show_chat) {
-        render_chat_window(net);
-    }
+    render_chat_window(net);
 
     if (m_show_settings) {
         render_settings_window(net);
@@ -692,7 +695,21 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImGui::PopStyleColor(3);
 
         ImGui::Spacing();
-        ImGui::TextDisabled("Sol Tik: Butonlari Sec  |  TAB veya ESC: Menuyu Kapat ve Suruse Don");
+        if (m_cursor_mode) {
+            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "[Fare Serbest] Sag Tik (RMB): Direksiyon / Kameraya Don");
+        } else {
+            ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "[Kamera Aktif] Sag Tik (RMB): Fare Imlecini Serbest Birak");
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled(" | TAB / ESC: Kapat");
+
+        if (!m_cursor_mode && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            m_cursor_mode = true;
+            ClipCursor(nullptr);
+            while (ShowCursor(TRUE) < 0);
+            ImGui::GetIO().MouseDrawCursor = true;
+            ReleaseCapture();
+        }
     }
     ImGui::End();
     ImGui::PopStyleColor();
@@ -760,14 +777,21 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
             }
         }
 
-        // 4. Mute / Unmute
+        // 4. Per-player volume slider & Mute / Unmute
         if (!m_selected_is_local) {
-            bool currently_muted = net.is_player_muted(m_selected_server_id);
+            float p_vol = VoiceEngine::get().get_player_volume(m_selected_server_id) * 100.0f;
+            if (ImGui::SliderFloat("Sürücü Ses Seviyesi", &p_vol, 0.0f, 200.0f, "%.0f%%")) {
+                VoiceEngine::get().set_player_volume(m_selected_server_id, p_vol / 100.0f);
+            }
+            ImGui::Spacing();
+
+            bool currently_muted = net.is_player_muted(m_selected_server_id) || VoiceEngine::get().is_player_muted(m_selected_server_id);
             char mute_label[64];
             snprintf(mute_label, sizeof(mute_label), currently_muted ? "[SESI AC] Telsiz ve Sohbet Susturmasini Kaldir" : "[SUSTUR] Bu Surucunun Ses ve Sohbetini Kapat");
             if (ImGui::Button(mute_label, ImVec2(-1, 28))) {
                 bool next_state = !currently_muted;
                 net.set_player_muted(m_selected_server_id, next_state);
+                VoiceEngine::get().set_player_muted(m_selected_server_id, next_state);
                 net.add_local_system_chat(next_state ?
                     ("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturuldu (Telsiz ve chat sesleri kapatildi).") :
                     ("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturmasi kaldirildi."));
@@ -1654,113 +1678,217 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
 
 void GuiOverlay::render_chat_window(NetworkClient& net) {
     ImVec2 main_size = ImGui::GetMainViewport()->Size;
-    ImGui::SetNextWindowPos(ImVec2(20.0f, main_size.y - 360.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(500.0f, 300.0f), ImGuiCond_FirstUseEver);
 
-    if (ImGui::Begin("Multiplayer Chat", &m_show_chat)) {
-        // Channel Radio Buttons
-        ImGui::RadioButton("Global", reinterpret_cast<int*>(&m_current_channel), 0);
-        ImGui::SameLine();
-        ImGui::RadioButton("Yakın Mesafe (500m) / Kanal 19", reinterpret_cast<int*>(&m_current_channel), 1);
-        ImGui::Separator();
+    if (m_show_chat) {
+        float chat_w = (std::min)(520.0f, main_size.x - 40.0f);
+        float chat_h = 320.0f;
+        ImGui::SetNextWindowPos(ImVec2(20.0f, main_size.y - chat_h - 40.0f), ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(chat_w, chat_h), ImGuiCond_FirstUseEver);
 
-        // Message History Window
-        ImGui::BeginChild("ChatMessages", ImVec2(0, -35.0f), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-        auto history = net.get_chat_history();
-        for (const auto& msg : history) {
-            ImGui::TextDisabled("[%s]", msg.time_str.c_str());
+        ImGuiWindowFlags chat_flags = ImGuiWindowFlags_NoCollapse;
+        if (ImGui::Begin("Multiplayer Chat (T/Y)", &m_show_chat, chat_flags)) {
+            // Channel Radio Buttons
+            ImGui::RadioButton("Global (T)", &m_current_channel, 0);
             ImGui::SameLine();
-            if (msg.channel == 0) {
-                ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Global]");
+            ImGui::RadioButton("Yakın Mesafe / Kanal 19 (Y)", &m_current_channel, 1);
+            ImGui::Separator();
+
+            // Message History Window
+            ImGui::BeginChild("ChatMessages", ImVec2(0, -36.0f), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+            auto history = net.get_chat_history();
+            for (const auto& msg : history) {
+                ImGui::TextDisabled("[%s]", msg.time_str.c_str());
                 ImGui::SameLine();
-                ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
-                ImGui::SameLine();
-                ImGui::TextWrapped("%s", msg.text.c_str());
-            } else if (msg.channel == 1) {
-                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "[Kanal 19 / 500m]");
-                ImGui::SameLine();
-                ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
-                ImGui::SameLine();
-                ImGui::TextWrapped("%s", msg.text.c_str());
-            } else {
-                // System Notification (Channel 2)
-                bool is_cooldown = (msg.text.find("beklemeniz gerekiyor") != std::string::npos);
-                if (is_cooldown) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", msg.text.c_str());
+                if (msg.channel == 0) {
+                    ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Global]");
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
+                    ImGui::SameLine();
+                    ImGui::TextWrapped("%s", msg.text.c_str());
+                } else if (msg.channel == 1) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "[Kanal 19 / 500m]");
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
+                    ImGui::SameLine();
+                    ImGui::TextWrapped("%s", msg.text.c_str());
                 } else {
-                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", msg.text.c_str());
+                    // System Notification (Channel 2)
+                    bool is_cooldown = (msg.text.find("beklemeniz gerekiyor") != std::string::npos);
+                    if (is_cooldown) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", msg.text.c_str());
+                    } else {
+                        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", msg.text.c_str());
+                    }
                 }
             }
-        }
-        if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
-            ImGui::SetScrollHereY(1.0f);
-        }
-        ImGui::EndChild();
-
-        // Chat Input
-        ImGui::PushItemWidth(-70.0f);
-        if (m_chat_focus_requested) {
-            ImGui::SetKeyboardFocusHere();
-            m_chat_focus_requested = false;
-        }
-
-        bool enter_pressed = ImGui::InputText("##ChatInput", m_chat_input, sizeof(m_chat_input),
-                                              ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::PopItemWidth();
-        ImGui::SameLine();
-
-        if ((ImGui::Button("Send") || enter_pressed) && m_chat_input[0] != '\0') {
-            std::string text = m_chat_input;
-            size_t first = text.find_first_not_of(" \t\r\n");
-            size_t last = text.find_last_not_of(" \t\r\n");
-            std::string trimmed = (first == std::string::npos) ? "" : text.substr(first, (last - first + 1));
-
-            if (_stricmp(trimmed.c_str(), "/fix") == 0 ||
-                _stricmp(trimmed.c_str(), "/repair") == 0 ||
-                _stricmp(trimmed.c_str(), "!fix") == 0 ||
-                _stricmp(trimmed.c_str(), "!repair") == 0 ||
-                _stricmp(trimmed.c_str(), "/tamir") == 0 ||
-                _stricmp(trimmed.c_str(), "!tamir") == 0 ||
-                _strnicmp(trimmed.c_str(), "/fix ", 5) == 0 ||
-                _strnicmp(trimmed.c_str(), "/repair ", 8) == 0 ||
-                _strnicmp(trimmed.c_str(), "/tamir ", 7) == 0) {
-                trigger_repair(net);
-            } else if (_stricmp(trimmed.c_str(), "/admin") == 0) {
-                toggle_admin();
-            } else if (_stricmp(trimmed.c_str(), "/job") == 0 ||
-                       _stricmp(trimmed.c_str(), "/dispatcher") == 0 ||
-                       _stricmp(trimmed.c_str(), "/yuk") == 0) {
-                m_show_dispatcher_modal = !m_show_dispatcher_modal;
-                if (m_show_dispatcher_modal) m_cursor_mode = true;
-            } else {
-                net.send_chat(m_current_channel, trimmed);
+            if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
+                ImGui::SetScrollHereY(1.0f);
             }
-            m_chat_input[0] = '\0';
-            m_chat_focus_requested = true;
+            ImGui::EndChild();
+
+            // Chat Input
+            ImGui::PushItemWidth(-75.0f);
+            if (m_chat_focus_requested || (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))) {
+                ImGui::SetKeyboardFocusHere();
+                m_chat_focus_requested = false;
+            }
+
+            bool enter_pressed = ImGui::InputText("##ChatInput", m_chat_input, sizeof(m_chat_input),
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::PopItemWidth();
+            ImGui::SameLine();
+
+            bool send_clicked = ImGui::Button("Gönder", ImVec2(65.0f, 0.0f));
+            bool window_enter = (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Enter));
+
+            if (enter_pressed || send_clicked || window_enter) {
+                if (m_chat_input[0] != '\0') {
+                    std::string text = m_chat_input;
+                    size_t first = text.find_first_not_of(" \t\r\n");
+                    size_t last = text.find_last_not_of(" \t\r\n");
+                    std::string trimmed = (first == std::string::npos) ? "" : text.substr(first, (last - first + 1));
+
+                    if (!trimmed.empty()) {
+                        if (_stricmp(trimmed.c_str(), "/fix") == 0 ||
+                            _stricmp(trimmed.c_str(), "/repair") == 0 ||
+                            _stricmp(trimmed.c_str(), "!fix") == 0 ||
+                            _stricmp(trimmed.c_str(), "!repair") == 0 ||
+                            _stricmp(trimmed.c_str(), "/tamir") == 0 ||
+                            _stricmp(trimmed.c_str(), "!tamir") == 0 ||
+                            _strnicmp(trimmed.c_str(), "/fix ", 5) == 0 ||
+                            _strnicmp(trimmed.c_str(), "/repair ", 8) == 0 ||
+                            _strnicmp(trimmed.c_str(), "/tamir ", 7) == 0) {
+                            trigger_repair(net);
+                        } else if (_stricmp(trimmed.c_str(), "/admin") == 0) {
+                            toggle_admin();
+                        } else if (_stricmp(trimmed.c_str(), "/job") == 0 ||
+                                   _stricmp(trimmed.c_str(), "/dispatcher") == 0 ||
+                                   _stricmp(trimmed.c_str(), "/yuk") == 0) {
+                            m_show_dispatcher_modal = !m_show_dispatcher_modal;
+                            if (m_show_dispatcher_modal) m_cursor_mode = true;
+                        } else {
+                            net.send_chat(static_cast<uint8_t>(m_current_channel), trimmed);
+                        }
+                    }
+                    m_chat_input[0] = '\0';
+                }
+                // Close chat input on Enter so driver can immediately resume driving!
+                set_chat_open(false);
+            }
+        }
+        ImGui::End();
+
+        if (!m_show_chat) {
+            set_chat_open(false);
+        }
+    } else {
+        // Passive In-Game Chat HUD Overlay (when chat input window is closed)
+        auto history = net.get_chat_history();
+        if (!history.empty()) {
+            ImGui::SetNextWindowPos(ImVec2(20.0f, main_size.y - 250.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(480.0f, 0.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowBgAlpha(0.35f);
+
+            ImGuiWindowFlags hud_flags = ImGuiWindowFlags_NoDecoration |
+                                         ImGuiWindowFlags_NoInputs |
+                                         ImGuiWindowFlags_AlwaysAutoResize |
+                                         ImGuiWindowFlags_NoFocusOnAppearing |
+                                         ImGuiWindowFlags_NoNav |
+                                         ImGuiWindowFlags_NoSavedSettings;
+
+            if (ImGui::Begin("##PassiveChatHud", nullptr, hud_flags)) {
+                size_t start_idx = (history.size() > 5) ? (history.size() - 5) : 0;
+                for (size_t i = start_idx; i < history.size(); ++i) {
+                    const auto& msg = history[i];
+                    ImGui::TextDisabled("[%s]", msg.time_str.c_str());
+                    ImGui::SameLine();
+                    if (msg.channel == 0) {
+                        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Global]");
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.9f, 1.0f), "<%s>:", msg.sender_name.c_str());
+                        ImGui::SameLine();
+                        ImGui::TextWrapped("%s", msg.text.c_str());
+                    } else if (msg.channel == 1) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "[Kanal 19]");
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.9f, 1.0f), "<%s>:", msg.sender_name.c_str());
+                        ImGui::SameLine();
+                        ImGui::TextWrapped("%s", msg.text.c_str());
+                    } else {
+                        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", msg.text.c_str());
+                    }
+                }
+            }
+            ImGui::End();
         }
     }
-    ImGui::End();
 }
 
 void GuiOverlay::render_settings_window(NetworkClient& net) {
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(520.0f, 380.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(540.0f, 430.0f), ImGuiCond_FirstUseEver);
 
     if (ImGui::Begin("TruckRoadMP - Oyun İçi Ayarlar (TAB Overlay)", &m_show_settings)) {
         if (ImGui::BeginTabBar("InGameSettingsTabBar")) {
             // Tab 1: Ses & CB Telsiz
             if (ImGui::BeginTabItem("Ses & Telsiz")) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Canlı CB Telsiz & Oyun Sesleri");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Canlı CB Telsiz & Ses Denetimi");
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                ImGui::SliderFloat("Genel Oyun Ses Seviyesi", &m_master_volume, 0.0f, 100.0f, "%.0f%%");
-                ImGui::SliderFloat("CB Telsiz Ses Seviyesi (Voice Chat)", &m_voice_volume, 0.0f, 100.0f, "%.0f%%");
-                ImGui::Checkbox("Telsiz Mandallama Bip Sesi (Roger Beep)", &m_roger_beep);
-                ImGui::SliderFloat("Mikrofon Hassasiyeti & Gürültü Filtresi", &m_mic_sensitivity, 0.0f, 100.0f, "%.0f%%");
-                ImGui::TextDisabled("Bas-Konus (PTT) Tusu: [ X ] (veya [ V ])");
+                if (ImGui::SliderFloat("CB Telsiz Çıkış Ses Seviyesi (Voice Chat)", &m_voice_volume, 0.0f, 200.0f, "%.0f%%")) {
+                    VoiceEngine::get().set_voice_volume(m_voice_volume);
+                }
+                if (ImGui::SliderFloat("Mikrofon Giriş Kazancı / Boost (Mic Gain)", &m_mic_gain, 0.0f, 200.0f, "%.0f%%")) {
+                    VoiceEngine::get().set_mic_gain(m_mic_gain);
+                }
+                if (ImGui::SliderFloat("Genel Oyun Ses Seviyesi (Master)", &m_master_volume, 0.0f, 100.0f, "%.0f%%")) {
+                    VoiceEngine::get().set_master_volume(m_master_volume);
+                }
+
+                ImGui::Spacing();
+                if (ImGui::Checkbox("Mikrofonu Sustur (Mute Mic)", &m_mic_muted)) {
+                    VoiceEngine::get().set_mic_muted(m_mic_muted);
+                }
+                ImGui::SameLine(260.0f);
+                if (ImGui::Checkbox("Gelen Telsizi Sustur (Mute Voice)", &m_voice_muted)) {
+                    VoiceEngine::get().set_voice_muted(m_voice_muted);
+                }
+
+                if (ImGui::SliderInt("CB Telsiz Kanalı (1 - 40)", &m_cb_channel, 1, 40, "Kanal %d")) {
+                    VoiceEngine::get().set_cb_channel(static_cast<uint8_t>(m_cb_channel));
+                }
+                if (m_cb_channel == 19) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "(Uluslararası Telsiz)");
+                }
+
+                if (ImGui::Checkbox("Telsiz Mandallama Bip Sesi (Roger Beep)", &m_roger_beep)) {
+                    VoiceEngine::get().set_roger_beep(m_roger_beep);
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                // Live Mic Test & VU Meter
+                if (ImGui::Checkbox("Canlı Mikrofon Test Modu (Mic Test)", &m_mic_test)) {
+                    VoiceEngine::get().set_mic_test(m_mic_test);
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("Bas-Konuş: [ X ] veya [ V ]");
+
+                float mic_level = VoiceEngine::get().get_transmit_level();
+                char overlay_buf[32];
+                snprintf(overlay_buf, sizeof(overlay_buf), "Giriş Seviyesi: %.0f%%", mic_level * 100.0f);
+                ImVec4 bar_color = (mic_level > 0.8f) ? ImVec4(0.95f, 0.25f, 0.25f, 1.0f)
+                                 : (mic_level > 0.45f) ? ImVec4(0.95f, 0.85f, 0.25f, 1.0f)
+                                                       : ImVec4(0.25f, 0.90f, 0.45f, 1.0f);
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, bar_color);
+                ImGui::ProgressBar(mic_level, ImVec2(-1, 20.0f), overlay_buf);
+                ImGui::PopStyleColor();
 
                 ImGui::EndTabItem();
             }
@@ -1835,6 +1963,10 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
         }
     }
     ImGui::End();
+
+    if (!m_show_settings && !m_show_tab && !m_show_chat && !is_modal_open()) {
+        m_cursor_mode = false;
+    }
 }
 
 static void DrawProjectedVehicle3DBox(
@@ -1848,78 +1980,241 @@ static void DrawProjectedVehicle3DBox(
     ImU32 wire_col, ImU32 fill_col,
     uint32_t lights_mask
 ) {
-    // Remote vehicle orientation in ETS2 right-handed world space (0 deg = North -Z, 90 deg = East +X)
     float r_rad = remote_heading_deg * 3.14159265358979323846f / 180.0f;
     float r_fwd_x = std::sin(r_rad);
     float r_fwd_z = -std::cos(r_rad);
     float r_right_x = std::cos(r_rad);
     float r_right_z = std::sin(r_rad);
 
-    // 8 corners of the 3D bounding box in world-delta space relative to local truck:
-    // 0: Front-Left-Bottom,  1: Front-Right-Bottom,  2: Rear-Right-Bottom,  3: Rear-Left-Bottom
-    // 4: Front-Left-Top,     5: Front-Right-Top,     6: Rear-Right-Top,     7: Rear-Left-Top
-    const float local_z_offsets[8] = { front_len,  front_len, -rear_len, -rear_len,  front_len,  front_len, -rear_len, -rear_len };
-    const float local_x_offsets[8] = { -half_w,    half_w,     half_w,   -half_w,   -half_w,     half_w,     half_w,   -half_w   };
-    const float local_y_offsets[8] = { -1.4f,     -1.4f,      -1.4f,     -1.4f,     height - 1.4f, height - 1.4f, height - 1.4f, height - 1.4f };
+    auto ProjectLocal = [&](float lx, float ly, float lz, ImVec2& out_pt) -> bool {
+        double wx = rel_dx + lz * r_fwd_x + lx * r_right_x;
+        double wy = rel_dy + ly;
+        double wz = rel_dz + lz * r_fwd_z + lx * r_right_z;
 
-    ImVec2 pts[8];
-    for (int i = 0; i < 8; ++i) {
-        double wx = rel_dx + local_z_offsets[i] * r_fwd_x + local_x_offsets[i] * r_right_x;
-        double wy = rel_dy + local_y_offsets[i];
-        double wz = rel_dz + local_z_offsets[i] * r_fwd_z + local_x_offsets[i] * r_right_z;
-
-        // Transform into local player's camera space (forward = +sin_h * X - cos_h * Z, right = +cos_h * X + sin_h * Z)
         float cam_fwd = static_cast<float>(wx * local_sin_h - wz * local_cos_h);
         float cam_right = static_cast<float>(wx * local_cos_h + wz * local_sin_h);
         float cam_up = static_cast<float>(wy);
 
-        if (cam_fwd < 0.8f) {
-            return; // At least one corner is behind the camera plane; skip 3D box
+        if (cam_fwd < 0.7f) return false;
+        out_pt.x = center_x + (cam_right / cam_fwd) * fov_scale;
+        out_pt.y = center_y - (cam_up / cam_fwd) * fov_scale;
+        return true;
+    };
+
+    bool is_truck = (height >= 2.8f);
+    bool has_trailer = (lights_mask & FLAG_TRAILER_ATTACHED) || (rear_len > 6.0f);
+
+    float cab_front_z = front_len;
+    float cab_rear_z = is_truck ? (front_len - 2.8f) : -rear_len;
+    float cab_roof_y = height - 1.4f;
+    float cab_floor_y = -0.4f;
+    float chassis_bottom_y = -1.25f;
+
+    // A. Cabin 3D wireframe & faces
+    ImVec2 c_flb, c_frb, c_rrb, c_rlb;
+    ImVec2 c_flt, c_frt, c_rrt, c_rlt;
+    if (ProjectLocal(-half_w, chassis_bottom_y, cab_front_z, c_flb) &&
+        ProjectLocal( half_w, chassis_bottom_y, cab_front_z, c_frb) &&
+        ProjectLocal( half_w, chassis_bottom_y, cab_rear_z,  c_rrb) &&
+        ProjectLocal(-half_w, chassis_bottom_y, cab_rear_z,  c_rlb) &&
+        ProjectLocal(-half_w, cab_roof_y, cab_front_z * 0.92f, c_flt) &&
+        ProjectLocal( half_w, cab_roof_y, cab_front_z * 0.92f, c_frt) &&
+        ProjectLocal( half_w, cab_roof_y, cab_rear_z,  c_rrt) &&
+        ProjectLocal(-half_w, cab_roof_y, cab_rear_z,  c_rlt)) {
+
+        // Subtle shaded faces
+        draw->AddQuadFilled(c_flb, c_frb, c_frt, c_flt, fill_col);
+        draw->AddQuadFilled(c_rlb, c_rrb, c_rrt, c_rlt, fill_col);
+        draw->AddQuadFilled(c_flt, c_frt, c_rrt, c_rlt, fill_col);
+
+        // Wireframe edges
+        draw->AddLine(c_flb, c_frb, wire_col, 1.8f);
+        draw->AddLine(c_frb, c_rrb, wire_col, 1.8f);
+        draw->AddLine(c_rrb, c_rlb, wire_col, 1.8f);
+        draw->AddLine(c_rlb, c_flb, wire_col, 1.8f);
+
+        draw->AddLine(c_flt, c_frt, wire_col, 1.8f);
+        draw->AddLine(c_frt, c_rrt, wire_col, 1.8f);
+        draw->AddLine(c_rrt, c_rlt, wire_col, 1.8f);
+        draw->AddLine(c_rlt, c_flt, wire_col, 1.8f);
+
+        draw->AddLine(c_flb, c_flt, wire_col, 1.8f);
+        draw->AddLine(c_frb, c_frt, wire_col, 1.8f);
+        draw->AddLine(c_rrb, c_rrt, wire_col, 1.8f);
+        draw->AddLine(c_rlb, c_rlt, wire_col, 1.8f);
+
+        // Windshield (tinted glass)
+        ImVec2 ws_bl, ws_br, ws_tr, ws_tl;
+        if (ProjectLocal(-half_w * 0.88f, cab_floor_y + 0.6f, cab_front_z - 0.15f, ws_bl) &&
+            ProjectLocal( half_w * 0.88f, cab_floor_y + 0.6f, cab_front_z - 0.15f, ws_br) &&
+            ProjectLocal( half_w * 0.85f, cab_roof_y - 0.25f, cab_front_z - 0.65f, ws_tr) &&
+            ProjectLocal(-half_w * 0.85f, cab_roof_y - 0.25f, cab_front_z - 0.65f, ws_tl)) {
+            draw->AddQuadFilled(ws_bl, ws_br, ws_tr, ws_tl, IM_COL32(38, 115, 185, 95));
+            draw->AddLine(ws_bl, ws_br, IM_COL32(56, 189, 248, 180), 1.2f);
+            draw->AddLine(ws_br, ws_tr, IM_COL32(56, 189, 248, 180), 1.2f);
+            draw->AddLine(ws_tr, ws_tl, IM_COL32(56, 189, 248, 180), 1.2f);
+            draw->AddLine(ws_tl, ws_bl, IM_COL32(56, 189, 248, 180), 1.2f);
         }
 
-        pts[i].x = center_x + (cam_right / cam_fwd) * fov_scale;
-        pts[i].y = center_y - (cam_up / cam_fwd) * fov_scale;
+        // Front grill
+        ImVec2 gr_bl, gr_br, gr_tr, gr_tl;
+        if (ProjectLocal(-half_w * 0.82f, chassis_bottom_y + 0.2f, cab_front_z, gr_bl) &&
+            ProjectLocal( half_w * 0.82f, chassis_bottom_y + 0.2f, cab_front_z, gr_br) &&
+            ProjectLocal( half_w * 0.82f, cab_floor_y + 0.5f, cab_front_z, gr_tr) &&
+            ProjectLocal(-half_w * 0.82f, cab_floor_y + 0.5f, cab_front_z, gr_tl)) {
+            draw->AddQuadFilled(gr_bl, gr_br, gr_tr, gr_tl, IM_COL32(18, 22, 28, 160));
+        }
     }
 
-    // Reject if completely off screen
-    float min_x = pts[0].x, max_x = pts[0].x, min_y = pts[0].y, max_y = pts[0].y;
-    for (int i = 1; i < 8; ++i) {
-        if (pts[i].x < min_x) min_x = pts[i].x;
-        if (pts[i].x > max_x) max_x = pts[i].x;
-        if (pts[i].y < min_y) min_y = pts[i].y;
-        if (pts[i].y > max_y) max_y = pts[i].y;
-    }
-    if (max_x < 0.0f || min_x > screen_w || max_y < 0.0f || min_y > screen_h) {
-        return;
-    }
-
-    // Subtle translucent fill on front, rear, and top faces for solid 3D vehicle presence
-    draw->AddQuadFilled(pts[0], pts[1], pts[5], pts[4], fill_col);
-    draw->AddQuadFilled(pts[3], pts[2], pts[6], pts[7], fill_col);
-    draw->AddQuadFilled(pts[4], pts[5], pts[6], pts[7], fill_col);
-
-    // 12 wireframe edges of the 3D vehicle chassis
-    const int edges[12][2] = {
-        {0,1}, {1,2}, {2,3}, {3,0}, // Bottom rectangle
-        {4,5}, {5,6}, {6,7}, {7,4}, // Top rectangle
-        {0,4}, {1,5}, {2,6}, {3,7}  // Vertical pillars
-    };
-    for (int e = 0; e < 12; ++e) {
-        draw->AddLine(pts[edges[e][0]], pts[edges[e][1]], wire_col, 1.8f);
+    // B. Tractor Wheels (Steer axle & Drive dual axle)
+    if (is_truck) {
+        ImVec2 wh_fl, wh_fr, wh_rl, wh_rr;
+        if (ProjectLocal(-half_w - 0.04f, -1.15f, cab_front_z - 1.1f, wh_fl)) {
+            draw->AddCircleFilled(wh_fl, 4.5f, IM_COL32(20, 20, 22, 240), 12);
+            draw->AddCircle(wh_fl, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
+        }
+        if (ProjectLocal( half_w + 0.04f, -1.15f, cab_front_z - 1.1f, wh_fr)) {
+            draw->AddCircleFilled(wh_fr, 4.5f, IM_COL32(20, 20, 22, 240), 12);
+            draw->AddCircle(wh_fr, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
+        }
+        if (ProjectLocal(-half_w - 0.04f, -1.15f, cab_rear_z - 0.8f, wh_rl)) {
+            draw->AddCircleFilled(wh_rl, 4.5f, IM_COL32(20, 20, 22, 240), 12);
+            draw->AddCircle(wh_rl, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
+        }
+        if (ProjectLocal( half_w + 0.04f, -1.15f, cab_rear_z - 0.8f, wh_rr)) {
+            draw->AddCircleFilled(wh_rr, 4.5f, IM_COL32(20, 20, 22, 240), 12);
+            draw->AddCircle(wh_rr, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
+        }
     }
 
-    // Render headlights (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH) & brake lights (FLAG_LIGHTS_BRAKE) on the 3D chassis corners
+    // C. Attached Semi-Trailer (Articulated Box Trailer)
+    if (has_trailer) {
+        float tr_front_z = 0.4f;
+        float tr_rear_z = -rear_len;
+        float tr_top_y = height - 1.3f;
+        float tr_bottom_y = -0.95f;
+        float tr_half_w = half_w * 1.02f;
+
+        ImVec2 t_flb, t_frb, t_rrb, t_rlb;
+        ImVec2 t_flt, t_frt, t_rrt, t_rlt;
+        if (ProjectLocal(-tr_half_w, tr_bottom_y, tr_front_z, t_flb) &&
+            ProjectLocal( tr_half_w, tr_bottom_y, tr_front_z, t_frb) &&
+            ProjectLocal( tr_half_w, tr_bottom_y, tr_rear_z,  t_rrb) &&
+            ProjectLocal(-tr_half_w, tr_bottom_y, tr_rear_z,  t_rlb) &&
+            ProjectLocal(-tr_half_w, tr_top_y,    tr_front_z, t_flt) &&
+            ProjectLocal( tr_half_w, tr_top_y,    tr_front_z, t_frt) &&
+            ProjectLocal( tr_half_w, tr_top_y,    tr_rear_z,  t_rrt) &&
+            ProjectLocal(-tr_half_w, tr_top_y,    tr_rear_z,  t_rlt)) {
+
+            // Trailer body fill & edges
+            draw->AddQuadFilled(t_rlb, t_rrb, t_rrt, t_rlt, fill_col);
+            draw->AddQuadFilled(t_flt, t_frt, t_rrt, t_rlt, fill_col);
+            draw->AddQuadFilled(t_flb, t_rlb, t_rlt, t_flt, fill_col);
+            draw->AddQuadFilled(t_frb, t_rrb, t_rrt, t_frt, fill_col);
+
+            draw->AddLine(t_flb, t_frb, wire_col, 1.6f);
+            draw->AddLine(t_frb, t_rrb, wire_col, 1.6f);
+            draw->AddLine(t_rrb, t_rlb, wire_col, 1.6f);
+            draw->AddLine(t_rlb, t_flb, wire_col, 1.6f);
+
+            draw->AddLine(t_flt, t_frt, wire_col, 1.6f);
+            draw->AddLine(t_frt, t_rrt, wire_col, 1.6f);
+            draw->AddLine(t_rrt, t_rlt, wire_col, 1.6f);
+            draw->AddLine(t_rlt, t_flt, wire_col, 1.6f);
+
+            draw->AddLine(t_flb, t_flt, wire_col, 1.6f);
+            draw->AddLine(t_frb, t_frt, wire_col, 1.6f);
+            draw->AddLine(t_rrb, t_rrt, wire_col, 1.6f);
+            draw->AddLine(t_rlb, t_rlt, wire_col, 1.6f);
+
+            // Trailer rear tri-axle wheels
+            const float axle_z[3] = { tr_rear_z + 3.2f, tr_rear_z + 2.0f, tr_rear_z + 0.8f };
+            for (int a = 0; a < 3; ++a) {
+                ImVec2 tw_l, tw_r;
+                if (ProjectLocal(-tr_half_w - 0.04f, -1.15f, axle_z[a], tw_l)) {
+                    draw->AddCircleFilled(tw_l, 4.0f, IM_COL32(20, 20, 22, 240), 10);
+                    draw->AddCircle(tw_l, 2.0f, IM_COL32(148, 163, 184, 200), 8, 1.0f);
+                }
+                if (ProjectLocal( tr_half_w + 0.04f, -1.15f, axle_z[a], tw_r)) {
+                    draw->AddCircleFilled(tw_r, 4.0f, IM_COL32(20, 20, 22, 240), 10);
+                    draw->AddCircle(tw_r, 2.0f, IM_COL32(148, 163, 184, 200), 8, 1.0f);
+                }
+            }
+        }
+    }
+
+    // D. Lighting System (Headlights, Light Cones, Brake Lights, Blinkers, Beacons)
+    bool blink_phase = std::fmod(static_cast<float>(ImGui::GetTime()), 0.67f) < 0.35f;
+
+    // Headlights
     if (lights_mask & (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH)) {
-        ImVec2 hl_l((pts[0].x * 0.7f + pts[4].x * 0.3f), (pts[0].y * 0.7f + pts[4].y * 0.3f));
-        ImVec2 hl_r((pts[1].x * 0.7f + pts[5].x * 0.3f), (pts[1].y * 0.7f + pts[5].y * 0.3f));
-        draw->AddCircleFilled(hl_l, 4.0f, IM_COL32(254, 249, 195, 240));
-        draw->AddCircleFilled(hl_r, 4.0f, IM_COL32(254, 249, 195, 240));
+        bool high_beam = (lights_mask & FLAG_LIGHTS_BEAM_HIGH) != 0;
+        ImVec2 hl_l, hl_r;
+        if (ProjectLocal(-half_w * 0.72f, -0.65f, front_len + 0.05f, hl_l) &&
+            ProjectLocal( half_w * 0.72f, -0.65f, front_len + 0.05f, hl_r)) {
+            ImU32 beam_col = high_beam ? IM_COL32(255, 255, 255, 255) : IM_COL32(254, 249, 195, 245);
+            draw->AddCircleFilled(hl_l, high_beam ? 5.5f : 4.5f, beam_col, 12);
+            draw->AddCircleFilled(hl_r, high_beam ? 5.5f : 4.5f, beam_col, 12);
+
+            // Illuminated light cone fans projecting onto road ahead
+            float cone_dist = high_beam ? 35.0f : 20.0f;
+            ImVec2 c_l1, c_l2, c_r1, c_r2;
+            if (ProjectLocal(-half_w * 1.6f, -1.45f, front_len + cone_dist, c_l1) &&
+                ProjectLocal( 0.0f,          -1.45f, front_len + cone_dist, c_l2) &&
+                ProjectLocal( half_w * 1.6f, -1.45f, front_len + cone_dist, c_r2)) {
+                c_r1 = c_l2;
+                draw->AddTriangleFilled(hl_l, c_l1, c_l2, IM_COL32(254, 243, 199, high_beam ? 45 : 30));
+                draw->AddTriangleFilled(hl_r, c_r1, c_r2, IM_COL32(254, 243, 199, high_beam ? 45 : 30));
+            }
+        }
     }
-    if (lights_mask & FLAG_LIGHTS_BRAKE) {
-        ImVec2 bl_l((pts[3].x * 0.7f + pts[7].x * 0.3f), (pts[3].y * 0.7f + pts[7].y * 0.3f));
-        ImVec2 bl_r((pts[2].x * 0.7f + pts[6].x * 0.3f), (pts[2].y * 0.7f + pts[6].y * 0.3f));
-        draw->AddCircleFilled(bl_l, 4.5f, IM_COL32(239, 68, 68, 245));
-        draw->AddCircleFilled(bl_r, 4.5f, IM_COL32(239, 68, 68, 245));
+
+    // Brake Lights (on rear of trailer if attached, or rear of chassis)
+    float rear_lamp_z = has_trailer ? (-rear_len) : (-rear_len);
+    float rear_lamp_w = has_trailer ? (half_w * 0.95f) : (half_w * 0.85f);
+    ImVec2 rl_l, rl_r;
+    if (ProjectLocal(-rear_lamp_w, -0.7f, rear_lamp_z - 0.05f, rl_l) &&
+        ProjectLocal( rear_lamp_w, -0.7f, rear_lamp_z - 0.05f, rl_r)) {
+        if (lights_mask & FLAG_LIGHTS_BRAKE) {
+            draw->AddCircleFilled(rl_l, 6.0f, IM_COL32(255, 30, 30, 255), 14);
+            draw->AddCircleFilled(rl_r, 6.0f, IM_COL32(255, 30, 30, 255), 14);
+        } else if (lights_mask & (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH | FLAG_LIGHTS_PARKING)) {
+            draw->AddCircleFilled(rl_l, 3.8f, IM_COL32(220, 38, 38, 210), 12);
+            draw->AddCircleFilled(rl_r, 3.8f, IM_COL32(220, 38, 38, 210), 12);
+        }
+    }
+
+    // Blinkers (Left / Right / Hazard)
+    if (blink_phase) {
+        if (lights_mask & (FLAG_BLINKER_LEFT | FLAG_LIGHTS_HAZARD)) {
+            ImVec2 b_front, b_rear;
+            if (ProjectLocal(-half_w * 0.98f, -0.65f, front_len, b_front)) {
+                draw->AddCircleFilled(b_front, 4.5f, IM_COL32(245, 158, 11, 255), 10);
+            }
+            if (ProjectLocal(-rear_lamp_w, -0.65f, rear_lamp_z, b_rear)) {
+                draw->AddCircleFilled(b_rear, 4.5f, IM_COL32(245, 158, 11, 255), 10);
+            }
+        }
+        if (lights_mask & (FLAG_BLINKER_RIGHT | FLAG_LIGHTS_HAZARD)) {
+            ImVec2 b_front, b_rear;
+            if (ProjectLocal( half_w * 0.98f, -0.65f, front_len, b_front)) {
+                draw->AddCircleFilled(b_front, 4.5f, IM_COL32(245, 158, 11, 255), 10);
+            }
+            if (ProjectLocal( rear_lamp_w, -0.65f, rear_lamp_z, b_rear)) {
+                draw->AddCircleFilled(b_rear, 4.5f, IM_COL32(245, 158, 11, 255), 10);
+            }
+        }
+    }
+
+    // Roof Beacons
+    if (lights_mask & FLAG_LIGHTS_BEACON) {
+        ImVec2 bc_l, bc_r;
+        if (ProjectLocal(-half_w * 0.55f, cab_roof_y + 0.15f, cab_front_z - 0.7f, bc_l) &&
+            ProjectLocal( half_w * 0.55f, cab_roof_y + 0.15f, cab_front_z - 0.7f, bc_r)) {
+            float rot_alpha = (std::sin(static_cast<float>(ImGui::GetTime()) * 12.0f) * 0.5f + 0.5f);
+            draw->AddCircleFilled(bc_l, 4.0f, IM_COL32(245, 158, 11, static_cast<int>(180 + 75 * rot_alpha)), 10);
+            draw->AddCircleFilled(bc_r, 4.0f, IM_COL32(245, 158, 11, static_cast<int>(180 + 75 * (1.0f - rot_alpha))), 10);
+        }
     }
 }
 
@@ -1937,9 +2232,13 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     float center_y = screen_h * 0.5f;
     float fov_scale = screen_w * 0.85f;
 
-    // ETS2 Right-Handed Coordinate System: 0 deg = North (-Z), 90 deg = East (+X), +Y = Up
-    // Forward unit vector: (sin_h, -cos_h), Right unit vector: (cos_h, sin_h)
-    float heading_rad = telemetry.heading * 3.14159265358979323846f / 180.0f;
+    // Apply cumulative camera mouse-look compensation so projected nametags and 3D vehicles
+    // remain perfectly aligned when turning head/camera in the cabin or 3rd person
+    float effective_heading = telemetry.heading + m_camera_yaw_offset;
+    while (effective_heading < 0.0f) effective_heading += 360.0f;
+    while (effective_heading >= 360.0f) effective_heading -= 360.0f;
+
+    float heading_rad = effective_heading * 3.14159265358979323846f / 180.0f;
     float cos_h = std::cos(heading_rad);
     float sin_h = std::sin(heading_rad);
 
@@ -2169,7 +2468,30 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     ImVec2 mouse_pos = io.MousePos;
     bool has_cursor = m_cursor_mode || m_show_tab || m_show_chat;
 
-    // Render AI Traffic dots on GPS first (emerald green squares/dots)
+    // 1. LOCAL PLAYER GPS ICON (ETS2 Convoy Reference Center Marker)
+    {
+        // Concentric transmission pulse rings if local player is speaking on CB Radio
+        if (VoiceEngine::get().is_transmitting()) {
+            float loc_pulse = 1.0f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.0f);
+            draw->AddCircle(gps_center, 9.5f * loc_pulse, IM_COL32(34, 197, 94, 230), 16, 2.0f);
+            draw->AddCircle(gps_center, 13.5f * loc_pulse, IM_COL32(34, 197, 94, 130), 16, 1.2f);
+        }
+
+        // Drop shadow disc
+        draw->AddCircleFilled(gps_center, 6.5f, IM_COL32(11, 19, 36, 220), 16);
+        // White avatar disc with deep blue border
+        draw->AddCircleFilled(gps_center, 5.0f, IM_COL32(248, 250, 252, 255), 16);
+        draw->AddCircle(gps_center, 5.0f, IM_COL32(37, 99, 235, 255), 16, 1.6f);
+
+        // Directional heading indicator (upward arrow in Head-Up orientation)
+        ImVec2 tip(gps_center.x, gps_center.y - 8.5f);
+        ImVec2 b1(gps_center.x - 4.0f, gps_center.y - 1.5f);
+        ImVec2 b2(gps_center.x + 4.0f, gps_center.y - 1.5f);
+        draw->AddTriangleFilled(tip, b1, b2, IM_COL32(37, 99, 235, 255));
+        draw->AddCircleFilled(gps_center, 2.0f, IM_COL32(30, 58, 138, 255), 12);
+    }
+
+    // 2. AI TRAFFIC DOTS (Emerald green circles with directional heading ticks)
     for (const auto& ai : ai_vehicles) {
         if (ai.distance_m > max_range) continue;
 
@@ -2197,82 +2519,110 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
 
         draw->AddCircleFilled(dot_pos, 3.8f, IM_COL32(11, 19, 36, 200), 12);
         draw->AddCircleFilled(dot_pos, 2.8f, IM_COL32(52, 211, 153, 235), 12);
+
+        float ai_rel_heading = ai_rad - heading_rad;
+        ImVec2 ai_needle(dot_pos.x + std::sin(ai_rel_heading) * 5.0f,
+                         dot_pos.y - std::cos(ai_rel_heading) * 5.0f);
+        draw->AddLine(dot_pos, ai_needle, IM_COL32(255, 255, 255, 220), 1.2f);
     }
 
+    // 3. REMOTE MULTIPLAYER TRUCKS (ETS2 Convoy Circular Player Blips / "Yuvarlak Adam")
     for (const auto& p : players) {
         if (p.distance_m > max_range) continue;
 
-        // 1. DEAD RECKONING EXTRAPOLATION for ultra-smooth 60/144/240 FPS ("on numara senkron")
-        // Extrapolate position between network sync ticks (60Hz) using velocity & heading
+        // Dead reckoning extrapolation for ultra-smooth 60/144/240 FPS
         float dt_sec = std::chrono::duration<float>(now - p.last_updated).count();
         if (dt_sec < 0.0f) dt_sec = 0.0f;
-        if (dt_sec > 1.2f) dt_sec = 1.2f; // Clamp to avoid runaway if packet dropped
+        if (dt_sec > 1.2f) dt_sec = 1.2f;
 
         float speed_mps = (p.last_sync.speed_kph / 3.6f);
         float p_heading_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
 
-        // Remote player extrapolated world position (-Z is North, +X is East)
         double ext_x = p.last_sync.pos_x + std::sin(p_heading_rad) * speed_mps * dt_sec;
         double ext_z = p.last_sync.pos_z - std::cos(p_heading_rad) * speed_mps * dt_sec;
 
-        // Relative distance to local truck
         double dx = ext_x - telemetry.pos_x;
         double dz = ext_z - telemetry.pos_z;
 
-        // Transform into vehicle Head-Up orientation (facing forward)
         float rel_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
         float rel_right = static_cast<float>(dx * cos_h + dz * sin_h);
 
-        // Convert to GPS map screen coordinates
         ImVec2 dot_pos(gps_center.x + rel_right * pixels_per_meter,
                        gps_center.y - rel_fwd * pixels_per_meter);
 
-        // Check if inside GPS box bounds
-        if (dot_pos.x < gps_min.x - 5.0f || dot_pos.x > gps_max.x + 5.0f ||
-            dot_pos.y < gps_min.y - 5.0f || dot_pos.y > gps_max.y + 5.0f) {
+        if (dot_pos.x < gps_min.x - 8.0f || dot_pos.x > gps_max.x + 8.0f ||
+            dot_pos.y < gps_min.y - 8.0f || dot_pos.y > gps_max.y + 8.0f) {
             continue;
         }
 
         bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
 
-        // Voice chat pulse ring (amber) when transmitting on CB Radio
+        // Voice chat pulse rings when player is talking on CB Radio
         if (is_talking) {
-            float pulse = 1.0f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 9.0f);
-            draw->AddCircle(dot_pos, 7.5f * pulse, IM_COL32(245, 158, 11, 230), 16, 1.8f);
+            float pulse = 1.0f + 0.38f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.5f);
+            draw->AddCircle(dot_pos, 10.5f * pulse, IM_COL32(34, 197, 94, 230), 20, 2.0f);
+            draw->AddCircle(dot_pos, 14.5f * pulse, IM_COL32(34, 197, 94, 130), 20, 1.2f);
         }
 
-        // Color coding (TruckersMP cyan by default, red when close <20m warning)
-        ImU32 dot_col = (p.distance_m < 20.0f) ? IM_COL32(239, 68, 68, 255)
-                      : (p.distance_m < 70.0f) ? IM_COL32(245, 158, 11, 255)
-                      : IM_COL32(56, 189, 248, 255); // TruckersMP signature cyan
+        // Color coding (TruckersMP signature cyan by default, green if talking, amber/red if close)
+        ImU32 dot_col = is_talking ? IM_COL32(34, 197, 94, 255)
+                      : (p.distance_m < 20.0f) ? IM_COL32(239, 68, 68, 255)
+                      : (p.distance_m < 60.0f) ? IM_COL32(245, 158, 11, 255)
+                      : IM_COL32(56, 189, 248, 255);
 
-        // 1. Dark outer shadow ring for high contrast over any map road color
-        draw->AddCircleFilled(dot_pos, 5.5f, IM_COL32(11, 19, 36, 220), 16);
+        // 3.1 Dark outer drop-shadow disc for high contrast against any road / terrain texture
+        draw->AddCircleFilled(dot_pos, 8.5f, IM_COL32(11, 19, 36, 230), 20);
 
-        // 2. Main Player Dot
-        draw->AddCircleFilled(dot_pos, 4.0f, dot_col, 16);
-        draw->AddCircle(dot_pos, 4.0f, IM_COL32(255, 255, 255, 220), 16, 0.9f);
+        // 3.2 Filled dark-slate circular avatar backing
+        draw->AddCircleFilled(dot_pos, 6.8f, IM_COL32(15, 23, 42, 240), 20);
 
-        // 3. Directional Heading Needle (indicates which way the truck is traveling)
+        // 3.3 Distinctive colored outer ring
+        draw->AddCircle(dot_pos, 6.8f, dot_col, 20, 1.8f);
+
+        // 3.4 ETS2 Convoy Person Silhouette ("Yuvarlak Adam") inside the circular disc
+        // Head circle
+        draw->AddCircleFilled(ImVec2(dot_pos.x, dot_pos.y - 2.0f), 2.2f, dot_col, 12);
+        // Body / shoulders arc
+        ImVec2 s_tip(dot_pos.x, dot_pos.y);
+        ImVec2 s_l(dot_pos.x - 3.4f, dot_pos.y + 4.2f);
+        ImVec2 s_r(dot_pos.x + 3.4f, dot_pos.y + 4.2f);
+        draw->AddTriangleFilled(s_tip, s_l, s_r, dot_col);
+
+        // 3.5 Directional Heading Chevron / Arrow on the perimeter of the circle
         float rel_heading = p_heading_rad - heading_rad;
-        ImVec2 needle_end(dot_pos.x + std::sin(rel_heading) * 7.5f,
-                          dot_pos.y - std::cos(rel_heading) * 7.5f);
-        draw->AddLine(dot_pos, needle_end, IM_COL32(255, 255, 255, 240), 1.8f);
+        float s_h = std::sin(rel_heading);
+        float c_h = std::cos(rel_heading);
+        ImVec2 tip(dot_pos.x + s_h * 11.2f, dot_pos.y - c_h * 11.2f);
+        float b_ang = 0.48f;
+        ImVec2 b1(dot_pos.x + std::sin(rel_heading - b_ang) * 6.8f, dot_pos.y - std::cos(rel_heading - b_ang) * 6.8f);
+        ImVec2 b2(dot_pos.x + std::sin(rel_heading + b_ang) * 6.8f, dot_pos.y - std::cos(rel_heading + b_ang) * 6.8f);
+        draw->AddTriangleFilled(tip, b1, b2, dot_col);
 
-        // 4. Interactive Hover Tooltip if mouse cursor is over dot
+        // 3.6 Player ID tag badge pill above the circular blip
+        char id_buf[16];
+        snprintf(id_buf, sizeof(id_buf), "[%u]", p.id);
+        ImVec2 id_sz = ImGui::CalcTextSize(id_buf);
+        ImVec2 id_pos(dot_pos.x - id_sz.x * 0.5f, dot_pos.y - 17.0f);
+        draw->AddRectFilled(ImVec2(id_pos.x - 2.0f, id_pos.y - 1.0f),
+                            ImVec2(id_pos.x + id_sz.x + 2.0f, id_pos.y + id_sz.y + 1.0f),
+                            IM_COL32(11, 19, 36, 210), 3.0f);
+        draw->AddText(id_pos, IM_COL32(241, 245, 249, 240), id_buf);
+
+        // 3.7 Interactive Hover Tooltip if mouse cursor is over dot
         if (has_cursor) {
             float mouse_dist = std::hypot(mouse_pos.x - dot_pos.x, mouse_pos.y - dot_pos.y);
-            if (mouse_dist <= 7.0f) {
-                char tip[128];
-                snprintf(tip, sizeof(tip), "%s (#%u)\n%.0f km/h | %.0f m",
-                         p.name.c_str(), p.id, p.last_sync.speed_kph, p.distance_m);
-                ImVec2 tsz = ImGui::CalcTextSize(tip);
-                ImVec2 tb_min(dot_pos.x + 10.0f, dot_pos.y - tsz.y * 0.5f - 4.0f);
-                ImVec2 tb_max(tb_min.x + tsz.x + 8.0f, tb_min.y + tsz.y + 8.0f);
+            if (mouse_dist <= 10.0f) {
+                char tip_buf[160];
+                snprintf(tip_buf, sizeof(tip_buf), "%s (#%u)\n%.0f km/h | %.0f m%s",
+                         p.name.c_str(), p.id, p.last_sync.speed_kph, p.distance_m,
+                         is_talking ? "\n[CB Telsiz: Yayinda]" : "");
+                ImVec2 tsz = ImGui::CalcTextSize(tip_buf);
+                ImVec2 tb_min(dot_pos.x + 12.0f, dot_pos.y - tsz.y * 0.5f - 4.0f);
+                ImVec2 tb_max(tb_min.x + tsz.x + 10.0f, tb_min.y + tsz.y + 8.0f);
 
-                draw->AddRectFilled(tb_min, tb_max, IM_COL32(15, 23, 42, 240), 4.0f);
-                draw->AddRect(tb_min, tb_max, IM_COL32(56, 189, 248, 220), 4.0f, 0, 1.2f);
-                draw->AddText(ImVec2(tb_min.x + 4.0f, tb_min.y + 4.0f), IM_COL32(248, 250, 252, 255), tip);
+                draw->AddRectFilled(tb_min, tb_max, IM_COL32(15, 23, 42, 245), 5.0f);
+                draw->AddRect(tb_min, tb_max, dot_col, 5.0f, 0, 1.4f);
+                draw->AddText(ImVec2(tb_min.x + 5.0f, tb_min.y + 4.0f), IM_COL32(248, 250, 252, 255), tip_buf);
             }
         }
     }
