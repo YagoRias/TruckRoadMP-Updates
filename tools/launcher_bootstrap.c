@@ -102,7 +102,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         wsprintfW(errMsg,
             L"TruckRoadMP Başlatıcısı bulunamadı!\n\n"
             L"Kontrol edilen konum:\n%s\\launcher-dist\\TruckRoadMP.exe\n\n"
-            L"Lütfen 'TruckRoadMP-Client-v0.2.0.zip' dosyasını sağ tıklayıp 'Tümünü Ayıkla' diyerek bir klasöre çıkartın.",
+            L"Lütfen 'TruckRoadMP-Client-v0.3.0.zip' dosyasını sağ tıklayıp 'Tümünü Ayıkla' diyerek bir klasöre çıkartın.",
             rootPath
         );
         BootLog(rootPath, L"[Error] No executable found in any candidate directory.");

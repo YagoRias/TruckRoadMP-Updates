@@ -173,7 +173,65 @@ bool VoiceEngine::initialize(NetworkClient* net) {
 
     // 2. Initialize waveIn (Microphone capture)
     m_hWaveInEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    MMRESULT inRes = waveInOpen(&m_hWaveIn, WAVE_MAPPER, &wfx, (DWORD_PTR)m_hWaveInEvent, 0, CALLBACK_EVENT);
+    set_input_device(m_selected_device_id.load());
+    if (m_hWaveIn) {
+        m_capture_thread = std::thread(&VoiceEngine::capture_thread_func, this);
+    }
+
+    m_initialized.store(true);
+    return true;
+}
+
+std::vector<VoiceEngine::AudioDeviceDesc> VoiceEngine::get_input_devices() {
+    std::vector<AudioDeviceDesc> devices;
+    devices.push_back({ -1, "Varsayilan Mikrofon (WAVE_MAPPER)" });
+
+    UINT numDevs = waveInGetNumDevs();
+    for (UINT i = 0; i < numDevs; ++i) {
+        WAVEINCAPSW caps{};
+        if (waveInGetDevCapsW(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR) {
+            char utf8_name[MAXPNAMELEN * 3] = {0};
+            WideCharToMultiByte(CP_UTF8, 0, caps.szPname, -1, utf8_name, sizeof(utf8_name), NULL, NULL);
+            std::string name_str = (utf8_name[0] != '\0') ? utf8_name : ("Mikrofon " + std::to_string(i + 1));
+            devices.push_back({ static_cast<int>(i), name_str });
+        }
+    }
+    return devices;
+}
+
+bool VoiceEngine::set_input_device(int device_id) {
+    std::lock_guard<std::mutex> lock(m_capture_mutex);
+
+    if (m_hWaveIn) {
+        waveInStop(m_hWaveIn);
+        waveInReset(m_hWaveIn);
+        for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
+            if (m_inHeaders[i].dwFlags & WHDR_PREPARED) {
+                waveInUnprepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
+            }
+        }
+        waveInClose(m_hWaveIn);
+        m_hWaveIn = nullptr;
+    }
+
+    m_selected_device_id.store(device_id);
+
+    WAVEFORMATEX wfx{};
+    wfx.wFormatTag = WAVE_FORMAT_PCM;
+    wfx.nChannels = 1;                     // Mono
+    wfx.nSamplesPerSec = 16000;            // 16 kHz
+    wfx.wBitsPerSample = 16;               // 16-bit
+    wfx.nBlockAlign = 2;                   // 1 ch * 2 bytes
+    wfx.nAvgBytesPerSec = 32000;           // 16000 * 2
+    wfx.cbSize = 0;
+
+    UINT uDevId = (device_id < 0) ? WAVE_MAPPER : static_cast<UINT>(device_id);
+    MMRESULT inRes = waveInOpen(&m_hWaveIn, uDevId, &wfx, (DWORD_PTR)m_hWaveInEvent, 0, CALLBACK_EVENT);
+    if ((inRes != MMSYSERR_NOERROR || !m_hWaveIn) && uDevId != WAVE_MAPPER) {
+        m_selected_device_id.store(-1);
+        inRes = waveInOpen(&m_hWaveIn, WAVE_MAPPER, &wfx, (DWORD_PTR)m_hWaveInEvent, 0, CALLBACK_EVENT);
+    }
+
     if (inRes == MMSYSERR_NOERROR && m_hWaveIn) {
         m_mic_available.store(true);
         for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
@@ -184,13 +242,15 @@ bool VoiceEngine::initialize(NetworkClient* net) {
             waveInAddBuffer(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
         }
         waveInStart(m_hWaveIn);
-        m_capture_thread = std::thread(&VoiceEngine::capture_thread_func, this);
+
+        if (m_initialized.load() && !m_capture_thread.joinable() && m_running.load()) {
+            m_capture_thread = std::thread(&VoiceEngine::capture_thread_func, this);
+        }
+        return true;
     } else {
         m_mic_available.store(false);
+        return false;
     }
-
-    m_initialized.store(true);
-    return true;
 }
 
 void VoiceEngine::shutdown() {
@@ -204,16 +264,19 @@ void VoiceEngine::shutdown() {
         m_capture_thread.join();
     }
 
-    if (m_hWaveIn) {
-        waveInStop(m_hWaveIn);
-        waveInReset(m_hWaveIn);
-        for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
-            if (m_inHeaders[i].dwFlags & WHDR_PREPARED) {
-                waveInUnprepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
+    {
+        std::lock_guard<std::mutex> lock(m_capture_mutex);
+        if (m_hWaveIn) {
+            waveInStop(m_hWaveIn);
+            waveInReset(m_hWaveIn);
+            for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
+                if (m_inHeaders[i].dwFlags & WHDR_PREPARED) {
+                    waveInUnprepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
+                }
             }
+            waveInClose(m_hWaveIn);
+            m_hWaveIn = nullptr;
         }
-        waveInClose(m_hWaveIn);
-        m_hWaveIn = nullptr;
     }
 
     if (m_hWaveOut) {
@@ -312,54 +375,69 @@ void VoiceEngine::capture_thread_func() {
             }
         }
 
-        if (!m_hWaveIn) continue;
+        {
+            std::lock_guard<std::mutex> lock(m_capture_mutex);
+            if (!m_hWaveIn) continue;
 
-        for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
-            if (m_inHeaders[i].dwFlags & WHDR_DONE) {
-                if (m_inHeaders[i].dwBytesRecorded > 0) {
-                    const int16_t* samples = m_inBuffers[i];
-                    size_t sample_cnt = m_inHeaders[i].dwBytesRecorded / sizeof(int16_t);
-                    float gain_factor = m_mic_gain.load() / 100.0f; // 100% = 1.0, 200% = 2.0
+            for (size_t i = 0; i < CAPTURE_BUFFERS; ++i) {
+                if (m_inHeaders[i].dwFlags & WHDR_DONE) {
+                    if (m_inHeaders[i].dwBytesRecorded > 0) {
+                        const int16_t* samples = m_inBuffers[i];
+                        size_t sample_cnt = m_inHeaders[i].dwBytesRecorded / sizeof(int16_t);
+                        float gain_factor = m_mic_gain.load() / 100.0f; // 100% = 1.0, 200% = 2.0
 
-                    // Compute live RMS energy for audio visualizer
-                    float sum = 0.0f;
-                    for (size_t s = 0; s < sample_cnt; ++s) {
-                        float v = (samples[s] / 32768.0f) * gain_factor;
-                        sum += v * v;
-                    }
-                    float rms = std::sqrt(sum / (sample_cnt > 0 ? sample_cnt : 1));
-                    if (can_speak || mic_testing) {
-                        m_transmit_level.store((std::min)(1.0f, rms * 5.0f));
-                    } else {
-                        m_transmit_level.store(0.0f);
-                    }
-
-                    // Send voice data chunk to server if transmitting
-                    if (can_speak) {
-                        int16_t gained_samples[CHUNK_SAMPLES];
-                        size_t to_send = (std::min)(sample_cnt, CHUNK_SAMPLES);
-                        for (size_t s = 0; s < to_send; ++s) {
-                            int32_t val = static_cast<int32_t>(samples[s] * gain_factor);
-                            gained_samples[s] = static_cast<int16_t>(std::clamp(val, -32768, 32767));
+                        // Compute live RMS energy for audio visualizer
+                        float sum = 0.0f;
+                        for (size_t s = 0; s < sample_cnt; ++s) {
+                            float v = (samples[s] / 32768.0f) * gain_factor;
+                            sum += v * v;
+                        }
+                        float rms = std::sqrt(sum / (sample_cnt > 0 ? sample_cnt : 1));
+                        if (can_speak || mic_testing) {
+                            m_transmit_level.store((std::min)(1.0f, rms * 5.0f));
+                        } else {
+                            m_transmit_level.store(0.0f);
                         }
 
-                        if (m_net && m_net->is_connected()) {
-                            m_net->send_voice(
-                                reinterpret_cast<const uint8_t*>(gained_samples),
-                                static_cast<uint16_t>(to_send * sizeof(int16_t))
-                            );
+                        // Send voice data chunk to server if transmitting
+                        if (can_speak) {
+                            int16_t gained_samples[CHUNK_SAMPLES];
+                            size_t to_send = (std::min)(sample_cnt, CHUNK_SAMPLES);
+                            for (size_t s = 0; s < to_send; ++s) {
+                                int32_t val = static_cast<int32_t>(samples[s] * gain_factor);
+                                gained_samples[s] = static_cast<int16_t>(std::clamp(val, -32768, 32767));
+                            }
+
+                            if (m_net && m_net->is_connected()) {
+                                m_net->send_voice(
+                                    reinterpret_cast<const uint8_t*>(gained_samples),
+                                    static_cast<uint16_t>(to_send * sizeof(int16_t))
+                                );
+                            }
                         }
                     }
+
+                    // Recycle buffer back into waveIn queue
+                    waveInUnprepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
+                    m_inHeaders[i].dwBufferLength = static_cast<DWORD>(CHUNK_BYTES);
+                    m_inHeaders[i].dwBytesRecorded = 0;
+                    m_inHeaders[i].dwFlags = 0;
+                    waveInPrepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
+                    waveInAddBuffer(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
                 }
-
-                // Recycle buffer back into waveIn queue
-                waveInUnprepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
-                m_inHeaders[i].dwBufferLength = static_cast<DWORD>(CHUNK_BYTES);
-                m_inHeaders[i].dwBytesRecorded = 0;
-                m_inHeaders[i].dwFlags = 0;
-                waveInPrepareHeader(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
-                waveInAddBuffer(m_hWaveIn, &m_inHeaders[i], sizeof(WAVEHDR));
             }
+        }
+
+        // Handle simulated speaker pulse (e.g. Test Bot CB voice test)
+        uint64_t now_tick = GetTickCount64();
+        uint64_t sim_until = m_simulated_pulse_until.load();
+        if (now_tick < sim_until) {
+            uint32_t sim_id = m_simulated_pulse_id.load();
+            std::lock_guard<std::mutex> lock(m_speakers_mutex);
+            m_speaker_ticks[sim_id] = now_tick;
+            m_last_speaker_id.store(sim_id);
+            m_last_speaker_tick.store(now_tick);
+            m_receive_level.store(0.65f + ((now_tick % 100) / 330.0f));
         }
 
         // Auto-trigger Roger Beep when remote speaker finishes transmission (silence detected >= 350ms)
@@ -519,10 +597,33 @@ void VoiceEngine::radioBeepEffect(bool start) {
     }
 }
 
+void VoiceEngine::simulate_speaker_pulse(uint32_t speaker_id, uint32_t duration_ms) {
+    if (m_roger_beep_enabled.load()) {
+        radioBeepEffect(true);
+    }
+    // Synthesize a brief realistic CB voice static tone so user hears audio feedback in headphones
+    std::vector<int16_t> static_burst(4800); // 300ms at 16kHz
+    for (size_t i = 0; i < static_burst.size(); ++i) {
+        double t = static_cast<double>(i) / 16000.0;
+        double tone = std::sin(2.0 * PI * 480.0 * t) * 0.12 + std::sin(2.0 * PI * 800.0 * t) * 0.08;
+        double noise = ((std::rand() % 2000) / 1000.0 - 1.0) * 0.06;
+        static_burst[i] = static_cast<int16_t>((tone + noise) * 16000.0);
+    }
+    play_pcm_raw(static_burst.data(), static_burst.size());
+
+    m_simulated_pulse_id.store(speaker_id);
+    m_simulated_pulse_until.store(GetTickCount64() + duration_ms);
+    m_last_speaker_id.store(speaker_id);
+    m_last_speaker_tick.store(GetTickCount64());
+    m_receive_level.store(0.85f);
+}
+
 bool VoiceEngine::is_receiving() const {
+    uint64_t now_tick = GetTickCount64();
+    if (now_tick < m_simulated_pulse_until.load()) return true;
     uint64_t last = m_last_speaker_tick.load();
     if (last == 0) return false;
-    return (GetTickCount64() - last) < 350;
+    return (now_tick - last) < 350;
 }
 
 uint32_t VoiceEngine::get_active_speaker_id() const {
@@ -531,10 +632,14 @@ uint32_t VoiceEngine::get_active_speaker_id() const {
 }
 
 bool VoiceEngine::is_player_speaking(uint32_t player_id) const {
+    uint64_t now_tick = GetTickCount64();
+    if (now_tick < m_simulated_pulse_until.load() && m_simulated_pulse_id.load() == player_id) {
+        return true;
+    }
     std::lock_guard<std::mutex> lock(m_speakers_mutex);
     auto it = m_speaker_ticks.find(player_id);
     if (it == m_speaker_ticks.end()) return false;
-    return (GetTickCount64() - it->second) < 350;
+    return (now_tick - it->second) < 350;
 }
 
 } // namespace TruckRoad

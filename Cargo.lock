@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "truckroad-server"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "truckroad-shared",
 ]
 
 [[package]]
 name = "truckroad-shared"
-version = "0.1.0"
+version = "0.3.0"

@@ -615,13 +615,76 @@ bool NetworkClient::is_player_muted(uint32_t player_id) {
     return m_muted_players.find(player_id) != m_muted_players.end();
 }
 
-void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z) {
+void NetworkClient::set_test_bot_enabled(bool enabled) {
+    m_test_bot_enabled.store(enabled);
+    if (enabled) {
+        m_bot_start_time = GetTickCount64();
+        add_local_system_chat("[BOT] Test Arkadasi (2. Oyuncu) AKTIF EDILDI! TEST_ARKADAS [BOT] yakininizda suruyor.");
+    } else {
+        RemoteVehicleManager::get().despawn_vehicle(9999);
+        add_local_system_chat("[BOT] Test Arkadasi (2. Oyuncu) DEVRE DISI BIRAKILDI.");
+    }
+}
+
+void NetworkClient::toggle_test_bot() {
+    set_test_bot_enabled(!m_test_bot_enabled.load());
+}
+
+void NetworkClient::trigger_test_bot_voice() {
+    if (!m_test_bot_enabled.load()) {
+        set_test_bot_enabled(true);
+    }
+    VoiceEngine::get().simulate_speaker_pulse(9999, 3000);
+}
+
+void NetworkClient::trigger_test_bot_chat(const std::string& custom_text) {
+    if (!m_test_bot_enabled.load()) {
+        set_test_bot_enabled(true);
+    }
+    std::string text = custom_text;
+    if (text.empty()) {
+        static int msg_counter = 0;
+        const char* msgs[] = {
+            "Selam reis, konvoydayim! Takipteyim.",
+            "Telsiz sesin cok net geliyor, Kanal 19 dinlemedeyim.",
+            "Ileride radar var mi usta? Hizi 90'a sabitledim.",
+            "Calais kavsagina yaklasiyoruz, dikkatli sur.",
+            "Arka tamponundayim reis, iyi yolculuklar!"
+        };
+        text = msgs[msg_counter % 5];
+        msg_counter++;
+    }
+
+    std::time_t now_c = std::time(nullptr);
+    std::tm now_tm{};
+    localtime_s(&now_tm, &now_c);
+    char time_str[16];
+    std::strftime(time_str, sizeof(time_str), "%H:%M", &now_tm);
+
+    ChatEntry entry;
+    entry.channel = 1; // Kanal 19 Local
+    entry.sender_id = 9999;
+    entry.sender_name = "TEST_ARKADAS [BOT]";
+    entry.text = text;
+    entry.time_str = time_str;
+
+    {
+        std::lock_guard<std::mutex> lock(m_chat_mutex);
+        m_chat_history.push_back(entry);
+        if (m_chat_history.size() > 100) {
+            m_chat_history.erase(m_chat_history.begin());
+        }
+    }
+}
+
+void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z, float local_heading, float local_speed_kph) {
     out.clear();
     std::lock_guard<std::mutex> lock(m_players_mutex);
     std::lock_guard<std::mutex> lock_muted(m_muted_mutex);
 
-    if (out.capacity() < m_players.size()) {
-        out.reserve((std::max)(m_players.size(), static_cast<size_t>(128)));
+    size_t needed = m_players.size() + (m_test_bot_enabled.load() ? 1 : 0);
+    if (out.capacity() < needed) {
+        out.reserve((std::max)(needed, static_cast<size_t>(128)));
     }
 
     for (const auto& pair : m_players) {
@@ -633,11 +696,77 @@ void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double 
         p.is_muted = (m_muted_players.find(p.id) != m_muted_players.end());
         out.push_back(p);
     }
+
+    // Inject simulated 2nd player when Test Bot mode is enabled
+    if (m_test_bot_enabled.load()) {
+        float heading_rad = local_heading * 3.14159265358979323846f / 180.0f;
+        float cos_h = std::cos(heading_rad);
+        float sin_h = std::sin(heading_rad);
+
+        int formation = m_test_bot_formation.load();
+        float fwd = 18.0f;
+        float right = 0.0f;
+        float bot_heading = local_heading;
+
+        if (formation == 1) {
+            // Right Lane (Adjacent convoy partner)
+            fwd = 20.0f;
+            right = 4.5f;
+            bot_heading = local_heading;
+        } else if (formation == 2) {
+            // Behind (Follower)
+            fwd = -22.0f;
+            right = 0.0f;
+            bot_heading = local_heading;
+        } else if (formation == 3) {
+            // Orbit / Patrol circle (25m radius)
+            double elapsed = (GetTickCount64() - m_bot_start_time) / 1000.0;
+            float orbit_ang = static_cast<float>(elapsed * 0.75); // ~8.3 sec per full turn
+            fwd = std::cos(orbit_ang) * 24.0f;
+            right = std::sin(orbit_ang) * 24.0f;
+            bot_heading = std::fmod(local_heading + (orbit_ang * 57.2958f) + 90.0f, 360.0f);
+            if (bot_heading < 0.0f) bot_heading += 360.0f;
+        }
+
+        double bot_x = local_x + (fwd * sin_h + right * cos_h);
+        double bot_y = local_y;
+        double bot_z = local_z + (-fwd * cos_h + right * sin_h);
+
+        double dx = bot_x - local_x;
+        double dy = bot_y - local_y;
+        double dz = bot_z - local_z;
+        float dist = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
+
+        RemotePlayer bot;
+        bot.id = 9999;
+        bot.steam_id = 76561198999999999ULL;
+        bot.name = "TEST_ARKADAS [BOT]";
+        bot.tag = "TruckRoadMP";
+        bot.distance_m = dist;
+        bot.ping_ms = 24;
+        bot.is_muted = (m_muted_players.find(bot.id) != m_muted_players.end());
+        bot.last_updated = std::chrono::steady_clock::now();
+
+        bot.last_sync.player_id = bot.id;
+        bot.last_sync.pos_x = bot_x;
+        bot.last_sync.pos_y = bot_y;
+        bot.last_sync.pos_z = bot_z;
+        bot.last_sync.heading = bot_heading;
+        bot.last_sync.speed_kph = local_speed_kph;
+        bot.last_sync.flags = FLAG_LIGHTS_BEAM_LOW | FLAG_TRAILER_ATTACHED;
+        if (local_speed_kph < 1.0f) {
+            bot.last_sync.flags |= FLAG_LIGHTS_BRAKE;
+        }
+        strncpy_s(bot.last_sync.truck_model_id, "scania.s_2016", sizeof(bot.last_sync.truck_model_id) - 1);
+        RemoteVehicleManager::get().update_vehicle_sync(bot.last_sync);
+
+        out.push_back(bot);
+    }
 }
 
-std::vector<RemotePlayer> NetworkClient::get_players_snapshot(double local_x, double local_y, double local_z) {
+std::vector<RemotePlayer> NetworkClient::get_players_snapshot(double local_x, double local_y, double local_z, float local_heading, float local_speed_kph) {
     std::vector<RemotePlayer> result;
-    get_players_snapshot(result, local_x, local_y, local_z);
+    get_players_snapshot(result, local_x, local_y, local_z, local_heading, local_speed_kph);
     return result;
 }
 

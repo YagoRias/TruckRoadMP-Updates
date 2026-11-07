@@ -34,7 +34,7 @@ debugLog('=== LAUNCHER STARTING === PID: ' + process.pid + ', execPath: ' + proc
 const { app, BrowserWindow, ipcMain, shell, safeStorage, session, dialog } = require('electron');
 const crypto = require('crypto');
 const os = require('os');
-const { execFile, spawn } = require('child_process');
+const { execFile, spawn, execFileSync } = require('child_process');
 const dgram = require('dgram');
 const https = require('https');
 const http = require('http');
@@ -987,7 +987,78 @@ function detectCheatProcess() {
     });
 }
 
-const LAUNCHER_VERSION = 'v0.2.9';
+const DEFAULT_LAUNCHER_VERSION = 'v0.3.0';
+
+function getLauncherVersion() {
+    // 1. Check version.json in ROOT_DIR
+    try {
+        const rootVerPath = path.join(ROOT_DIR, 'version.json');
+        if (fs.existsSync(rootVerPath)) {
+            const parsed = JSON.parse(fs.readFileSync(rootVerPath, 'utf-8'));
+            if (parsed && parsed.version) {
+                return parsed.version.startsWith('v') ? parsed.version : 'v' + parsed.version;
+            }
+        }
+    } catch (_) {}
+
+    // 2. Check version.json in __dirname
+    try {
+        const appVerPath = path.join(__dirname, 'version.json');
+        if (fs.existsSync(appVerPath)) {
+            const parsed = JSON.parse(fs.readFileSync(appVerPath, 'utf-8'));
+            if (parsed && parsed.version) {
+                return parsed.version.startsWith('v') ? parsed.version : 'v' + parsed.version;
+            }
+        }
+    } catch (_) {}
+
+    // 3. Check package.json in __dirname
+    try {
+        const pkgPath = path.join(__dirname, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+            const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+            if (parsed && parsed.version) {
+                return parsed.version.startsWith('v') ? parsed.version : 'v' + parsed.version;
+            }
+        }
+    } catch (_) {}
+
+    return DEFAULT_LAUNCHER_VERSION;
+}
+
+function persistLauncherVersion(ver) {
+    if (!ver) ver = DEFAULT_LAUNCHER_VERSION;
+    const norm = ver.startsWith('v') ? ver : 'v' + ver;
+    const data = JSON.stringify({ version: norm, updated_at: new Date().toISOString() }, null, 2);
+    try { fs.writeFileSync(path.join(ROOT_DIR, 'version.json'), data, 'utf-8'); } catch (_) {}
+    try { fs.writeFileSync(path.join(__dirname, 'version.json'), data, 'utf-8'); } catch (_) {}
+    try {
+        const pkgPath = path.join(__dirname, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+            pkg.version = norm.replace(/^v/, '');
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2), 'utf-8');
+        }
+    } catch (_) {}
+    LAUNCHER_VERSION = norm;
+    debugLog(`[Updater] Persisted launcher version to ${norm}`);
+}
+
+function isNewerVersion(latest, current) {
+    if (!latest || !current) return false;
+    const cleanVer = (v) => v.replace(/^v/, '').split('-')[0].split('.').map(x => parseInt(x.replace(/\D.*$/, ''), 10) || 0);
+    const lParts = cleanVer(latest);
+    const cParts = cleanVer(current);
+    for (let i = 0; i < Math.max(lParts.length, cParts.length); i++) {
+        const l = lParts[i] || 0;
+        const c = cParts[i] || 0;
+        if (l > c) return true;
+        if (l < c) return false;
+    }
+    return false;
+}
+
+let LAUNCHER_VERSION = getLauncherVersion();
 
 function getSecureUpdateToken() {
     if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
@@ -1058,6 +1129,7 @@ let pendingLauncherUpdate = null;
 
 function checkForUpdates() {
     return new Promise((resolve) => {
+        LAUNCHER_VERSION = getLauncherVersion();
         const updateToken = getSecureUpdateToken();
         const repoPath = updateToken
             ? '/repos/YagoRias/TruckRoadMP/releases/latest'
@@ -1084,11 +1156,11 @@ function checkForUpdates() {
                     try {
                         const release = JSON.parse(data);
                         const latestTag = release.tag_name || release.name || '';
-                        const hasUpdate = Boolean(latestTag && latestTag !== LAUNCHER_VERSION);
+                        const hasUpdate = Boolean(latestTag && isNewerVersion(latestTag, LAUNCHER_VERSION));
                         let downloadUrl = '';
                         if (release.assets && release.assets.length > 0) {
-                            const zipAsset = release.assets.find(a => a.name.endsWith('.zip') || a.name.endsWith('.dll')) || release.assets[0];
-                            // For private GitHub repo assets, use API asset URL (`zipAsset.url`) when token is available
+                            const patchAsset = release.assets.find(a => a.name && a.name.toLowerCase().includes('patch') && a.name.endsWith('.zip'));
+                            const zipAsset = patchAsset || release.assets.find(a => a.name && (a.name.endsWith('.zip') || a.name.endsWith('.dll'))) || release.assets[0];
                             downloadUrl = updateToken && zipAsset.url ? zipAsset.url : zipAsset.browser_download_url;
                         }
 
@@ -1143,7 +1215,7 @@ function checkForUpdates() {
     });
 }
 
-function applyUpdate(downloadUrl) {
+function applyUpdate(downloadUrl, targetVersion = '') {
     return new Promise((resolve) => {
         if (!downloadUrl) {
             return resolve({ success: false, error: 'İndirme bağlantısı bulunamadı' });
@@ -1159,18 +1231,21 @@ function applyUpdate(downloadUrl) {
         const headers = {
             'User-Agent': 'TruckRoadMP-Launcher/' + LAUNCHER_VERSION
         };
-        if (updateToken && urlObj.hostname === 'api.github.com') {
-            headers['Authorization'] = `Bearer ${updateToken}`;
-            headers['Accept'] = 'application/octet-stream';
-        } else if (updateToken && urlObj.hostname.endsWith('github.com')) {
-            headers['Authorization'] = `Bearer ${updateToken}`;
+        const isS3Redirect = urlObj.hostname.includes('s3') || urlObj.hostname.includes('githubusercontent.com') || (urlObj.search && urlObj.search.includes('X-Amz-'));
+        if (!isS3Redirect) {
+            if (updateToken && urlObj.hostname === 'api.github.com') {
+                headers['Authorization'] = `Bearer ${updateToken}`;
+                headers['Accept'] = 'application/octet-stream';
+            } else if (updateToken && (urlObj.hostname === 'github.com' || urlObj.hostname.endsWith('.github.com'))) {
+                headers['Authorization'] = `Bearer ${updateToken}`;
+            }
         }
 
         client.get(downloadUrl, { headers }, (response) => {
             if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
                 file.close();
                 try { fs.unlinkSync(tempPath); } catch (_) {}
-                return resolve(applyUpdate(response.headers.location));
+                return resolve(applyUpdate(response.headers.location, targetVersion));
             }
 
             if (response.statusCode !== 200) {
@@ -1196,26 +1271,69 @@ function applyUpdate(downloadUrl) {
                 file.close(() => {
                     debugLog(`[Updater] Update downloaded to ${tempPath}`);
                     try {
+                        let isZip = false;
+                        let isDll = false;
+                        try {
+                            const fd = fs.openSync(tempPath, 'r');
+                            const hbuf = Buffer.alloc(4);
+                            fs.readSync(fd, hbuf, 0, 4, 0);
+                            fs.closeSync(fd);
+                            isZip = (hbuf[0] === 0x50 && hbuf[1] === 0x4B); // PK header
+                            isDll = (hbuf[0] === 0x4D && hbuf[1] === 0x5A); // MZ header
+                        } catch (_) {}
+
+                        if (!isZip && !isDll) {
+                            if (downloadUrl.toLowerCase().includes('.zip')) isZip = true;
+                            else if (downloadUrl.toLowerCase().includes('.dll')) isDll = true;
+                        }
+
                         const targetClientDll = path.join(BIN_DIR, 'TruckRoadClient.dll');
-                        if (downloadUrl.toLowerCase().endsWith('.zip')) {
+                        if (isZip) {
                             const zipPath = tempPath + '.zip';
                             fs.renameSync(tempPath, zipPath);
-                            execFileSync('powershell.exe', [
-                                '-NoProfile', '-NonInteractive', '-Command',
-                                `Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${ROOT_DIR.replace(/'/g, "''")}' -Force`
-                            ]);
+                            // Fast, rock-solid Windows extraction supporting overwrite across all PowerShell/.NET versions
+                            const psExtract = `
+                                $src = '${zipPath.replace(/'/g, "''")}';
+                                $dst = '${ROOT_DIR.replace(/'/g, "''")}';
+                                Add-Type -AssemblyName System.IO.Compression.FileSystem;
+                                $zip = [System.IO.Compression.ZipFile]::OpenRead($src);
+                                foreach ($e in $zip.Entries) {
+                                    $targetPath = [System.IO.Path]::Combine($dst, $e.FullName);
+                                    $dir = [System.IO.Path]::GetDirectoryName($targetPath);
+                                    if (-not [System.IO.Directory]::Exists($dir)) {
+                                        [System.IO.Directory]::CreateDirectory($dir) | Out-Null;
+                                    }
+                                    if ($e.Name -ne '') {
+                                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $targetPath, $true);
+                                    }
+                                }
+                                $zip.Dispose();
+                                if (Test-Path "$dst\\TruckRoadMP") {
+                                    Copy-Item -Path "$dst\\TruckRoadMP\\*" -Destination $dst -Recurse -Force;
+                                    Remove-Item "$dst\\TruckRoadMP" -Recurse -Force;
+                                }
+                            `;
+                            execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psExtract], { windowsHide: true });
                             try { fs.unlinkSync(zipPath); } catch (_) {}
                             debugLog(`[Updater] Full launcher release ZIP extracted to ${ROOT_DIR}!`);
-                        } else if (downloadUrl.endsWith('.dll') || fs.statSync(tempPath).size < 10000000) {
+                        } else if (isDll || fs.statSync(tempPath).size < 10000000) {
                             fs.copyFileSync(tempPath, targetClientDll);
                             try { fs.unlinkSync(tempPath); } catch (_) {}
                             debugLog(`[Updater] TruckRoadClient.dll updated successfully!`);
                         }
+
+                        // Persist new version so the launcher never loops!
+                        const verToPersist = targetVersion || (pendingLauncherUpdate && pendingLauncherUpdate.latestVersion) || 'v0.3.0';
+                        persistLauncherVersion(verToPersist);
+
                         pendingLauncherUpdate = null;
                         if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('launcher-update-status', { status: 'installed', message: 'Yeni sürüm başarıyla kuruldu! Artık OYNA butonuna tıklayabilirsiniz.' });
+                            mainWindow.webContents.send('launcher-update-status', {
+                                status: 'installed',
+                                message: `v${verToPersist.replace(/^v/, '')} güncellemesi başarıyla kuruldu! Launcher yeniden başlatılıyor...`
+                            });
                         }
-                        resolve({ success: true, message: 'Güncelleme başarıyla tamamlandı!' });
+                        resolve({ success: true, newVersion: verToPersist, message: 'Güncelleme başarıyla tamamlandı!' });
                     } catch (e) {
                         debugLog(`[Updater] Error applying update: ${e.message}`);
                         resolve({ success: false, error: e.message });
@@ -1234,8 +1352,14 @@ ipcMain.handle('check-for-updates', async () => {
     return await checkForUpdates();
 });
 
-ipcMain.handle('apply-update', async (_event, url) => {
-    return await applyUpdate(url);
+ipcMain.handle('apply-update', async (_event, url, targetVer) => {
+    return await applyUpdate(url, targetVer);
+});
+
+ipcMain.handle('restart-launcher', () => {
+    debugLog('[Launcher] Restarting application via app.relaunch()');
+    app.relaunch();
+    app.exit(0);
 });
 
 ipcMain.handle('auto-fix-ets2-version', async () => {

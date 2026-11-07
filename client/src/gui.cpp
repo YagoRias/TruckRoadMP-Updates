@@ -293,7 +293,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (elapsed_ms >= 50 || !m_snapshot_initialized) {
         m_snapshot_initialized = true;
         m_last_snapshot_time = now_snap;
-        net.get_players_snapshot(m_cached_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
+        net.get_players_snapshot(m_cached_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z, telemetry.heading, telemetry.speed_kph);
         net.get_ai_traffic_snapshot(m_cached_ai_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
 
         // Pre-filtered & sorted 500m TAB snapshot (reusing capacity, zero heap allocation)
@@ -367,7 +367,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.2.8 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.0 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -488,8 +488,8 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImGui::Spacing();
 
         // 2. SEARCH & HEADER ACTIONS ROW
-        ImGui::PushItemWidth(265.0f);
-        if (ImGui::InputTextWithHint("##SearchDrivers", "Filtrele: Sürücü, Tag, ID...", m_search_filter, sizeof(m_search_filter))) {
+        ImGui::PushItemWidth(170.0f);
+        if (ImGui::InputTextWithHint("##SearchDrivers", "Filtrele...", m_search_filter, sizeof(m_search_filter))) {
             m_last_snapshot_time = {};
         }
         ImGui::PopItemWidth();
@@ -499,14 +499,34 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.25f, 0.25f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.60f, 0.12f, 0.12f, 1.0f));
 
-        if (ImGui::Button(" ! ", ImVec2(28.0f, 24.0f))) {
+        if (ImGui::Button(" ! ", ImVec2(24.0f, 24.0f))) {
             net.add_local_system_chat("[Kurallar] 1) Hiz Limiti: 130 km/s 2) Ters yon ve kasitli carpma yasaktir. 3) Telsiz Kanal 19 (500m) aktiftir.");
         }
         ImGui::SameLine();
-        if (ImGui::Button("History", ImVec2(70.0f, 24.0f))) {
+        if (ImGui::Button("History", ImVec2(60.0f, 24.0f))) {
             m_show_history_modal = !m_show_history_modal;
         }
         ImGui::PopStyleColor(3);
+
+        ImGui::SameLine();
+        bool bot_on = net.is_test_bot_enabled();
+        if (bot_on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.65f, 0.32f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.78f, 0.40f, 1.0f));
+            if (ImGui::Button("[BOT: ACIK]", ImVec2(92.0f, 24.0f))) {
+                net.toggle_test_bot();
+            }
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test Botunu Kapat");
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.30f, 0.48f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.42f, 0.65f, 1.0f));
+            if (ImGui::Button("[TEST BOT]", ImVec2(92.0f, 24.0f))) {
+                net.toggle_test_bot();
+            }
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tek basina 2 kisi gibi test et (3D Tir, Isimlik, GPS, Telsiz)");
+        }
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -1766,6 +1786,15 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                                    _stricmp(trimmed.c_str(), "/yuk") == 0) {
                             m_show_dispatcher_modal = !m_show_dispatcher_modal;
                             if (m_show_dispatcher_modal) m_cursor_mode = true;
+                        } else if (_stricmp(trimmed.c_str(), "/testbot") == 0 ||
+                                   _stricmp(trimmed.c_str(), "/bot") == 0 ||
+                                   _stricmp(trimmed.c_str(), "!testbot") == 0 ||
+                                   _stricmp(trimmed.c_str(), "!bot") == 0) {
+                            net.toggle_test_bot();
+                        } else if (_stricmp(trimmed.c_str(), "/botvoice") == 0) {
+                            net.trigger_test_bot_voice();
+                        } else if (_stricmp(trimmed.c_str(), "/botchat") == 0) {
+                            net.trigger_test_bot_chat();
                         } else {
                             net.send_chat(static_cast<uint8_t>(m_current_channel), trimmed);
                         }
@@ -1873,6 +1902,41 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Separator();
                 ImGui::Spacing();
 
+                // Live Windows Recording / Microphone Device Selector
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Mikrofon Giriş Aygıtı (Kayıt Cihazı)");
+                if (!m_audio_devices_scanned) {
+                    refresh_audio_devices();
+                }
+
+                std::string current_mic_label = m_audio_input_devices.empty()
+                    ? "Varsayilan Mikrofon (Default)"
+                    : (m_selected_audio_device_idx >= 0 && m_selected_audio_device_idx < static_cast<int>(m_audio_input_devices.size())
+                        ? m_audio_input_devices[m_selected_audio_device_idx].name
+                        : "Varsayilan Mikrofon");
+
+                ImGui::PushItemWidth(350.0f);
+                if (ImGui::BeginCombo("Mikrofon##MicSelect", current_mic_label.c_str())) {
+                    for (int i = 0; i < static_cast<int>(m_audio_input_devices.size()); ++i) {
+                        bool is_sel = (m_selected_audio_device_idx == i);
+                        if (ImGui::Selectable(m_audio_input_devices[i].name.c_str(), is_sel)) {
+                            m_selected_audio_device_idx = i;
+                            VoiceEngine::get().set_input_device(m_audio_input_devices[i].id);
+                        }
+                        if (is_sel) {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::PopItemWidth();
+                ImGui::SameLine();
+                if (ImGui::Button("Yenile##RefreshMics", ImVec2(70.0f, 0.0f))) {
+                    refresh_audio_devices();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mikrofon ve ses karti giris aygitlarini yeniden tara");
+
+                ImGui::Spacing();
+
                 // Live Mic Test & VU Meter
                 if (ImGui::Checkbox("Canlı Mikrofon Test Modu (Mic Test)", &m_mic_test)) {
                     VoiceEngine::get().set_mic_test(m_mic_test);
@@ -1955,6 +2019,56 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                         net.start(m_server_ip, static_cast<uint16_t>(m_server_port), m_driver_name);
                     }
                 }
+
+                ImGui::EndTabItem();
+            }
+
+            // Tab 5: Test Bot & Solo 2-Player Testing
+            if (ImGui::BeginTabItem("Test Bot (2. Oyuncu)")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Solo 2 Kişilik Çok Oyunculu Test Modu");
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                bool bot_enabled = net.is_test_bot_enabled();
+                if (ImGui::Checkbox("Test Botunu Aktif Et (TEST_ARKADAS [BOT])", &bot_enabled)) {
+                    net.set_test_bot_enabled(bot_enabled);
+                }
+
+                ImGui::Spacing();
+                int current_formation = net.get_test_bot_formation();
+                const char* formations[] = {
+                    "Önde Öncü Tır (18m İleride)",
+                    "Sağ Şeritte Yan Yana (20m İleride, Sağ Şerit)",
+                    "Arkada Takip (22m Geride)",
+                    "Daire Çizerek Devriye (25m Orbit / 360 Dönüş)"
+                };
+                if (ImGui::Combo("Konvoy Formasyonu & Konum", &current_formation, formations, IM_ARRAYSIZE(formations))) {
+                    net.set_test_bot_formation(current_formation);
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.25f, 1.0f), "Test Botu Etkileşim & Simülasyon Araçları:");
+                ImGui::Spacing();
+
+                if (ImGui::Button("Telsiz Sesi Test Et (CB Radio Pulse Test)", ImVec2(270.0f, 28.0f))) {
+                    net.trigger_test_bot_voice();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test botunun telsizden konuşmasını simüle eder (Sol üst Telsiz HUD, Amber isimlik ve Roger Beep test edilir)");
+
+                ImGui::SameLine();
+                if (ImGui::Button("Sohbet Mesajı Gönder (Chat Test)", ImVec2(210.0f, 28.0f))) {
+                    net.trigger_test_bot_chat();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test botu Kanal 19 telsiz sohbetine selam ve mesaj gönderir");
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("Bu mod tek başınızayken diğer oyuncu rendering, 3D tır/dorse kabin kutusu,\n"
+                                    "GPS yuvarlak adam ikonu, isimlik, CB telsiz ve sohbet özelliklerini\n"
+                                    "gerçek bir arkadaşınız yanınızdaymış gibi test etmenizi sağlar.\n"
+                                    "Hızlı aç/kapat sohbet komutu: /testbot veya /bot");
 
                 ImGui::EndTabItem();
             }
@@ -2744,8 +2858,20 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
                 float r = 6.0f + phase * 14.0f;
                 int alpha = static_cast<int>((1.0f - phase) * 220);
                 draw->PathArcTo(ImVec2(wave_center_x, wave_center_y), r, -0.6f, 0.6f, 8);
-                draw->PathStroke(IM_COL32(245, 158, 11, alpha), 0, 2.0f);
             }
+        }
+    }
+}
+
+void GuiOverlay::refresh_audio_devices() {
+    m_audio_input_devices = VoiceEngine::get().get_input_devices();
+    m_audio_devices_scanned = true;
+    int current_id = VoiceEngine::get().get_current_input_device();
+    m_selected_audio_device_idx = 0;
+    for (size_t i = 0; i < m_audio_input_devices.size(); ++i) {
+        if (m_audio_input_devices[i].id == current_id) {
+            m_selected_audio_device_idx = static_cast<int>(i);
+            break;
         }
     }
 }

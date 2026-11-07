@@ -2,6 +2,7 @@
 
 #include "net_client.hpp"
 #include "telemetry.hpp"
+#include "voice_chat.hpp"
 
 #include <string>
 #include <vector>
@@ -253,6 +254,12 @@ private:
     std::vector<RemoteAiVehicle> m_cached_ai_snapshot;
     std::chrono::steady_clock::time_point m_last_snapshot_time;
     bool m_snapshot_initialized = false;
+
+    // Audio Input Device Selector State
+    std::vector<VoiceEngine::AudioDeviceDesc> m_audio_input_devices;
+    int m_selected_audio_device_idx = 0;
+    bool m_audio_devices_scanned = false;
+    void refresh_audio_devices();
 };
 
 } // namespace TruckRoad

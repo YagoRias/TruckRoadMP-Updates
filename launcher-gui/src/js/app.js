@@ -909,14 +909,17 @@ function closeVersionMismatchModal() {
     if (modal) modal.classList.remove('active');
 }
 
+let activeUpdateTargetVersion = 'v0.3.0';
+
 function showLauncherUpdateModal(info) {
     const modal = document.getElementById('launcherUpdateModal');
     if (!modal) return;
     const metaEl = document.getElementById('launcherUpdateMeta');
     if (metaEl && info) {
-        metaEl.innerHTML = `Mevcut Sürüm: <strong>${info.currentVersion || 'v0.2.9'}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${info.latestVersion || 'v0.2.9'}</strong>`;
+        metaEl.innerHTML = `Mevcut Sürüm: <strong>${info.currentVersion || 'v0.3.0'}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${info.latestVersion || 'v0.3.0'}</strong>`;
     }
     activeUpdateDownloadUrl = (info && info.downloadUrl) ? info.downloadUrl : '';
+    activeUpdateTargetVersion = (info && info.latestVersion) ? info.latestVersion : 'v0.3.0';
     modal.classList.add('active');
     if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
 }
@@ -937,12 +940,19 @@ async function handleStartLauncherUpdate() {
 
     try {
         if (window.api && window.api.applyUpdate) {
-            const res = await window.api.applyUpdate(activeUpdateDownloadUrl);
+            const res = await window.api.applyUpdate(activeUpdateDownloadUrl, activeUpdateTargetVersion);
             if (res && res.success) {
-                showToast('Güncelleme başarıyla uygulandı! Lütfen launcherı yeniden başlatın.', 'info');
-                setTimeout(() => {
-                    closeLauncherUpdateModal();
-                }, 1500);
+                showToast('Güncelleme başarıyla kuruldu! Launcher yeniden başlatılıyor...', 'info');
+                if (btn) {
+                    btn.innerText = 'Yeniden Başlatılıyor...';
+                }
+                setTimeout(async () => {
+                    if (window.api && window.api.restartLauncher) {
+                        await window.api.restartLauncher();
+                    } else {
+                        closeLauncherUpdateModal();
+                    }
+                }, 1800);
             } else {
                 showToast('Güncelleme uygulanamadı: ' + ((res && res.error) || 'Hata'), 'error');
                 if (btn) {

@@ -110,12 +110,21 @@ public:
     void send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason);
     void add_local_system_chat(const std::string& message);
 
-    std::vector<RemotePlayer> get_players_snapshot(double local_x, double local_y, double local_z);
-    void get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z);
+    std::vector<RemotePlayer> get_players_snapshot(double local_x, double local_y, double local_z, float local_heading = 0.0f, float local_speed_kph = 0.0f);
+    void get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z, float local_heading = 0.0f, float local_speed_kph = 0.0f);
     void get_ai_traffic_snapshot(std::vector<RemoteAiVehicle>& out, double local_x, double local_y, double local_z);
     ClientWorldState get_world_state() const;
     bool consume_pending_rollback(PlayerSyncPacket& out_rollback);
     std::vector<ChatEntry> get_chat_history();
+
+    // Test Bot (Solo 2-Player Testing Simulation Mode)
+    void set_test_bot_enabled(bool enabled);
+    bool is_test_bot_enabled() const { return m_test_bot_enabled.load(); }
+    void toggle_test_bot();
+    void set_test_bot_formation(int mode) { m_test_bot_formation.store(mode); }
+    int get_test_bot_formation() const { return m_test_bot_formation.load(); }
+    void trigger_test_bot_voice();
+    void trigger_test_bot_chat(const std::string& custom_text = "");
 
 private:
     void network_thread_func();
@@ -164,6 +173,11 @@ private:
     std::unordered_set<uint32_t> m_muted_players;
 
     std::chrono::steady_clock::time_point m_last_ping_sent;
+
+    // Solo 2-Player Test Bot State
+    std::atomic<bool> m_test_bot_enabled{false};
+    std::atomic<int> m_test_bot_formation{0}; // 0=Ahead, 1=Right Lane, 2=Behind, 3=Orbit
+    uint64_t m_bot_start_time = 0;
 };
 
 } // namespace TruckRoad

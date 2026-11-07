@@ -85,7 +85,8 @@ contextBridge.exposeInMainWorld('api', {
 
     // Auto-Updater & Game Version Guard
     checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
-    applyUpdate: (url) => ipcRenderer.invoke('apply-update', url),
+    applyUpdate: (url, targetVer) => ipcRenderer.invoke('apply-update', url, targetVer),
+    restartLauncher: () => ipcRenderer.invoke('restart-launcher'),
     getGameVersion: (gameType) => ipcRenderer.invoke('get-game-version', gameType),
     autoFixEts2Version: () => ipcRenderer.invoke('auto-fix-ets2-version'),
     onUpdateStatus: (callback) => {

@@ -65,6 +65,17 @@ public:
     uint32_t get_active_speaker_id() const;
     float get_receive_level() const { return m_receive_level.load(); }
 
+    // Microphone device enumeration & live device switching
+    struct AudioDeviceDesc {
+        int id = -1; // -1 = WAVE_MAPPER (Varsayılan Sistem Mikrofonu)
+        std::string name;
+    };
+
+    std::vector<AudioDeviceDesc> get_input_devices();
+    bool set_input_device(int device_id);
+    int get_current_input_device() const { return m_selected_device_id.load(); }
+    void simulate_speaker_pulse(uint32_t speaker_id, uint32_t duration_ms = 3000);
+
     bool is_player_speaking(uint32_t player_id) const;
 
 private:
@@ -130,6 +141,12 @@ private:
     // Pre-synthesized Roger Beep sounds
     std::vector<int16_t> m_start_beep;
     std::vector<int16_t> m_end_beep;
+
+    // Device selection & capture protection
+    std::atomic<int> m_selected_device_id{-1};
+    mutable std::mutex m_capture_mutex;
+    std::atomic<uint64_t> m_simulated_pulse_until{0};
+    std::atomic<uint32_t> m_simulated_pulse_id{0};
 };
 
 } // namespace TruckRoad

@@ -37,7 +37,7 @@ const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.2.8-stable                        ");
+    println!("                       v0.3.0-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();

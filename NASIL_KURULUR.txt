@@ -1,5 +1,5 @@
 ======================================================================
-                  TRUCKROAD MULTIPLAYER (TRMP) v0.2.0-BETA
+                  TRUCKROAD MULTIPLAYER (TRMP) v0.3.0
 ======================================================================
 
 TruckRoadMP'ye Hoş Geldiniz!
