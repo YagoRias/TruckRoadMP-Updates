@@ -329,32 +329,77 @@ void NetworkClient::network_thread_func() {
                             m_tick_rate.store(resp->tick_rate);
                         }
                         m_connected.store(true);
+                        m_reconnecting.store(false);
+                        m_reconnect_countdown_sec.store(0);
                         NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
                     } else if (resp->status == 1) {
                         std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
+                        m_last_disconnect_reason = "Surum Uyusmazligi (Client Outdated)";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     } else if (resp->status == 2) {
                         std::string err = "[HATA] Sunucu Dolu: Sunucudaki maksimum oyuncu kapasitesine ulaşıldı.";
+                        m_last_disconnect_reason = "Sunucu Dolu (Server Full)";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     } else if (resp->status == 3) {
                         std::string err = "[HATA] Sunucudan Yasaklandınız: Hesabınız bu sunucudan yasaklanmıştır (BANNED).";
+                        m_last_disconnect_reason = "Sunucudan Yasaklandiniz (Banned)";
+                        m_connected.store(false);
+                        m_reconnecting.store(false); // Do not auto-reconnect if banned
                         add_local_system_chat(err);
                     } else if (resp->status == 4) {
                         std::string err = "[HATA] Geçersiz Sürücü Adı: İsim uzunluğu 3-30 karakter arasında olmalıdır.";
+                        m_last_disconnect_reason = "Gecersiz Surucu Adi";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     } else if (resp->status == 5) {
                         std::string err = "[GÜVENLİK ENGELİ] Geçersiz veya süresi dolmuş oturum bileti! (InvalidTicket)";
+                        m_last_disconnect_reason = "Gecersiz Oturum Bileti";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     } else if (resp->status == 6) {
                         std::string err = "[GÜVENLİK ENGELİ] Steam ID uyuşmazlığı tespit edildi! (SteamMismatch)";
+                        m_last_disconnect_reason = "Steam ID Uyusmazligi";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     } else if (resp->status == 7) {
                         std::string err = "[GÜVENLİK ENGELİ] Hesap ele geçirme engellendi! Bu kullanıcı adı başka bir Steam hesabına aittir. (AccountHijackBlocked)";
+                        m_last_disconnect_reason = "Hesap Ele Gecirme Engeli";
+                        m_connected.store(false);
+                        m_reconnecting.store(false);
                         add_local_system_chat(err);
                     } else {
                         std::string err = "[HATA] Sunucu bağlantısı reddedildi! Kod: " + std::to_string(resp->status);
+                        m_last_disconnect_reason = "Sunucu Baglantisi Reddedildi (" + std::to_string(resp->status) + ")";
+                        m_connected.store(false);
+                        m_reconnecting.store(true);
+                        m_reconnect_countdown_sec.store(5);
                         add_local_system_chat(err);
                     }
+                } else if (type == static_cast<uint8_t>(PacketType::Disconnect)) {
+                    std::string reason = "Sunucu baglantiyi sonlandirdi (Kick / Rest)";
+                    if (bytes > 5) {
+                        char reason_buf[128] = {0};
+                        int rlen = (std::min)(bytes - 5, 127);
+                        memcpy(reason_buf, buffer + 5, rlen);
+                        if (reason_buf[0] != '\0') reason = reason_buf;
+                    }
+                    m_last_disconnect_reason = reason;
+                    m_connected.store(false);
+                    m_reconnecting.store(true);
+                    m_reconnect_countdown_sec.store(5);
+                    add_local_system_chat("[SUNUCUDAN ATILDINIZ] " + reason + " - 5 saniye icinde otomatik tekrar baglanilacak...");
                 } else if (type == static_cast<uint8_t>(PacketType::Pong) && bytes >= static_cast<int>(sizeof(PingPongPacket))) {
                     const auto* pong = reinterpret_cast<const PingPongPacket*>(buffer);
                     uint64_t now_ms = static_cast<uint64_t>(
@@ -368,6 +413,7 @@ void NetworkClient::network_thread_func() {
                         auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_ping_sent).count();
                         m_ping_ms.store(static_cast<uint32_t>((std::max)(int64_t(1), diff)));
                     }
+                    m_last_pong_time = std::chrono::steady_clock::now();
                 } else if (type == static_cast<uint8_t>(PacketType::PlayerSync) && bytes >= static_cast<int>(sizeof(PlayerSyncPacket))) {
                     const auto* sync = reinterpret_cast<const PlayerSyncPacket*>(buffer);
                     if (sync->player_id == m_local_player_id.load()) {
@@ -583,14 +629,40 @@ void NetworkClient::network_thread_func() {
             from_len = sizeof(from);
         }
 
-        // Periodic Ping (every 2 seconds)
+        // Periodic Ping & Auto-Reconnect Watchdog (TruckersMP Style)
         auto now = std::chrono::steady_clock::now();
+
+        // 1. Connection Timeout Check: If connected, detect lost server response (> 7 seconds without Pong)
+        if (m_connected.load()) {
+            auto elapsed_pong = std::chrono::duration_cast<std::chrono::seconds>(now - m_last_pong_time).count();
+            if (elapsed_pong >= 7) {
+                m_connected.store(false);
+                m_reconnecting.store(true);
+                m_reconnect_countdown_sec.store(5);
+                m_last_disconnect_reason = "Sunucu yanit vermiyor (Zaman Asimi / Timeout)";
+                add_local_system_chat("[BAGLANTI KOPTI] Sunucudan yanit alinamadi. Otomatik yeniden baglanilacak...");
+            }
+        }
+
+        // 2. Periodic Ping (every 2 seconds when actively connected)
         if (std::chrono::duration_cast<std::chrono::seconds>(now - last_ping_time).count() >= 2) {
             last_ping_time = now;
             if (m_connected.load()) {
                 send_ping();
-            } else {
-                send_handshake();
+            }
+        }
+
+        // 3. Auto-reconnect countdown tick (every 1 second when disconnected or reconnecting)
+        if (m_reconnecting.load() || !m_connected.load()) {
+            if (std::chrono::duration_cast<std::chrono::seconds>(now - m_last_reconnect_tick).count() >= 1) {
+                m_last_reconnect_tick = now;
+                uint32_t cd = m_reconnect_countdown_sec.load();
+                if (cd > 1) {
+                    m_reconnect_countdown_sec.store(cd - 1);
+                } else {
+                    m_reconnect_countdown_sec.store(5);
+                    send_handshake();
+                }
             }
         }
 

@@ -277,6 +277,41 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         return;
     }
 
+    // F12 Streamer / Cinematic Mode: Hides all multiplayer UI for 100% clean video & screenshots
+    if (m_streamer_mode) {
+        uint64_t cur_tick = GetTickCount64();
+        if (cur_tick < m_streamer_toast_until_tick) {
+            ImDrawList* draw = ImGui::GetBackgroundDrawList();
+            ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
+            ImVec2 tsz = ImGui::CalcTextSize(m_streamer_toast_text.c_str());
+            ImVec2 b_min((screen_sz.x - tsz.x) * 0.5f - 18.0f, screen_sz.y - 75.0f);
+            ImVec2 b_max(b_min.x + tsz.x + 36.0f, b_min.y + tsz.y + 16.0f);
+            draw->AddRectFilled(b_min, b_max, IM_COL32(15, 23, 42, 225), 8.0f);
+            draw->AddRect(b_min, b_max, IM_COL32(56, 189, 248, 230), 8.0f, 0, 1.5f);
+            draw->AddText(ImVec2(b_min.x + 18.0f, b_min.y + 8.0f), IM_COL32(248, 250, 252, 255), m_streamer_toast_text.c_str());
+        }
+        return;
+    }
+
+    // Disconnect / Kick / Auto-Reconnect Toast Notification
+    uint64_t cur_tick = GetTickCount64();
+    bool show_disconnect_toast = (cur_tick < m_disconnect_alert_until_tick) || (!net.is_connected() && net.is_reconnecting());
+    if (show_disconnect_toast) {
+        std::string alert_msg = !net.is_connected()
+            ? (net.get_last_disconnect_reason() + " (Otomatik yeniden baglanilacak: " + std::to_string(net.get_reconnect_countdown()) + "s)")
+            : m_disconnect_alert_text;
+
+        ImDrawList* draw = ImGui::GetBackgroundDrawList();
+        ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
+        ImVec2 tsz = ImGui::CalcTextSize(alert_msg.c_str());
+        ImVec2 b_min((screen_sz.x - tsz.x) * 0.5f - 22.0f, 65.0f);
+        ImVec2 b_max(b_min.x + tsz.x + 44.0f, b_min.y + tsz.y + 18.0f);
+
+        draw->AddRectFilled(b_min, b_max, IM_COL32(24, 20, 10, 235), 8.0f);
+        draw->AddRect(b_min, b_max, IM_COL32(245, 158, 11, 240), 8.0f, 0, 2.0f);
+        draw->AddText(ImVec2(b_min.x + 22.0f, b_min.y + 9.0f), IM_COL32(254, 243, 199, 255), alert_msg.c_str());
+    }
+
     // Sync in-game settings & chat focus state with VoiceEngine
     ImGuiIO& io = ImGui::GetIO();
     VoiceEngine::get().set_typing_in_chat(io.WantTextInput || m_show_chat);
@@ -440,9 +475,51 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
-        ImGui::TextDisabled("[TAB: Oyuncular & Menu | T: Sohbet | X: Telsiz]");
+        ImGui::TextDisabled("[TAB: Oyuncular & Menu | T: Sohbet | X: Telsiz | F12: Yayinci]");
     }
     ImGui::End();
+
+    // Top-Right Live Status Pill Badge (TruckersMP Style)
+    {
+        ImDrawList* draw = ImGui::GetBackgroundDrawList();
+        ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
+        float cur_time = static_cast<float>(ImGui::GetTime());
+
+        char badge_text[128];
+        ImU32 badge_dot_col = IM_COL32(239, 68, 68, 255);
+        ImU32 badge_border_col = IM_COL32(239, 68, 68, 160);
+        bool blink = std::fmod(cur_time, 1.0f) < 0.5f;
+
+        if (net.is_connected()) {
+            snprintf(badge_text, sizeof(badge_text), "CANLI | %u ms | %uHz", net.get_ping_ms(), net.get_tick_rate());
+            badge_dot_col = IM_COL32(34, 197, 94, 255);
+            badge_border_col = IM_COL32(34, 197, 94, 160);
+        } else if (net.is_reconnecting()) {
+            snprintf(badge_text, sizeof(badge_text), "YENIDEN BAGLANILIYOR (%us)...", net.get_reconnect_countdown());
+            badge_dot_col = blink ? IM_COL32(245, 158, 11, 255) : IM_COL32(180, 110, 10, 200);
+            badge_border_col = IM_COL32(245, 158, 11, 180);
+        } else {
+            snprintf(badge_text, sizeof(badge_text), "CEVRIMDISI (OFFLINE)");
+            badge_dot_col = IM_COL32(239, 68, 68, 255);
+            badge_border_col = IM_COL32(239, 68, 68, 180);
+        }
+
+        ImVec2 txt_sz = ImGui::CalcTextSize(badge_text);
+        float pill_w = txt_sz.x + 36.0f;
+        float pill_h = txt_sz.y + 12.0f;
+        ImVec2 p_min(screen_sz.x - pill_w - 18.0f, 16.0f);
+        ImVec2 p_max(p_min.x + pill_w, p_min.y + pill_h);
+
+        draw->AddRectFilled(p_min, p_max, IM_COL32(11, 19, 36, 215), pill_h * 0.5f);
+        draw->AddRect(p_min, p_max, badge_border_col, pill_h * 0.5f, 0, 1.2f);
+
+        // Status circle dot
+        ImVec2 dot_center(p_min.x + 14.0f, p_min.y + pill_h * 0.5f);
+        draw->AddCircleFilled(dot_center, 4.0f, badge_dot_col, 12);
+
+        // Text
+        draw->AddText(ImVec2(dot_center.x + 10.0f, p_min.y + 6.0f), IM_COL32(241, 245, 249, 240), badge_text);
+    }
 }
 
 void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry) {
@@ -2754,61 +2831,73 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     float cur_time = static_cast<float>(ImGui::GetTime());
 
-    // 1. Transmit Badge when holding X (Local Player speaking on CB Radio)
+    // Stack anchor: Right above the bottom-right Route Advisor (F3 mini-map)
+    float scale_x = screen_w / 1920.0f;
+    float scale_y = screen_h / 1080.0f;
+    float right_pad = 22.0f * scale_x;
+    float bottom_pad = 32.0f * scale_y + 215.0f * scale_y; // Sits neatly above F3 Route Advisor
+
+    float stack_y = screen_h - bottom_pad;
+    float item_h = 26.0f;
+    float item_spacing = 6.0f;
+
+    // 1. Local Transmit Badge when holding X (Speaking on CB Radio)
     if (VoiceEngine::get().is_transmitting()) {
-        const char tx_text[] = "[TELSIZ YAYINDA - KANAL 19 (500m)]";
-        ImVec2 text_sz = ImGui::CalcTextSize(tx_text);
+        char tx_buf[64];
+        snprintf(tx_buf, sizeof(tx_buf), "TELSIZ YAYINDA (CH %d)", m_cb_channel);
+        ImVec2 text_sz = ImGui::CalcTextSize(tx_buf);
 
-        float pad_x = 16.0f;
-        float pad_y = 12.0f;
-        float bar_height = 8.0f;
-        float total_w = text_sz.x + pad_x * 2.0f;
-        float total_h = text_sz.y + bar_height + pad_y * 2.0f + 6.0f;
-
-        // Position: Bottom-center of the screen
-        float box_x = (screen_w - total_w) * 0.5f;
-        float box_y = screen_h - total_h - 40.0f;
+        float pad_x = 12.0f;
+        float bar_width = 38.0f;
+        float total_w = text_sz.x + pad_x * 2.0f + bar_width + 12.0f;
+        float box_x = screen_w - right_pad - total_w;
+        float box_y = stack_y - item_h;
 
         ImVec2 b_min(box_x, box_y);
-        ImVec2 b_max(box_x + total_w, box_y + total_h);
+        ImVec2 b_max(box_x + total_w, box_y + item_h);
 
-        // Dark background with pulsing green border
-        float pulse = (std::sin(cur_time * 8.0f) * 0.15f + 0.85f);
-        ImU32 border_col = IM_COL32(34, static_cast<int>(220 * pulse), 94, 250);
-        draw->AddRectFilled(b_min, b_max, IM_COL32(11, 24, 18, 235), 8.0f);
-        draw->AddRect(b_min, b_max, border_col, 8.0f, 0, 2.0f);
+        float pulse = (std::sin(cur_time * 8.0f) * 0.18f + 0.82f);
+        ImU32 border_col = IM_COL32(34, static_cast<int>(225 * pulse), 94, 245);
+        draw->AddRectFilled(b_min, b_max, IM_COL32(11, 28, 20, 235), 6.0f);
+        draw->AddRect(b_min, b_max, border_col, 6.0f, 0, 1.4f);
+
+        // Neon Green Mic Icon
+        ImVec2 mic_center(box_x + pad_x + 4.0f, box_y + item_h * 0.5f);
+        draw->AddCircleFilled(mic_center, 3.5f, IM_COL32(34, 211, 94, 255), 10);
 
         // Text
-        draw->AddText(ImVec2(box_x + pad_x, box_y + pad_y), IM_COL32(240, 253, 244, 255), tx_text);
+        draw->AddText(ImVec2(mic_center.x + 8.0f, box_y + (item_h - text_sz.y) * 0.5f), IM_COL32(240, 253, 244, 255), tx_buf);
 
-        // Animated green audio bars (Microphone volume meter)
+        // Compact 6-bar audio level meter
         float level = VoiceEngine::get().get_transmit_level();
-        float bar_area_y = box_y + pad_y + text_sz.y + 6.0f;
-        float bar_area_w = total_w - pad_x * 2.0f;
-        const int num_bars = 16;
-        float bar_w = (bar_area_w - (num_bars - 1) * 3.0f) / num_bars;
+        float bar_start_x = b_max.x - pad_x - bar_width;
+        float bar_h_max = 12.0f;
+        const int num_bars = 6;
+        float bw = (bar_width - (num_bars - 1) * 2.0f) / num_bars;
 
         for (int i = 0; i < num_bars; ++i) {
-            float wave = (std::sin(cur_time * 18.0f + i * 0.6f) * 0.35f + 0.65f);
-            float bar_ratio = std::clamp(level * wave * (1.2f - (std::abs(i - num_bars / 2) * 0.05f)), 0.10f, 1.0f);
-            float bar_h = bar_height * bar_ratio;
+            float wave = (std::sin(cur_time * 16.0f + i * 0.8f) * 0.35f + 0.65f);
+            float bar_ratio = std::clamp(level * wave * (1.2f - (std::abs(i - num_bars / 2) * 0.08f)), 0.15f, 1.0f);
+            float bh = bar_h_max * bar_ratio;
 
-            float bx1 = box_x + pad_x + i * (bar_w + 3.0f);
-            float bx2 = bx1 + bar_w;
-            float by1 = bar_area_y + (bar_height - bar_h);
-            float by2 = bar_area_y + bar_height;
+            float bx1 = bar_start_x + i * (bw + 2.0f);
+            float bx2 = bx1 + bw;
+            float by1 = box_y + (item_h - bh) * 0.5f;
+            float by2 = by1 + bh;
 
-            ImU32 bar_col = (i > 12) ? IM_COL32(239, 68, 68, 240) // Red peak
-                          : (i > 9)  ? IM_COL32(245, 158, 11, 240) // Amber
-                                     : IM_COL32(34, 197, 94, 240);  // Green
-            draw->AddRectFilled(ImVec2(bx1, by1), ImVec2(bx2, by2), bar_col, 2.0f);
+            ImU32 bar_col = (i >= 5) ? IM_COL32(239, 68, 68, 240)
+                          : (i >= 4) ? IM_COL32(245, 158, 11, 240)
+                                     : IM_COL32(34, 197, 94, 240);
+            draw->AddRectFilled(ImVec2(bx1, by1), ImVec2(bx2, by2), bar_col, 1.0f);
         }
+
+        stack_y -= (item_h + item_spacing);
     }
 
-    // 2. Receive Badge when a nearby driver speaks (Incoming CB Radio Transmission)
+    // 2. Remote Speaker Badges in compact bottom-right vertical stack
     if (VoiceEngine::get().is_receiving()) {
         uint32_t spk_id = VoiceEngine::get().get_active_speaker_id();
-        std::string spk_name = "Sürücü #" + std::to_string(spk_id);
+        std::string spk_name = "Surucu #" + std::to_string(spk_id);
         float dist_m = 0.0f;
         bool has_speaker = false;
 
@@ -2822,44 +2911,45 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
             }
         }
 
-        // Strict 500m isolation: Only render speaker badge if speaker is verified within 500m
+        // Strict 500m isolation: Only render speaker pill if within 500m
         if (has_speaker && dist_m <= 500.0f) {
-            char rx_text[128];
-            snprintf(rx_text, sizeof(rx_text), "[YAYIN ALINIYOR] <%s> (%.0fm) konuşuyor...", spk_name.c_str(), dist_m);
-            ImVec2 text_sz = ImGui::CalcTextSize(rx_text);
+            char rx_buf[128];
+            snprintf(rx_buf, sizeof(rx_buf), "%s (%.0fm)", spk_name.c_str(), dist_m);
+            ImVec2 text_sz = ImGui::CalcTextSize(rx_buf);
 
-            float pad_x = 18.0f;
-            float pad_y = 12.0f;
-            float wave_width = 30.0f;
-            float total_w = text_sz.x + pad_x * 2.0f + wave_width;
-            float total_h = text_sz.y + pad_y * 2.0f;
-
-            // Position: Top-center of the screen
-            float box_x = (screen_w - total_w) * 0.5f;
-            float box_y = 55.0f;
+            float pad_x = 10.0f;
+            float wave_w = 22.0f;
+            float total_w = text_sz.x + pad_x * 2.0f + wave_w + 10.0f;
+            float box_x = screen_w - right_pad - total_w;
+            float box_y = stack_y - item_h;
 
             ImVec2 b_min(box_x, box_y);
-            ImVec2 b_max(box_x + total_w, box_y + total_h);
+            ImVec2 b_max(box_x + total_w, box_y + item_h);
 
-            // Dark background with warm amber/gold border
-            float pulse = (std::sin(cur_time * 6.0f) * 0.2f + 0.8f);
-            ImU32 border_col = IM_COL32(245, static_cast<int>(158 * pulse), 11, 240);
-            draw->AddRectFilled(b_min, b_max, IM_COL32(24, 20, 10, 235), 8.0f);
-            draw->AddRect(b_min, b_max, border_col, 8.0f, 0, 2.0f);
+            float pulse = (std::sin(cur_time * 6.5f) * 0.18f + 0.82f);
+            ImU32 border_col = IM_COL32(245, static_cast<int>(158 * pulse), 11, 235);
+            draw->AddRectFilled(b_min, b_max, IM_COL32(18, 16, 12, 230), 6.0f);
+            draw->AddRect(b_min, b_max, border_col, 6.0f, 0, 1.3f);
 
-            // Text
-            draw->AddText(ImVec2(box_x + pad_x, box_y + pad_y), IM_COL32(254, 243, 199, 255), rx_text);
+            // Glowing Amber Radio Icon
+            ImVec2 mic_center(box_x + pad_x + 4.0f, box_y + item_h * 0.5f);
+            draw->AddCircleFilled(mic_center, 3.5f, IM_COL32(245, 158, 11, 255), 10);
 
-            // Speaker wave animation (3 sound arcs radiating outward)
-            float wave_center_x = box_x + pad_x + text_sz.x + 8.0f;
-            float wave_center_y = box_y + total_h * 0.5f;
+            // Driver Nickname & Distance
+            draw->AddText(ImVec2(mic_center.x + 8.0f, box_y + (item_h - text_sz.y) * 0.5f), IM_COL32(254, 243, 199, 255), rx_buf);
 
-            for (int arc = 1; arc <= 3; ++arc) {
-                float phase = std::fmod(cur_time * 2.5f + arc * 0.33f, 1.0f);
-                float r = 6.0f + phase * 14.0f;
-                int alpha = static_cast<int>((1.0f - phase) * 220);
-                draw->PathArcTo(ImVec2(wave_center_x, wave_center_y), r, -0.6f, 0.6f, 8);
+            // Subtle radiating sound waves
+            float wave_cx = b_max.x - pad_x - 6.0f;
+            float wave_cy = box_y + item_h * 0.5f;
+            for (int arc = 1; arc <= 2; ++arc) {
+                float phase = std::fmod(cur_time * 2.5f + arc * 0.5f, 1.0f);
+                float r = 3.0f + phase * 8.0f;
+                int alpha = static_cast<int>((1.0f - phase) * 200);
+                draw->PathArcTo(ImVec2(wave_cx, wave_cy), r, -0.6f, 0.6f, 6);
+                draw->PathStroke(IM_COL32(245, 158, 11, alpha), 0, 1.2f);
             }
+
+            stack_y -= (item_h + item_spacing);
         }
     }
 }

@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; frame-src https://ets2.lt https://*.ets2.lt; connect-src 'self' https: http:; media-src 'self' data: blob:;">
+  <title>TruckRoadMP Launcher</title>
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+
+  <!-- Top Cockpit HUD Bar (Clean Modern Gaming Header) -->
+  <header class="cockpit-hud-bar">
+    <div class="hud-left">
+      <div class="brand-logo" title="TruckRoadMP">
+        <img src="assets/logo.png" alt="TruckRoadMP">
+      </div>
+
+      <div class="titlebar-divider"></div>
+
+      <!-- Topbar Community & Support Dropdowns (Requested by User) -->
+      <div class="titlebar-dropdowns">
+        <!-- Topluluk ▼ -->
+        <div class="dropdown-item">
+          <button class="topbar-link-btn" title="Topluluk Bağlantıları">
+            <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+            <span>Topluluk</span>
+            <span class="dropdown-caret"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg></span>
+          </button>
+          <div class="dropdown-menu">
+            <a href="#" data-external="https://discord.gg">Discord Sunucusu</a>
+            <a href="#" data-external="https://forum.truckroadmp.com">Resmi Forum</a>
+            <a href="#" data-external="https://steamcommunity.com">Steam Grubu</a>
+            <a href="#" data-external="https://vtc.truckroadmp.com">VTC Şirketleri</a>
+          </div>
+        </div>
+
+        <!-- Sosyal Medya ▼ -->
+        <div class="dropdown-item">
+          <button class="topbar-link-btn" title="Sosyal Medya Kanalları">
+            <svg viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z"/></svg>
+            <span>Sosyal Medya</span>
+            <span class="dropdown-caret"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg></span>
+          </button>
+          <div class="dropdown-menu">
+            <a href="#" data-external="https://youtube.com">YouTube</a>
+            <a href="#" data-external="https://instagram.com">Instagram</a>
+            <a href="#" data-external="https://x.com">X (Twitter)</a>
+            <a href="#" data-external="https://tiktok.com">TikTok</a>
+          </div>
+        </div>
+
+        <!-- Bizimle iletişime geçin ▼ -->
+        <div class="dropdown-item">
+          <button class="topbar-link-btn" title="İletişim & Destek">
+            <svg viewBox="0 0 24 24"><path d="M22 6H8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 3l-7 4.5L8 9V8l7 4.5L22 8v1z"/><path d="M1 9h3v1.8H1zm-1 3.2h4V14H0zm2 3.2h2v1.8H2z"/></svg>
+            <span>Bizimle iletişime geçin</span>
+            <span class="dropdown-caret"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg></span>
+          </button>
+          <div class="dropdown-menu">
+            <a href="#" data-external="https://support.truckroadmp.com">Destek Talebi (Ticket)</a>
+            <a href="#" data-external="https://feedback.truckroadmp.com">Geri Bildirim Bildir</a>
+            <a href="#" data-external="https://appeals.truckroadmp.com">Ban İtirazı</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Navigation Tabs (Clean 4-Tab Selector) -->
+    <nav class="cockpit-nav-deck">
+      <button class="cockpit-nav-tab active" data-tab="play">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+        <span>KOKPİT</span>
+      </button>
+      <button class="cockpit-nav-tab" data-tab="events">
+        <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
+        <span>ETKİNLİKLER</span>
+      </button>
+      <button class="cockpit-nav-tab" data-tab="mods">
+        <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+        <span>MODLAR</span>
+      </button>
+      <button class="cockpit-nav-tab" data-tab="servers">
+        <svg viewBox="0 0 24 24"><path d="M4 1h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V3c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2zM6 5h2V3H6v2zm0 8h2v-2H6v2zm0 8h2v-2H6v2z"/></svg>
+        <span>SUNUCU DURUMU</span>
+      </button>
+    </nav>
+
+    <!-- Right: Auth Badge, Settings & Window Controls -->
+    <div class="hud-right">
+      <div id="userAuthSection"></div>
+      <button class="hud-ctrl-btn menu-item" data-tab="settings" title="Kokpit & Sistem Ayarları">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
+      <button class="hud-ctrl-btn" id="btnWinMin" title="Küçült">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13H5v-2h14v2z"/></svg>
+      </button>
+      <button class="hud-ctrl-btn close" id="btnWinClose" title="Kapat">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport Area -->
+  <main class="cockpit-viewport">
+
+    <!-- View: KOKPİT (Main Dashboard) -->
+    <section id="view-play" class="view-section active">
+      <!-- Panoramic Scania Branded Showcase Display -->
+      <div class="windshield-hero" style="background-image: url('assets/truck_scania_branded.jpg'); height: 485px;" onclick="openNewsModal('grand-convoy')">
+        <div class="windshield-hud-card">
+          <div class="hud-pill-tag">
+            <span class="blink-led"></span> RESMİ AÇILIŞ SEFERİ
+          </div>
+          <h2 class="windshield-title">Büyük Türkiye & Balkanlar Açılış Konvoyu</h2>
+          <div class="windshield-route-line">
+            <span class="route-point"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg> İstanbul</span>
+            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
+            <span class="route-point">Sofya</span>
+            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
+            <span class="route-point">Belgrad</span>
+            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
+            <span class="route-point">Münih</span>
+            <span class="route-dist">2,450 km • Cumartesi 21:00 TSİ</span>
+          </div>
+          <div class="windshield-action-row">
+            <button class="btn-cockpit-action" onclick="event.stopPropagation(); openNewsModal('grand-convoy')">
+              <svg class="inline-svg" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg> Sefer Planı &amp; Rota <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:middle; margin-left:3px;"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+            </button>
+            <button class="btn-cockpit-action-secondary" onclick="event.stopPropagation(); openNewsModal('alpha-launch')">
+              v0.2.0 Beta Notları
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Driver Takograf & Trip Computer -->
+      <div class="driver-trip-computer">
+        <div class="trip-comp-header">
+          <div class="trip-comp-title">
+            <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+            <span>DİJİTAL TAKOGRAF &amp; SÜRÜŞ İSTATİSTİKLERİ</span>
+          </div>
+          <div class="trip-comp-status">
+            <span class="trip-status-dot" id="tripStatusDot"></span>
+            <span id="tripStatusLabel">Garajda Hazır • Takip Aktif</span>
+          </div>
+        </div>
+        <div class="trip-stats-grid">
+          <div class="trip-stat-cell">
+            <span class="stat-meta">BUGÜN OYNAMA</span>
+            <span class="stat-num" id="statTodayPlay">0 dk</span>
+          </div>
+          <div class="trip-stat-divider"></div>
+          <div class="trip-stat-cell">
+            <span class="stat-meta">BU HAFTA</span>
+            <span class="stat-num" id="statWeekPlay">0 dk</span>
+          </div>
+          <div class="trip-stat-divider"></div>
+          <div class="trip-stat-cell">
+            <span class="stat-meta">BU AY</span>
+            <span class="stat-num" id="statMonthPlay">0 dk</span>
+          </div>
+          <div class="trip-stat-divider"></div>
+          <div class="trip-stat-cell">
+            <span class="stat-meta">AYLIK TOPLAM</span>
+            <span class="stat-num highlight-cyan" id="statMonthDistanceKm">0 km</span>
+          </div>
+          <div class="trip-stat-divider"></div>
+          <div class="trip-stat-cell">
+            <span class="stat-meta">BU OTURUM</span>
+            <span class="stat-num highlight-gold" id="statSessionDistanceKm">0 km</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View: SUNUCU DURUMU (TruckersMP Style Grid) -->
+    <section id="view-servers" class="view-section">
+      <div class="servers-view-header">
+        <h2 class="content-header" style="margin-bottom:0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--accent-red)"><path d="M4 1h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V3c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2zM6 5h2V3H6v2zm0 8h2v-2H6v2zm0 8h2v-2H6v2z"/></svg>
+          Canlı Sunucu Durumları &amp; Senkronizasyon
+        </h2>
+        <div class="server-status-pill">
+          <span class="live-pulse-dot"></span>
+          <span>60 Hz E-Spor AOI Senkronizasyon Aktif</span>
+        </div>
+      </div>
+      <div id="serversContainer" style="margin-top: 14px;"></div>
+    </section>
+
+    <!-- View: ETKİNLİKLER -->
+    <section id="view-events" class="view-section">
+      <div class="events-view-header">
+        <h2 class="content-header" style="margin-bottom:0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--accent-red)"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
+          Topluluk Etkinlikleri &amp; Konvoy Takvimi
+        </h2>
+        <div class="server-status-pill" style="border-color: rgba(255, 42, 68, 0.4); background: rgba(255, 42, 68, 0.12); color: #ff475d;">
+          <span class="live-pulse-dot" style="background: #ff475d; box-shadow: 0 0 8px #ff475d;"></span>
+          <span>Resmi Takvim • Canlı Senkron</span>
+        </div>
+      </div>
+
+      <!-- Events Dynamic Container -->
+      <div id="eventsGridContainer" style="margin-top: 14px;"></div>
+    </section>
+
+    <!-- View: MODLAR (ETS2.LT Live Integration & Zero-Placeholder System) -->
+    <section id="view-mods" class="view-section">
+      <div class="mods-view-header">
+        <div>
+          <h2 class="content-header" style="margin-bottom:4px;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--accent-red)"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+            Mod Atölyesi &amp; Canlı ETS2.LT Entegrasyonu
+          </h2>
+          <div style="font-size:12px; color:var(--text-gray);">
+            Dünyanın en büyük mod sitesi <strong>ETS2.LT</strong> entegrasyonu ile modları tek tıkla doğrudan ETS2 mod klasörünüze indirin.
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div class="server-status-pill">
+            <span class="live-pulse-dot"></span>
+            <span id="installedModsCount">0 Mod Aktif</span>
+          </div>
+          <button class="btn-cockpit-action-secondary" onclick="openEts2ModFolder()" title="Bilgisayardaki Euro Truck Simulator 2/mod klasörünü açar">
+            <svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Mod Klasörünü Aç
+          </button>
+        </div>
+      </div>
+
+      <!-- Sub Navigation Tabs for Mods -->
+      <div class="mod-sub-nav">
+        <button id="subTabBtnEts2lt" class="mod-sub-tab-btn active" onclick="switchModSubTab('ets2lt')">
+          <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg> ETS2.LT Canlı Mod Portalı</span>
+        </button>
+        <button id="subTabBtnLocal" class="mod-sub-tab-btn" onclick="switchModSubTab('local')">
+          <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg> Bilgisayarımdaki Modlar &amp; Sistem Paketi</span>
+        </button>
+      </div>
+
+      <!-- Pane 1: ETS2.LT Integrated Portal -->
+      <div id="paneEts2ltPortal">
+        <!-- Live Alert Banner -->
+        <div class="ets2lt-alert-banner">
+          <svg class="inline-svg" style="fill:#eab308; width:16px; height:16px;" viewBox="0 0 24 24"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
+          <span><strong>1-Tıkla Otomatik Kurulum Aktif:</strong> ETS2.LT üzerinde beğendiğiniz modun indirme bağlantısına (.scs / .zip) tıkladığınızda dosya doğrudan <em>Belgelerim\Euro Truck Simulator 2\mod</em> klasörünüze otomatik indirilir ve kurulur!</span>
+        </div>
+
+        <!-- Toolbar: Fast Categories & Search -->
+        <div class="ets2lt-toolbar">
+          <div class="ets2lt-categories">
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg> Ana Sayfa</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/trucks/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20 8h-3V4H1v13h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-2 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg> Tırlar</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/trailers/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-1 14H6c-.55 0-1-.45-1-1V8h14v8c0 .55-.45 1-1 1z"/></svg> Dorseler</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/maps/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg> Haritalar</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/garsai/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg> Sesler</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/detalestiuningas/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg> Parçalar &amp; Modifiye</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/interiors/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M4 18v3h3v-3h10v3h3v-3c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2h-1V4H5v3H4c-1.1 0-2 .9-2 2v7c0 1.1.9 2 2 2zm3-12h10v3H7V6z"/></svg> Kabin &amp; İç Mekan</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/skins/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19H7v-2h3v2h2v-3h3v3h2.65l-.62-1.39C18.26 16.07 19 14.12 19 12c0-4.97-4.03-9-7-9zm-3 8c-.83 0-1.5-.67-1.5-1.5S8.17 8 9 8s1.5.67 1.5 1.5S9.83 11 9 11zm6 0c-.83 0-1.5-.67-1.5-1.5S14.17 8 15 8s1.5.67 1.5 1.5S15.83 11 15 11z"/></svg> Kaplamalar</button>
+            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/bus-mods/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg> Otobüsler</button>
+          </div>
+
+          <div class="ets2lt-search-box">
+            <input type="text" id="ets2ltSearchInput" class="ets2lt-search-input" placeholder="ETS2.LT mod ara..." onkeydown="if(event.key==='Enter') searchEts2lt()">
+            <button class="btn-cockpit-action-secondary" style="padding:5px 12px; font-size:11px;" onclick="searchEts2lt()"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg> Ara</button>
+            <button class="btn-cockpit-action-secondary" style="padding:5px 10px; font-size:11px;" onclick="openEts2ltExternal()" title="Tarayıcınızda açın"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg> Dışarıda Aç</button>
+          </div>
+        </div>
+
+        <!-- Embedded Portal Frame (Lazy loaded on mods tab selection for zero startup delay) -->
+        <iframe id="ets2ltFrame" class="ets2lt-portal-frame" src="about:blank" data-src="https://ets2.lt/"></iframe>
+      </div>
+
+      <!-- Pane 2: Local Installed Mods & Core System -->
+      <div id="paneLocalMods" style="display: none;">
+        <!-- Mod Security & Whitelist Banner -->
+        <div class="mod-security-banner">
+          <div class="mod-security-info">
+            <div class="mod-security-icon"><svg viewBox="0 0 24 24" style="width:28px; height:28px; fill:var(--accent-red);"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg></div>
+            <div>
+              <div class="mod-security-title">
+                <span>Akıllı Mod Doğrulama &amp; Sıfır Bakım Koruması</span>
+                <span class="mod-badge-pill mod-badge-safe" style="font-size:9.5px;">GÜVENLİK AKTİF</span>
+              </div>
+              <div class="mod-security-desc">
+                • <strong>Harita Koruması:</strong> Sadece <strong>ProMods</strong> ve onaylı haritalarla girişe izin verilir; yabancı harita çöküşleri engellenir.<br>
+                • <strong>1000+ HP &amp; Hile Engeli:</strong> Telemetri seviyesinde araç gücü fabrika torku (770 HP) ile sınırlandırılır. ETS2 güncellendikçe mod güncelleme zahmeti gerekmez!
+              </div>
+            </div>
+          </div>
+          <button class="btn-cockpit-action-secondary" onclick="runModSecurityScan()" style="white-space:nowrap; padding:7px 14px; font-size:11.5px;">
+            <svg class="inline-svg" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg> Modları Denetle
+          </button>
+        </div>
+
+        <!-- Drag and Drop Mod Installer -->
+        <div id="modDropzone" class="mod-dropzone-box" ondragover="handleModDragOver(event)" ondragleave="handleModDragLeave(event)" ondrop="handleModDrop(event)">
+          <div class="dropzone-icon"><svg viewBox="0 0 24 24" style="width:36px; height:36px; fill:#38bdf8;"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg></div>
+          <div class="dropzone-title">Kendi Modunuzu Kurun (Sürükle &amp; Bırak)</div>
+          <div class="dropzone-desc">İnternetten veya ProMods'tan indirdiğiniz <strong>.scs</strong> veya <strong>.zip</strong> dosyasını buraya sürükleyip bırakarak doğrudan ETS2'ye kurabilirsiniz.</div>
+        </div>
+
+        <!-- Real Installed Mods Section (Strictly Real Files) -->
+        <div id="installedModsSection" style="margin-top: 14px;">
+          <h3 style="font-size: 13.5px; font-weight: 700; color: #fff; margin-bottom: 8px; display:flex; align-items:center; gap:6px;">
+            <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> Bilgisayarınızdaki ETS2 Modları</span>
+          </h3>
+          <div id="installedModsContainer"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View: AYARLAR (TruckersMP Style Clean Launcher Settings) -->
+    <section id="view-settings" class="view-section">
+      <div class="mods-view-header">
+        <div>
+          <h2 class="content-header" style="margin-bottom:4px;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--accent-red)"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+            Ayarlar
+          </h2>
+          <div style="font-size:12px; color:var(--text-gray);">
+            TruckRoadMP başlatıcı ve oyun yapılandırma merkezi.
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:6px 10px;" onclick="openLauncherFolderUI()" title="Başlatıcı dosyalarının bulunduğu klasörü aç">Başlatıcı Dosyalarını Göster</button>
+          <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:6px 10px;" onclick="openAppDataFolderUI()" title="Uygulama veri dizini">Uygulama Verilerini Göster</button>
+          <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:6px 10px;" onclick="openLogsFolderUI()" title="Hata ve istemci günlükleri">Günlükleri Göster</button>
+        </div>
+      </div>
+
+      <!-- Clean Settings Container (Directly Modeled on TruckersMP) -->
+      <div class="settings-clean-stack" style="display:flex; flex-direction:column; gap:14px; margin-top:12px;">
+
+        <!-- Card 1: Launcher Section -->
+        <div class="settings-card">
+          <div class="settings-group-header">
+            <div class="settings-group-title" style="font-size:14px; font-weight:700; color:#f1f5f9;">Launcher</div>
+            <div style="display:flex; align-items:center; gap:16px;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:11.5px; color:#94a3b8;">Tema:</span>
+                <select id="selectTheme" class="settings-select" style="min-width:110px; padding:4px 8px; font-size:11.5px;">
+                  <option value="dark" selected>Karanlık</option>
+                  <option value="light">Açık</option>
+                </select>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:11.5px; color:#94a3b8;">Dil:</span>
+                <select id="selectLanguage" class="settings-select" style="min-width:110px; padding:4px 8px; font-size:11.5px;">
+                  <option value="tr" selected>Otomatik (Türkçe)</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Launcher Options Rows -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px 24px; margin: 10px 0;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#cbd5e1;">
+              <input type="checkbox" id="toggleCloseOnLaunch" checked style="accent-color:var(--accent-red); width:15px; height:15px;">
+              <span>Oyuna başlarken başlatıcıyı kapatın</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#cbd5e1;">
+              <input type="checkbox" id="toggleSeasonEffects" checked style="accent-color:var(--accent-red); width:15px; height:15px;">
+              <span>Sezon etkilerini göster (yeniden başlatma gerektirir)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#cbd5e1;">
+              <input type="checkbox" id="toggleStartWithWindows" style="accent-color:var(--accent-red); width:15px; height:15px;">
+              <span>Windows ile birlikte başlat</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#cbd5e1;">
+              <input type="checkbox" id="toggleDiscordRpc" checked style="accent-color:var(--accent-red); width:15px; height:15px;">
+              <span>Discord Zengin Varlık (Discord RPC)</span>
+            </label>
+          </div>
+
+          <!-- Launcher Install Path -->
+          <div class="settings-row-col" style="margin-top:10px; border-top:1px solid rgba(255,255,255,0.06); padding-top:10px;">
+            <div class="settings-label-title" style="font-size:12px;">TruckRoadMP kurulum dizini:</div>
+            <div class="settings-input-group">
+              <input type="text" id="inputLauncherPath" class="settings-input" value="D:\TruckRoadMP\launcher-dist" readonly>
+              <button class="btn-cockpit-action-secondary" style="padding:7px 14px; font-size:11.5px;" onclick="openLauncherFolderUI()">Araştır</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2-Column Split: ETS2 & ATS Cards -->
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px;">
+          <!-- Euro Truck Simulator 2 Card -->
+          <div class="settings-card" style="margin:0;">
+            <div class="settings-group-header">
+              <div class="settings-group-title" style="font-size:13.5px; font-weight:700; color:#f1f5f9;">Euro Truck Simulator 2</div>
+              <span class="settings-group-badge" style="color:#38bdf8; border-color:rgba(56,189,248,0.3);">Resmi Steam &amp; VAC Lisanslı</span>
+            </div>
+
+            <div style="margin: 8px 0;">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#2ed573; font-weight:600; margin-bottom:6px;">
+                <input type="checkbox" checked disabled style="accent-color:#2ed573; width:14px; height:14px;">
+                <span>Oyun dizinine giden yol</span>
+              </label>
+              <div class="settings-input-group">
+                <input type="text" id="inputEts2Path" class="settings-input" style="font-size:11.5px;" value="d:\steam\steamapps\common\Euro Truck Simulator 2">
+                <button class="btn-cockpit-action-secondary" style="padding:6px 10px; font-size:11px;" onclick="browseEts2PathUI()">Araştır</button>
+                <button class="btn-cockpit-action-secondary" style="padding:6px 10px; font-size:11px;" onclick="autoDetectEts2PathUI()">Otomatik</button>
+              </div>
+            </div>
+
+            <!-- Official Steam & Anti-Cheat Security -->
+            <div style="display:flex; flex-direction:column; gap:6px; margin: 8px 0; padding: 8px 10px; background:rgba(0,0,0,0.2); border-radius:6px; border:1px solid rgba(255,255,255,0.05);">
+              <label style="display:flex; align-items:center; gap:8px; font-size:11.5px; color:#38bdf8;">
+                <input type="checkbox" id="toggleSteamValidation" checked disabled style="accent-color:#38bdf8; width:14px; height:14px;">
+                <span>Resmi Steam &amp; Valve Anti-Cheat (VAC) Doğrulaması (Zorunlu)</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:11.5px; color:#cbd5e1;">
+                <input type="checkbox" id="toggleAutoServer" checked style="accent-color:var(--accent-red); width:14px; height:14px;">
+                <span>Otomatik 60 Hz Yerel Sunucu Başlatıcı</span>
+              </label>
+            </div>
+
+            <div class="settings-row-col" style="margin-top:8px;">
+              <div class="settings-label-title" style="font-size:11.5px;">Konsol seçenekleri (gelişmiş):</div>
+              <input type="text" id="inputLaunchArgs" class="settings-input" style="font-size:11.5px;" value="-nointro -unlimitedlog -64bit -mm_max_resource_size 50">
+            </div>
+          </div>
+
+          <!-- American Truck Simulator Card -->
+          <div class="settings-card" style="margin:0;">
+            <div class="settings-group-header">
+              <div class="settings-group-title" style="font-size:13.5px; font-weight:700; color:#f1f5f9;">American Truck Simulator</div>
+              <span class="settings-group-badge" style="color:#94a3b8;">İsteğe Bağlı</span>
+            </div>
+
+            <div style="margin: 8px 0;">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#2ed573; font-weight:600; margin-bottom:6px;">
+                <input type="checkbox" checked style="accent-color:#2ed573; width:14px; height:14px;">
+                <span>Oyun dizinine giden yol</span>
+              </label>
+              <div class="settings-input-group">
+                <input type="text" id="inputAtsPath" class="settings-input" style="font-size:11.5px;" placeholder="D:\Steam\steamapps\common\American Truck Simulator">
+                <button class="btn-cockpit-action-secondary" style="padding:6px 12px; font-size:11px;" onclick="browseAtsPathUI()">Araştır</button>
+              </div>
+            </div>
+
+            <div class="settings-row-col" style="margin-top:20px;">
+              <div class="settings-label-title" style="font-size:11.5px;">Konsol seçenekleri (gelişmiş):</div>
+              <input type="text" id="inputAtsLaunchArgs" class="settings-input" style="font-size:11.5px;" value="-nointro -64bit">
+            </div>
+          </div>
+        </div>
+
+        <!-- In-Game DirectX 11 Overlay Notice Card -->
+        <div style="padding:12px 16px; background:rgba(0,210,255,0.04); border:1px solid rgba(0,210,255,0.18); border-radius:8px; font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:12px;">
+          <svg viewBox="0 0 24 24" style="width:22px; height:22px; fill:#38bdf8; flex-shrink:0;"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+          <span><strong>Oyun İçi Ayarlar (DirectX 11 TAB Overlay):</strong> Telsiz (CB Radio) ses seviyesi, mandallama bip sesi (Roger Beep), diğer tırların çizim mesafesi (Player LOD), far kalitesi ve TAB şeffaflığı gibi tüm oyun içi ayarlar; <strong>oyun esnasında TAB tuşuna basılı tutup [Çark] ayarlar simgesine tıklanarak canlı olarak ayarlanır.</strong></span>
+        </div>
+
+        <!-- Bottom Save Button Bar -->
+        <div style="display:flex; justify-content:center; gap:12px; margin-top:4px;">
+          <button class="btn-cockpit-action-secondary" style="padding:8px 24px; font-size:12px;" onclick="restoreDefaultSettings()">Varsayılanlara Sıfırla</button>
+          <button class="btn-cockpit-action" style="padding:8px 36px; font-size:13px; font-weight:700;" onclick="saveSettingsFromUI()">Kaydet</button>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Lower Ignition Deck: Ford ENGINE START Launch Console -->
+  <footer class="cockpit-launch-deck">
+    <!-- Left: Drive Selector -->
+    <div class="deck-drive-box">
+      <div class="deck-game-badge">
+        <img src="assets/ets2_logo.png" alt="Euro Truck Simulator 2" class="deck-ets2-logo">
+      </div>
+      <div class="deck-game-details">
+        <div class="deck-game-name">Euro Truck Simulator 2</div>
+        <div class="deck-game-status">
+          <span class="deck-status-dot"></span>
+          <span>v1.53.x Uyumlu • Sistem Hazır</span>
+        </div>
+      </div>
+      <button class="deck-btn-verify" id="btnVerifyFiles" title="Dosyaları Doğrula">
+        <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        <span>Dosya Doğrula</span>
+      </button>
+    </div>
+
+    <!-- Right: Start Launch Button -->
+    <div class="deck-ignition-zone">
+      <button class="btn-play-launch" id="btnPlayMaster" title="TruckRoadMP Başlat">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <span id="playBtnText">OYNA</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- News Modal -->
+  <div class="modal-backdrop" id="newsModal">
+    <div class="modal-box">
+      <h3 id="newsModalTitle" style="color:#fff; font-size:18px; margin-bottom:8px;">Sefer Detayı</h3>
+      <div id="newsModalMeta" style="font-size:12px; color:var(--text-gray); margin-bottom:14px;">Tarih</div>
+      <div id="newsModalBody" style="color:#cbd5e1; font-size:13.5px; line-height:1.6; max-height:300px; overflow-y:auto;">İçerik</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
+        <div id="newsModalActionContainer"></div>
+        <button class="btn-cockpit-action-secondary" onclick="closeNewsModal()">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Verification Modal -->
+  <div class="modal-backdrop" id="verifyModal">
+    <div class="modal-box">
+      <h3 style="color:#fff; font-size:18px; margin-bottom:12px;">Dosya Doğrulama & Güncelleme</h3>
+      <div id="verifyResultsList"></div>
+      <div id="verifySummaryStatus" style="margin-top:14px; font-size:13px;"></div>
+      <div style="display:flex; justify-content:flex-end; margin-top:20px;">
+        <button class="btn-cockpit-action" onclick="closeVerifyModal()">Tamam</button>
+      </div>
+    </div>
+  <!-- Version Mismatch Modal -->
+  <div class="modal-backdrop" id="versionMismatchModal">
+    <div class="modal-box" style="border: 1px solid rgba(239, 68, 68, 0.4); max-width: 480px;">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+        <svg viewBox="0 0 24 24" width="28" height="28" style="fill:#ef4444; flex-shrink:0;">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
+        </svg>
+        <h3 style="color:#ef4444; font-size:18px; margin:0; font-weight:700;">Sürüm Uyuşmazlığı</h3>
+      </div>
+      <div id="versionMismatchBody" style="color:#e2e8f0; font-size:13.5px; line-height:1.6; margin-bottom:14px;">
+        Sürüm Uyuşmazlığı: Euro Truck Simulator 2 sürümünüz eski veya sunucu ile uyumsuz. Lütfen Steam üzerinden oyunu güncelleyin.
+      </div>
+      <div id="versionMismatchDetails" style="font-size:12px; color:#94a3b8; background:rgba(0,0,0,0.4); padding:10px 14px; border-radius:6px; margin-bottom:18px; border-left:3px solid #ef4444;">
+        Gereken Minimum Sürüm: <strong>v1.50+</strong>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-cockpit-action" style="background:rgba(148,163,184,0.15); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1;" onclick="closeVersionMismatchModal()">Kapat</button>
+        <button id="btnAutoFixEts2Version" class="btn-cockpit-action" style="background:#0ea5e9; color:#ffffff; font-weight:700;" onclick="handleAutoFixEts2Version()">ETS2'yi Otomatik Güncelle &amp; Onar (Steam)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Launcher Auto-Update Modal -->
+  <div class="modal-backdrop" id="launcherUpdateModal">
+    <div class="modal-box" style="border: 1px solid rgba(56, 189, 248, 0.4); max-width: 480px;">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+        <svg viewBox="0 0 24 24" width="28" height="28" style="fill:#38bdf8; flex-shrink:0;">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+        </svg>
+        <h3 style="color:#38bdf8; font-size:18px; margin:0; font-weight:700;">Yeni Güncelleme Mevcut</h3>
+      </div>
+      <div id="launcherUpdateBody" style="color:#e2e8f0; font-size:13.5px; line-height:1.6; margin-bottom:12px;">
+        TruckRoadMP için yeni bir güncelleme mevcut. En son kararlılık iyileştirmelerini ve özellikleri almak için güncelleyin.
+      </div>
+      <div id="launcherUpdateMeta" style="font-size:12px; color:#94a3b8; background:rgba(0,0,0,0.4); padding:8px 12px; border-radius:6px; margin-bottom:14px;">
+        Mevcut Sürüm: <strong>v0.3.0</strong>
+      </div>
+      <div id="launcherUpdateProgressBox" style="display:none; margin-bottom:14px;">
+        <div style="height:8px; width:100%; background:#1e293b; border-radius:4px; overflow:hidden;">
+          <div id="launcherUpdateProgressBar" style="width:0%; height:100%; background:#38bdf8; transition:width 0.2s;"></div>
+        </div>
+        <div id="launcherUpdateProgressText" style="font-size:11px; color:#94a3b8; margin-top:4px; text-align:right;">0%</div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-cockpit-action-secondary" onclick="closeLauncherUpdateModal()">Daha Sonra</button>
+        <button class="btn-cockpit-action" id="btnApplyUpdateAction" onclick="handleStartLauncherUpdate()">Şimdi Güncelle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auth (Login / Register) Modal -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal-box auth-modal-box">
+      <div class="auth-modal-header">
+        <div class="auth-tabs-nav">
+          <button class="auth-tab-btn active" id="authTabLogin" onclick="switchAuthTab('login')">GİRİŞ YAP</button>
+          <button class="auth-tab-btn" id="authTabRegister" onclick="switchAuthTab('register')">KAYIT OL</button>
+        </div>
+        <button class="modal-close-icon" onclick="closeAuthModal()" title="Kapat">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+
+      <div class="auth-modal-subtext">
+        TruckRoadMP web siteniz ve sunucu hesabınızla senkronize sürüş yapın.
+      </div>
+
+      <div id="authErrorMsg" class="auth-error-alert" style="display:none;"></div>
+
+      <!-- Steam Official Verification & 1-Click Login / Register -->
+      <div class="steam-auth-box">
+        <div class="steam-auth-header">
+          <svg viewBox="0 0 24 24" width="22" height="22" style="fill:#38bdf8; flex-shrink:0;">
+            <path d="M12 2C6.48 2 2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15.5l-2.28-1.14a2.5 2.5 0 0 1-1.39-2.23c0-1.38 1.12-2.5 2.5-2.5.54 0 1.05.17 1.46.46l2.84-2.84A6.47 6.47 0 0 1 12 7c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-.34 0-.67-.03-1-.08v1.88c.33.02.66.04 1 .04 5.52 0 10-4.48 10-10S17.52 2 12 2zm-3.17 11.23c-.64 0-1.17-.52-1.17-1.17s.52-1.17 1.17-1.17 1.17.52 1.17 1.17-.52 1.17-1.17 1.17zm6.67 0c-.64 0-1.17-.52-1.17-1.17s.52-1.17 1.17-1.17 1.17.52 1.17 1.17-.52 1.17-1.17 1.17z"/>
+          </svg>
+          <div>
+            <div id="steamAuthTitle" style="font-size:13px; font-weight:700; color:#fff;">Steam Doğrulaması ile 1-Tıkla Giriş / Kayıt</div>
+            <div id="steamAuthSub" style="font-size:11px; color:#94a3b8;">Steam hesabınız ve Euro Truck Simulator 2 lisansınız otomatik doğrulanır.</div>
+          </div>
+        </div>
+
+        <div id="steamLocalDetectBox" class="steam-detected-panel" style="display:none;">
+          <div class="steam-detected-info">
+            <span class="steam-status-dot"></span>
+            <span>Aktif Steam Hesabı: <strong id="steamLocalPersona" style="color:#38bdf8;">YAGOME</strong></span>
+          </div>
+          <div id="steamLocalEts2Badge" class="steam-ets2-badge">Euro Truck Simulator 2 Lisansı: [DOĞRULANDI]</div>
+          <div id="steamLocalPlaytimeBadge" class="steam-ets2-badge" style="color:#38bdf8; margin-top:-2px;">Oynama Süresi: 1200+ Saat (Şart: En az 2 Saat) [ONAYLI]</div>
+          <button type="button" class="btn-steam-action" id="btnSteamLocalLogin" onclick="handleSteamLocalAction()">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15.5l-2.28-1.14a2.5 2.5 0 0 1-1.39-2.23c0-1.38 1.12-2.5 2.5-2.5.54 0 1.05.17 1.46.46l2.84-2.84A6.47 6.47 0 0 1 12 7c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-.34 0-.67-.03-1-.08v1.88c.33.02.66.04 1 .04 5.52 0 10-4.48 10-10S17.52 2 12 2z"/></svg>
+            <span id="btnSteamLocalText">Steam ile Hemen Doğrula & Giriş Yap</span>
+          </button>
+        </div>
+
+        <div id="steamWebBox" class="steam-web-panel" style="margin-top:6px;">
+          <button type="button" class="btn-steam-web" onclick="handleSteamWebLogin()">
+            <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg> Başka bir Steam Hesabıyla Doğrula (Steam Web OpenID)</span>
+          </button>
+        </div>
+
+        <div class="auth-divider-or" id="authDividerOr"><span id="authDividerText">VEYA MANUEL KULLANICI ADI & ŞİFRE İLE</span></div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="formLogin" onsubmit="handleLoginSubmit(event)" class="auth-form-body">
+        <div class="auth-field-group">
+          <label>Kullanıcı Adı veya E-posta <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+          <input type="text" id="loginUsername" required autocomplete="username" placeholder="Kullanıcı adınız veya kayıtlı e-postanız">
+        </div>
+        <div class="auth-field-group">
+          <label>Şifre <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Şifreniz">
+        </div>
+        <div class="auth-form-options">
+          <label class="remember-label">
+            <input type="checkbox" id="loginRemember" checked>
+            <span>Beni Hatırla</span>
+          </label>
+          <a href="#" data-external="https://truckroadmp.com/forgot-password" class="auth-link">Şifremi Unuttum?</a>
+        </div>
+        <button type="submit" class="btn-auth-submit" id="btnLoginSubmit">
+          GİRİŞ YAP
+        </button>
+      </form>
+
+      <!-- Register Form (Exclusively Steam-Gated & 2 Hours Playtime Verified) -->
+      <form id="formRegister" onsubmit="handleRegisterSubmit(event)" class="auth-form-body" style="display:none;">
+        <div id="regSteamLockNotice" class="reg-steam-lock-alert">
+          <svg viewBox="0 0 24 24" style="width:20px; height:20px; fill:#ef4444; flex-shrink:0;"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+          <div>
+            <strong>1. Adım Tamamlanmalı:</strong>
+            <div>Kayıt formunu açmak için lütfen yukarıdan Steam hesabınızı doğrulayın. (ETS2 sahipliği + en az 2 saat oynama şartı aranır)</div>
+          </div>
+        </div>
+
+        <div id="regFieldsGroup" class="reg-fields-group locked">
+          <div class="auth-field-group">
+            <label>Kullanıcı Adı <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="text" id="regUsername" required minlength="3" maxlength="20" placeholder="Örn: YAGOME (3-20 karakter)">
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Oyundaki resmi sürücü adınız olacaktır. (3-20 karakter, harf, rakam, alt çizgi, tire, nokta)</small>
+          </div>
+          <div class="auth-field-group">
+            <label>E-Posta Adresi <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="email" id="regEmail" required placeholder="ornek@domain.com">
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Hesap güvenliği ve kurtarma için geçerli e-posta adresi zorunludur.</small>
+          </div>
+          <div class="auth-field-group">
+            <label>Şifre Belirleyin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="password" id="regPassword" required minlength="6" placeholder="En az 6 karakter">
+          </div>
+          <div class="auth-field-group">
+            <label>Şifreyi Tekrar Girin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="password" id="regPasswordConfirm" required minlength="6" placeholder="Şifrenizi doğrulayın">
+          </div>
+          <button type="submit" class="btn-auth-submit" id="btnRegSubmit" disabled>
+            HESAP OLUŞTUR
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api_bridge.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/news.js"></script>
+  <script src="js/servers.js"></script>
+  <script src="js/mods.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

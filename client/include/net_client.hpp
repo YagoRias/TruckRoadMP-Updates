@@ -80,6 +80,10 @@ public:
     void stop();
 
     bool is_connected() const { return m_connected.load(); }
+    bool is_reconnecting() const { return m_reconnecting.load(); }
+    uint32_t get_reconnect_countdown() const { return m_reconnect_countdown_sec.load(); }
+    std::string get_last_disconnect_reason() const { return m_last_disconnect_reason; }
+    void set_disconnect_reason(const std::string& reason) { m_last_disconnect_reason = reason; }
     uint32_t get_local_player_id() const { return m_local_player_id.load(); }
     uint32_t get_ping_ms() const { return m_ping_ms.load(); }
     std::string get_server_name() const { return m_server_name; }
@@ -140,6 +144,9 @@ private:
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_connected{false};
+    std::atomic<bool> m_reconnecting{false};
+    std::atomic<uint32_t> m_reconnect_countdown_sec{0};
+    std::string m_last_disconnect_reason{"Sunucu baglantisi bekleniyor..."};
     std::atomic<uint32_t> m_local_player_id{0};
     std::atomic<uint32_t> m_ping_ms{0};
     std::atomic<uint8_t> m_tick_rate{60};
@@ -174,6 +181,8 @@ private:
     std::unordered_set<uint32_t> m_muted_players;
 
     std::chrono::steady_clock::time_point m_last_ping_sent;
+    std::chrono::steady_clock::time_point m_last_pong_time{};
+    std::chrono::steady_clock::time_point m_last_reconnect_tick{};
 
     // Solo 2-Player Test Bot State
     std::atomic<bool> m_test_bot_enabled{false};

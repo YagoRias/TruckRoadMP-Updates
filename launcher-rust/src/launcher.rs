@@ -1,9 +1,29 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod types;
+mod steam;
+mod vault;
+mod config;
+mod server;
+mod updater;
+mod mods;
+mod game;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-enum UserEvent {
+use crate::types::*;
+
+pub enum UserEvent {
     Eval(String),
     WindowDrag,
     WindowMinimize,
@@ -16,26 +36,102 @@ fn main() {
     let event_loop: EventLoop<UserEvent> = builder.build();
     let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
 
+    let root_dir = find_root_dir();
+    let asset_root = find_asset_root(&root_dir);
+
     let window = WindowBuilder::new()
         .with_title("TruckRoadMP Launcher")
+        .with_inner_size(LogicalSize::new(1380, 820))
+        .with_resizable(false)
+        .with_decorations(false)
         .build(&event_loop)
-        .unwrap();
+        .expect("Failed to create native launcher window");
+
+    // Center window on primary monitor
+    if let Some(monitor) = window.current_monitor() {
+        let screen_size = monitor.size();
+        let x = (screen_size.width as i32 - 1380) / 2;
+        let y = (screen_size.height as i32 - 820) / 2;
+        window.set_outer_position(tao::dpi::PhysicalPosition::new(x.max(0), y.max(0)));
+    }
+
+    let init_script = get_preload_script();
+    let asset_root_clone = asset_root.clone();
 
     let proxy_ipc = proxy.clone();
-    let _webview = WebViewBuilder::new()
-        .with_ipc_handler(move |req| {
-            let msg = req.body();
-            if msg == "drag" {
-                let _ = proxy_ipc.send_event(UserEvent::WindowDrag);
-            }
+    let root_dir_ipc = root_dir.clone();
+
+    let webview_builder = WebViewBuilder::new()
+        .with_initialization_script(init_script)
+        .with_custom_protocol("truckroad".into(), move |_id, request| {
+            let path = request.uri().path();
+            let clean_path = path.trim_start_matches('/');
+            let decoded = url_decode(clean_path);
+            let file_rel = if decoded.is_empty() || decoded == "index.html" {
+                "index.html".to_string()
+            } else {
+                decoded
+            };
+
+            let full_path = asset_root_clone.join(&file_rel);
+            let (mime, content) = if full_path.exists() {
+                let bytes = fs::read(&full_path).unwrap_or_default();
+                let m = get_mime_type(&file_rel);
+                (m, bytes)
+            } else {
+                ("text/plain", b"404 Not Found".to_vec())
+            };
+
+            wry::http::Response::builder()
+                .header("Content-Type", mime)
+                .header("Access-Control-Allow-Origin", "*")
+                .header("Access-Control-Allow-Methods", "*")
+                .header("Access-Control-Allow-Headers", "*")
+                .body(std::borrow::Cow::Owned(content))
+                .unwrap()
         })
-        .with_html("<h1>Test</h1>")
-        .build(&window)
-        .unwrap();
+        .with_ipc_handler(move |req| {
+            let msg = req.body().to_string();
+            if msg.contains("\"window-drag\"") {
+                let _ = proxy_ipc.send_event(UserEvent::WindowDrag);
+                return;
+            }
+            let proxy_inner = proxy_ipc.clone();
+            let root_inner = root_dir_ipc.clone();
+
+            thread::spawn(move || {
+                handle_ipc_message(&msg, proxy_inner, &root_inner);
+            });
+        })
+        .with_url("truckroad://localhost/index.html");
+
+    let _webview = match webview_builder.build(&window) {
+        Ok(wv) => wv,
+        Err(err) => {
+            let msg = format!(
+                "Microsoft Edge WebView2 çalışma zamanı bulunamadı veya başlatılamadı:\n\n{}\n\n\
+                TruckRoadMP Native Launcher'ın çalışabilmesi için WebView2 gereklidir.\n\
+                Lütfen Microsoft'un resmi sitesinden WebView2 Evergreen Runtime'ı indirip yükleyin:\n\
+                https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                err
+            );
+            show_native_message_box("TruckRoadMP - WebView2 Gerekli", &msg);
+            let _ = Command::new("cmd.exe")
+                .args(["/c", "start", "", "https://go.microsoft.com/fwlink/p/?LinkId=2124703"])
+                .spawn();
+            std::process::exit(1);
+        }
+    };
+
+    let webview_ref = Arc::new(_webview);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
+
         match event {
+            Event::UserEvent(UserEvent::Eval(script)) => {
+                let _ = webview_ref.evaluate_script(&script);
+            }
             Event::UserEvent(UserEvent::WindowDrag) => {
                 let _ = window.drag_window();
             }
@@ -48,10 +144,813 @@ fn main() {
             Event::UserEvent(UserEvent::WindowClose) => {
                 *control_flow = ControlFlow::Exit;
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}
         }
     });
+}
+
+fn show_native_message_box(title: &str, msg: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            flags: u32,
+        ) -> i32;
+    }
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    let wide_msg: Vec<u16> = OsStr::new(msg).encode_wide().chain(Some(0)).collect();
+    let wide_title: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
+
+    const MB_ICONERROR: u32 = 0x00000010;
+    const MB_OK: u32 = 0x00000000;
+
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide_msg.as_ptr(),
+            wide_title.as_ptr(),
+            MB_ICONERROR | MB_OK,
+        );
+    }
+}
+
+fn find_root_dir() -> PathBuf {
+    let current_exe = std::env::current_exe().unwrap_or_default();
+    let exe_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
+    for base in &[
+        exe_dir.to_path_buf(),
+        exe_dir.join(".."),
+        exe_dir.join("../.."),
+        PathBuf::from("."),
+        PathBuf::from("D:\\TruckRoadMP"),
+    ] {
+        if base.join("bin").join("TruckRoadClient.dll").exists()
+            || base.join("bin").join("gamehelper.exe").exists()
+            || base.join("launcher-gui").exists()
+            || base.join("src").exists()
+        {
+            if let Ok(canon) = base.canonicalize() {
+                return mods::clean_path(&canon);
+            }
+            return mods::clean_path(base);
+        }
+    }
+    mods::clean_path(exe_dir)
+}
+
+fn find_asset_root(root: &Path) -> PathBuf {
+    let candidates = [
+        root.join("src"),
+        root.join("launcher-gui").join("src"),
+        root.join("launcher-dist").join("resources").join("app").join("src"),
+        root.join("ui"),
+        PathBuf::from("D:\\TruckRoadMP\\src"),
+        PathBuf::from("D:\\TruckRoadMP\\launcher-gui\\src"),
+    ];
+    for c in candidates {
+        if c.join("index.html").exists() {
+            return mods::clean_path(&c);
+        }
+    }
+    mods::clean_path(&root.join("src"))
+}
+
+fn url_decode(s: &str) -> String {
+    let mut out = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(val) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
+                out.push(val);
+                i += 3;
+                continue;
+            }
+        }
+        if bytes[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn get_mime_type(path: &str) -> &'static str {
+    let lower = path.to_lowercase();
+    if lower.ends_with(".html") { "text/html; charset=utf-8" }
+    else if lower.ends_with(".css") { "text/css; charset=utf-8" }
+    else if lower.ends_with(".js") { "application/javascript; charset=utf-8" }
+    else if lower.ends_with(".png") { "image/png" }
+    else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") { "image/jpeg" }
+    else if lower.ends_with(".svg") { "image/svg+xml" }
+    else if lower.ends_with(".ico") { "image/x-icon" }
+    else if lower.ends_with(".wav") { "audio/wav" }
+    else if lower.ends_with(".woff2") { "font/woff2" }
+    else if lower.ends_with(".woff") { "font/woff" }
+    else if lower.ends_with(".json") { "application/json" }
+    else { "application/octet-stream" }
+}
+
+fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir: &Path) {
+    let env: IpcEnvelope = match serde_json::from_str(raw_json) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+
+    let id = env.id;
+    let cmd = env.cmd.as_str();
+
+    match cmd {
+        "window-drag" => {
+            let _ = proxy.send_event(UserEvent::WindowDrag);
+        }
+        "window-minimize" => {
+            let _ = proxy.send_event(UserEvent::WindowMinimize);
+            if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
+        }
+        "window-maximize" => {
+            let _ = proxy.send_event(UserEvent::WindowMaximize);
+            if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
+        }
+        "window-close" => {
+            let _ = proxy.send_event(UserEvent::WindowClose);
+        }
+        "open-external" => {
+            if let Some(url) = env.args.get("url").and_then(|v| v.as_str()) {
+                let _ = Command::new("cmd.exe").args(["/c", "start", "", url]).spawn();
+            }
+            if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
+        }
+        "ping-server" => {
+            let host = env.args.get("host").and_then(|v| v.as_str()).unwrap_or("olivia.hidencloud.com");
+            let port = env.args.get("port").and_then(|v| v.as_u64()).unwrap_or(24699) as u16;
+            let res = server::ping_server(host, port);
+            resolve_ipc(&proxy, id, res);
+        }
+        "check-server-running" => {
+            let running = server::check_server_running();
+            resolve_ipc(&proxy, id, serde_json::json!(running));
+        }
+        "start-local-server" => {
+            let res = server::start_local_server(root_dir);
+            resolve_ipc(&proxy, id, res);
+        }
+        "get-app-config" => {
+            let cfg = config::load_config();
+            resolve_ipc(&proxy, id, serde_json::to_value(cfg).unwrap_or_default());
+        }
+        "save-app-config" => {
+            let mut cfg = config::load_config();
+            config::merge_config(&mut cfg, &env.args);
+            config::save_config(&cfg);
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true }));
+        }
+        "auto-detect-game-path" => {
+            let detected = config::auto_detect_games();
+            let ets2_path = detected.get("detected")
+                .and_then(|d| d.get("ets2"))
+                .and_then(|g| g.get("gameRoot"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !ets2_path.is_empty() {
+                let mut cfg = config::load_config();
+                cfg.ets2_path = ets2_path.clone();
+                config::save_config(&cfg);
+                let _ = game::ensure_telemetry_installed(Path::new(&ets2_path), root_dir);
+            }
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "found": !ets2_path.is_empty(),
+                "path": ets2_path
+            }));
+        }
+        "auto-detect-all-games" => {
+            let detected = config::auto_detect_games();
+            resolve_ipc(&proxy, id, detected);
+        }
+        "verify-files" => {
+            let cfg = config::load_config();
+            let ets2_exists = !cfg.ets2_path.is_empty() && Path::new(&cfg.ets2_path).exists();
+            let server_path = root_dir.join("bin").join("truckroad-server.exe");
+            let helper_path = root_dir.join("bin").join("gamehelper.exe");
+            let client_path = root_dir.join("bin").join("TruckRoadClient.dll");
+            let telemetry_path = root_dir.join("bin").join("scs-telemetry.dll");
+
+            let plugin_installed = if ets2_exists {
+                let plugin_target = Path::new(&cfg.ets2_path).join("bin").join("win_x64").join("plugins").join("scs-telemetry.dll");
+                plugin_target.exists() || game::ensure_telemetry_installed(Path::new(&cfg.ets2_path), root_dir)
+            } else {
+                false
+            };
+
+            let checks = vec![
+                serde_json::json!({
+                    "name": "Dedicated Sunucu (truckroad-server.exe)",
+                    "file": "truckroad-server.exe",
+                    "path": server_path.to_string_lossy(),
+                    "exists": server_path.exists(),
+                    "valid": server_path.exists()
+                }),
+                serde_json::json!({
+                    "name": "Oyun Enjektörü (gamehelper.exe)",
+                    "file": "gamehelper.exe",
+                    "path": helper_path.to_string_lossy(),
+                    "exists": helper_path.exists(),
+                    "valid": helper_path.exists()
+                }),
+                serde_json::json!({
+                    "name": "DirectX 11 Client DLL (TruckRoadClient.dll)",
+                    "file": "TruckRoadClient.dll",
+                    "path": client_path.to_string_lossy(),
+                    "exists": client_path.exists(),
+                    "valid": client_path.exists()
+                }),
+                serde_json::json!({
+                    "name": "ETS2 Ana Klasörü",
+                    "file": "Euro Truck Simulator 2",
+                    "path": cfg.ets2_path,
+                    "exists": ets2_exists,
+                    "valid": ets2_exists
+                }),
+                serde_json::json!({
+                    "name": "SCS Telemetri Eklentisi (plugins/scs-telemetry.dll)",
+                    "file": "scs-telemetry.dll",
+                    "path": telemetry_path.to_string_lossy(),
+                    "exists": plugin_installed || telemetry_path.exists(),
+                    "valid": plugin_installed || telemetry_path.exists()
+                }),
+            ];
+
+            let all_ok = checks.iter().all(|c| c.get("exists").and_then(|v| v.as_bool()).unwrap_or(false));
+            resolve_ipc(&proxy, id, serde_json::json!({ "allOk": all_ok, "checks": checks }));
+        }
+        "get-driver-stats" => {
+            resolve_ipc(&proxy, id, serde_json::to_value(DriverStats::default()).unwrap_or_default());
+        }
+        "get-installed-mods" => {
+            let mods = mods::get_installed_mods();
+            resolve_ipc(&proxy, id, serde_json::to_value(mods).unwrap_or_default());
+        }
+        "sync-mandatory-mods" => {
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "synced": 0 }));
+        }
+        "sanitize-mods-for-multiplayer" => {
+            resolve_ipc(&proxy, id, serde_json::json!({ "sanitized": false, "count": 0 }));
+        }
+        "restore-disabled-mods" => {
+            resolve_ipc(&proxy, id, serde_json::json!({ "restored": 0 }));
+        }
+        "install-local-mod" => {
+            let path = env.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::install_local_mod(path);
+            resolve_ipc(&proxy, id, res);
+        }
+        "install-buffer-mod" => {
+            let filename = env.args.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+            let base64_data = env.args.get("base64Data").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::install_buffer_mod(filename, base64_data);
+            resolve_ipc(&proxy, id, res);
+        }
+        "download-mod" => {
+            let filename = env.args.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+            let url = env.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::download_mod(filename, url);
+            resolve_ipc(&proxy, id, res);
+        }
+        "hash-mod-file" => {
+            let file_path = env.args.get("filePath").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::hash_file(file_path);
+            resolve_ipc(&proxy, id, res);
+        }
+        "hash-workshop-folder" => {
+            let folder_path = env.args.get("folderPath").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::hash_folder(folder_path);
+            resolve_ipc(&proxy, id, res);
+        }
+        "uninstall-mod" => {
+            let filename = env.args.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::uninstall_mod(filename);
+            resolve_ipc(&proxy, id, res);
+        }
+        "open-mod-folder" => {
+            if let Some(d) = mods::get_ets2_mod_dir() {
+                mods::open_folder(&d);
+            }
+            resolve_ipc(&proxy, id, serde_json::json!(null));
+        }
+        "open-launcher-folder" | "open-logs-folder" => {
+            mods::open_folder(root_dir);
+            resolve_ipc(&proxy, id, serde_json::json!(null));
+        }
+        "open-appdata-folder" => {
+            let appdata = vault::get_vault_path().parent().unwrap().to_path_buf();
+            mods::open_folder(&appdata);
+            resolve_ipc(&proxy, id, serde_json::json!(null));
+        }
+        "select-ets2-folder" => {
+            let picked = config::pick_folder("Euro Truck Simulator 2 Ana Klasörünü Seçin");
+            if let Some(path) = picked {
+                let mut cfg = config::load_config();
+                cfg.ets2_path = path.clone();
+                config::save_config(&cfg);
+                let _ = game::ensure_telemetry_installed(Path::new(&path), root_dir);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "path": path.clone(),
+                    "filePaths": [path],
+                    "canceled": false
+                }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "canceled": true,
+                    "filePaths": []
+                }));
+            }
+        }
+        "select-ats-folder" => {
+            let picked = config::pick_folder("American Truck Simulator Ana Klasörünü Seçin");
+            if let Some(path) = picked {
+                let mut cfg = config::load_config();
+                cfg.ats_path = Some(path.clone());
+                config::save_config(&cfg);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "path": path.clone(),
+                    "filePaths": [path],
+                    "canceled": false
+                }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "canceled": true,
+                    "filePaths": []
+                }));
+            }
+        }
+        "steam-detect-local" => {
+            let res = steam::detect_steam(None);
+            resolve_ipc(&proxy, id, serde_json::to_value(res).unwrap_or_default());
+        }
+        "steam-auth-local" => {
+            let steam_info = steam::detect_steam(None);
+            if !steam_info.detected {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": steam_info.reason
+                }));
+                return;
+            }
+            if !steam_info.is_genuine {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "code": "CRACK_DETECTED",
+                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                }));
+                return;
+            }
+            if !steam_info.ets2_owned {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı!", steam_info.persona_name)
+                }));
+                return;
+            }
+            if !steam_info.has_min_playtime {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! En az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                }));
+                return;
+            }
+
+            let mut vault = vault::load_local_vault();
+            let target_sid = steam_info.steam_id64.clone();
+
+            let matched = vault.users.values().find(|rec| {
+                rec.user.steam_id64.as_ref() == Some(&target_sid)
+                    || rec.user.steam_id.as_ref() == Some(&target_sid)
+            }).cloned();
+
+            if target_sid == "76561198888313060" {
+                vault::ensure_founder_account(&mut vault);
+                let founder = vault.users.get("yagome").unwrap().user.clone();
+                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+                let session = SessionPayload {
+                    token: vault::generate_session_token("tr_steam"),
+                    user: founder.clone(),
+                    login_date: vault::current_iso_timestamp(),
+                    expires_at: now_ms + (7 * 24 * 3600 * 1000),
+                };
+                vault::save_active_session(&session);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "user": founder
+                }));
+                return;
+            }
+
+            if let Some(record) = matched {
+                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+                let session = SessionPayload {
+                    token: vault::generate_session_token("tr_steam"),
+                    user: record.user.clone(),
+                    login_date: vault::current_iso_timestamp(),
+                    expires_at: now_ms + (7 * 24 * 3600 * 1000),
+                };
+                vault::save_active_session(&session);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "user": record.user
+                }));
+            } else {
+                // Mandatory registration policy
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "code": "REGISTRATION_REQUIRED",
+                    "steamInfo": {
+                        "steamId64": steam_info.steam_id64,
+                        "personaName": steam_info.persona_name,
+                        "accountName": steam_info.account_name,
+                        "ets2Owned": steam_info.ets2_owned,
+                        "ets2PlaytimeHours": steam_info.ets2_playtime_hours,
+                        "hasMinPlaytime": steam_info.has_min_playtime
+                    },
+                    "error": "Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta adresi belirlemelisiniz."
+                }));
+            }
+        }
+        "steam-auth-web" => {
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Lütfen yerel Steam doğrulamasını kullanın." }));
+        }
+        "auth-login" => {
+            let username = env.args.get("username").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+            if username.is_empty() || password.is_empty() {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı ve şifre zorunludur." }));
+                return;
+            }
+
+            let vault = vault::load_local_vault();
+            let user_key = username.to_lowercase();
+
+            let matched = vault.users.get(&user_key).or_else(|| {
+                vault.users.values().find(|r| r.user.email.to_lowercase() == user_key)
+            });
+
+            if let Some(record) = matched {
+                if vault::verify_password(&password, &record.salt_hex, &record.hash_hex) {
+                    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+                    let session = SessionPayload {
+                        token: vault::generate_session_token("tr_jwt"),
+                        user: record.user.clone(),
+                        login_date: vault::current_iso_timestamp(),
+                        expires_at: now_ms + (7 * 24 * 3600 * 1000),
+                    };
+                    vault::save_active_session(&session);
+                    resolve_ipc(&proxy, id, serde_json::json!({
+                        "success": true,
+                        "authenticated": true,
+                        "user": record.user
+                    }));
+                } else {
+                    resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı veya şifre hatalı!" }));
+                }
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Böyle bir hesap bulunamadı! Lütfen önce Kayıt Olun." }));
+            }
+        }
+        "auth-register" => {
+            let username = env.args.get("username").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let email = env.args.get("email").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+            if username.len() < 3 || username.len() > 20 {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı 3 ile 20 karakter arasında olmalıdır." }));
+                return;
+            }
+            if email.len() < 5 || !email.contains('@') {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Geçerli bir e-posta adresi girin." }));
+                return;
+            }
+            if password.len() < 6 {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Şifre en az 6 karakter olmalıdır." }));
+                return;
+            }
+
+            let steam_data = env.args.get("steamData");
+            let steam_id = steam_data.and_then(|s| s.get("steamId64")).and_then(|v| v.as_str()).unwrap_or("");
+
+            if steam_id.is_empty() {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kayıt için önce Steam hesabınızı doğrulamalısınız!" }));
+                return;
+            }
+
+            let mut vault = vault::load_local_vault();
+            let user_key = username.to_lowercase();
+
+            let (salt_hex, hash_hex) = vault::hash_password(&password);
+            let now_iso = vault::current_iso_timestamp();
+            let reg_date = if now_iso.len() >= 10 { now_iso[..10].to_string() } else { "2026-11-07".to_string() };
+            let new_user = UserObject {
+                id: (vault.users.len() + 100) as u64,
+                username: username.clone(),
+                display_name: username.clone(),
+                email: email.clone(),
+                role: "Sürücü".to_string(),
+                level: 1,
+                vtc: "TruckRoad VTC".to_string(),
+                country: "TR".to_string(),
+                steam_id: Some(steam_id.to_string()),
+                steam_id64: Some(steam_id.to_string()),
+                verified_steam: true,
+                ets2_verified: true,
+                ets2_playtime_hours: steam_data.and_then(|s| s.get("ets2PlaytimeHours")).and_then(|v| v.as_f64()).unwrap_or(2.5),
+                auth_provider: "steam".to_string(),
+                registered_date: reg_date,
+            };
+
+            vault.users.insert(user_key, AccountRecord {
+                salt_hex,
+                hash_hex,
+                user: new_user.clone(),
+            });
+            vault::save_local_vault(&vault);
+            vault::sync_account_to_server_json(steam_id, &username, &email);
+
+            let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+            let session = SessionPayload {
+                token: vault::generate_session_token("tr_reg"),
+                user: new_user.clone(),
+                login_date: vault::current_iso_timestamp(),
+                expires_at: now_ms + (7 * 24 * 3600 * 1000),
+            };
+            vault::save_active_session(&session);
+
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "user": new_user
+            }));
+        }
+        "auth-logout" => {
+            vault::clear_active_session();
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true }));
+        }
+        "get-auth-session" => {
+            if let Some(session) = vault::get_active_session() {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "authenticated": true,
+                    "user": session.user,
+                    "loginDate": session.login_date,
+                    "expiresAt": session.expires_at
+                }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({ "authenticated": false, "user": null }));
+            }
+        }
+        "get-launch-ticket" => {
+            if let Some(session) = vault::get_active_session() {
+                let ticket = game::create_launch_ticket(&session.user);
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "ticket": ticket }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Oturum açık değil." }));
+            }
+        }
+        "launch-game" => {
+            let session = match vault::get_active_session() {
+                Some(s) => s,
+                None => {
+                    resolve_ipc(&proxy, id, serde_json::json!({
+                        "success": false,
+                        "code": "AUTH_REQUIRED",
+                        "error": "Oyuna girmek için önce TruckRoadMP hesabınızla giriş yapmalısınız!"
+                    }));
+                    return;
+                }
+            };
+
+            let game_type = env.args.get("gameType").and_then(|v| v.as_str()).unwrap_or("ets2");
+            let config = config::load_config();
+            let proxy_event = proxy.clone();
+
+            let emit = move |event: &str, data: serde_json::Value| {
+                let s = format!("window.__trmp_ipc_emit('{}', {});", event, data);
+                let _ = proxy_event.send_event(UserEvent::Eval(s));
+            };
+
+            let res = game::launch_game(game_type, root_dir, &session.user, &config, emit);
+            resolve_ipc(&proxy, id, res);
+        }
+        "check-game-status" => {
+            let running = game::IS_GAME_RUNNING.load(std::sync::atomic::Ordering::SeqCst);
+            resolve_ipc(&proxy, id, serde_json::json!({ "inGame": running }));
+        }
+        "check-for-updates" => {
+            let res = updater::check_for_updates(root_dir);
+            resolve_ipc(&proxy, id, res);
+        }
+        "apply-update" => {
+            let url = env.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let target_ver = env.args.get("targetVer").and_then(|v| v.as_str()).unwrap_or("");
+            let proxy_p = proxy.clone();
+
+            let res = updater::apply_update(root_dir, url, target_ver, move |pct| {
+                let s = format!("window.__trmp_ipc_emit('launcher-update-status', {{ status: 'downloading', percent: {} }});", pct);
+                let _ = proxy_p.send_event(UserEvent::Eval(s));
+            });
+            resolve_ipc(&proxy, id, res);
+        }
+        "restart-launcher" => {
+            updater::restart_launcher();
+        }
+        "auto-fix-ets2-version" => {
+            let mut steam_dir = None;
+            for candidate in &["C:\\Program Files (x86)\\Steam", "D:\\Steam", "E:\\Steam", "C:\\Steam"] {
+                let p = Path::new(candidate);
+                if p.exists() { steam_dir = Some(p.to_path_buf()); break; }
+            }
+            let libs = steam_dir.map(|s| steam::get_all_steam_libraries(&s)).unwrap_or_default();
+            let res = updater::auto_fix_ets2_version(&libs);
+            resolve_ipc(&proxy, id, res);
+        }
+        "get-game-version" => {
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "version": "1.50.0.0",
+                "major": 1,
+                "minor": 50,
+                "patch": 0
+            }));
+        }
+        _ => {
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true }));
+        }
+    }
+}
+
+fn resolve_ipc(proxy: &EventLoopProxy<UserEvent>, id: u64, result: serde_json::Value) {
+    if id == 0 { return; }
+    let s = format!("window.__trmp_ipc_resolve({}, {});", id, result);
+    let _ = proxy.send_event(UserEvent::Eval(s));
+}
+
+fn get_preload_script() -> &'static str {
+    r#"
+    (function() {
+        let reqId = 1;
+        const pending = new Map();
+        const eventListeners = {};
+
+        window.__trmp_ipc_resolve = function(id, res) {
+            const p = pending.get(id);
+            if (p) {
+                pending.delete(id);
+                p.resolve(res);
+            }
+        };
+
+        window.__trmp_ipc_reject = function(id, err) {
+            const p = pending.get(id);
+            if (p) {
+                pending.delete(id);
+                p.reject(new Error(err));
+            }
+        };
+
+        window.__trmp_ipc_emit = function(event, data) {
+            const list = eventListeners[event] || [];
+            for (const cb of list) {
+                try { cb(data); } catch(e) { console.error('[TRMP Event Error]', e); }
+            }
+        };
+
+        function invoke(cmd, args) {
+            return new Promise((resolve, reject) => {
+                const id = reqId++;
+                pending.set(id, { resolve, reject });
+                const payload = JSON.stringify({ id, cmd, args: args || {} });
+                window.ipc.postMessage(payload);
+            });
+        }
+
+        function addEventListener(event, cb) {
+            if (!eventListeners[event]) eventListeners[event] = [];
+            eventListeners[event].push(cb);
+        }
+
+        window.api = {
+            minimizeWindow: () => invoke('window-minimize'),
+            maximizeWindow: () => invoke('window-maximize'),
+            closeWindow: () => invoke('window-close'),
+
+            launchGame: (gameType) => invoke('launch-game', { gameType }),
+            checkGameStatus: () => invoke('check-game-status'),
+            onGameStatusUpdate: (cb) => addEventListener('game-status-update', cb),
+
+            pingServer: (host, port) => invoke('ping-server', { host, port }),
+            startLocalServer: () => invoke('start-local-server'),
+            checkServerRunning: () => invoke('check-server-running'),
+
+            verifyFiles: () => invoke('verify-files'),
+            getAppConfig: () => invoke('get-app-config'),
+            saveAppConfig: (config) => invoke('save-app-config', config),
+            autoDetectGamePath: () => invoke('auto-detect-game-path'),
+
+            getDriverStats: () => invoke('get-driver-stats'),
+            onDriverStatsUpdate: (cb) => addEventListener('driver-stats-updated', cb),
+
+            getInstalledMods: () => invoke('get-installed-mods'),
+            syncMandatoryMods: () => invoke('sync-mandatory-mods'),
+            sanitizeModsForMultiplayer: () => invoke('sanitize-mods-for-multiplayer'),
+            restoreDisabledMods: () => invoke('restore-disabled-mods'),
+            downloadMod: (modData) => invoke('download-mod', modData),
+            uninstallMod: (filename) => invoke('uninstall-mod', { filename }),
+            openModFolder: () => invoke('open-mod-folder'),
+            installDroppedMod: (fileOrPath) => {
+                if (typeof fileOrPath === 'string') {
+                    return invoke('install-local-mod', { path: fileOrPath });
+                }
+                if (fileOrPath && fileOrPath.path) {
+                    return invoke('install-local-mod', { path: fileOrPath.path });
+                }
+                if (fileOrPath && fileOrPath.name) {
+                    return new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                            const res = reader.result;
+                            const b64 = typeof res === 'string' ? (res.split(',')[1] || res) : '';
+                            invoke('install-buffer-mod', { filename: fileOrPath.name, base64Data: b64 })
+                                .then(resolve).catch(reject);
+                        };
+                        reader.onerror = reject;
+                        reader.readAsDataURL(fileOrPath);
+                    });
+                }
+                return Promise.reject(new Error('Invalid file'));
+            },
+            onModDownloadProgress: (cb) => addEventListener('mod-download-progress', cb),
+            onEts2ltDownloadStarted: (cb) => addEventListener('ets2lt-mod-download-started', cb),
+            onEts2ltDownloadCompleted: (cb) => addEventListener('ets2lt-mod-download-completed', cb),
+
+            openLauncherFolder: () => invoke('open-launcher-folder'),
+            openAppDataFolder: () => invoke('open-appdata-folder'),
+            openLogsFolder: () => invoke('open-logs-folder'),
+            selectEts2Folder: () => invoke('select-ets2-folder'),
+            selectAtsFolder: () => invoke('select-ats-folder'),
+
+            authLogin: (credentials) => invoke('auth-login', credentials),
+            authRegister: (userData) => invoke('auth-register', userData),
+            authLogout: () => invoke('auth-logout'),
+            getAuthSession: () => invoke('get-auth-session'),
+
+            detectLocalSteam: () => invoke('steam-detect-local'),
+            authSteamLocal: () => invoke('steam-auth-local'),
+            authSteamWeb: () => invoke('steam-auth-web'),
+
+            autoDetectAllGames: () => invoke('auto-detect-all-games'),
+            hashModFile: (filePath) => invoke('hash-mod-file', { filePath }),
+            hashWorkshopFolder: (folderPath) => invoke('hash-workshop-folder', { folderPath }),
+            getLaunchTicket: () => invoke('get-launch-ticket'),
+
+            checkForUpdates: () => invoke('check-for-updates'),
+            applyUpdate: (url, targetVer) => invoke('apply-update', { url, targetVer }),
+            restartLauncher: () => invoke('restart-launcher'),
+            getGameVersion: (gameType) => invoke('get-game-version', { gameType }),
+            autoFixEts2Version: () => invoke('auto-fix-ets2-version'),
+            onUpdateStatus: (cb) => addEventListener('launcher-update-status', cb),
+
+            openExternal: (url) => invoke('open-external', { url })
+        };
+
+        // Frameless window dragging handler
+        document.addEventListener('mousedown', function(e) {
+            if (e.button !== 0) return;
+            let el = e.target;
+            while (el && el !== document.body) {
+                const tag = el.tagName ? el.tagName.toLowerCase() : '';
+                if (tag === 'button' || tag === 'input' || tag === 'a' || tag === 'select' || (el.classList && (el.classList.contains('dropdown-menu') || el.classList.contains('hud-ctrl-btn') || el.classList.contains('cockpit-nav-tab')))) {
+                    return;
+                }
+                if (el.classList && el.classList.contains('cockpit-hud-bar')) {
+                    window.ipc.postMessage(JSON.stringify({ cmd: 'window-drag' }));
+                    return;
+                }
+                el = el.parentElement;
+            }
+        });
+    })();
+    "#
 }

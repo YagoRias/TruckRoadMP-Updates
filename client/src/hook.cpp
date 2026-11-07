@@ -283,6 +283,11 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     ImGui::GetIO().MouseDrawCursor = false;
                     return true;
                 }
+            } else if (wParam == VK_F12) {
+                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+                    g_gui.toggle_streamer_mode();
+                    return true;
+                }
             }
         } else if (uMsg == WM_KEYUP) {
             if (wParam == VK_TAB) {

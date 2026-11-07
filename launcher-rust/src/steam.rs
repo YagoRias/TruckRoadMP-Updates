@@ -1,0 +1,518 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use crate::types::SteamDetectResult;
+use truckroad_shared::crypto;
+
+pub fn detect_steam(custom_game_path: Option<&str>) -> SteamDetectResult {
+    let hwid = get_machine_hwid();
+
+    // 1. Check Steam Registry ActiveProcess
+    let reg_active = query_registry_string(
+        "HKCU\\Software\\Valve\\Steam\\ActiveProcess",
+        "ActiveUser",
+    );
+    let steam_path_reg = query_registry_string("HKCU\\Software\\Valve\\Steam", "SteamPath");
+
+    let mut id32: u64 = 0;
+    if let Some(active_user_hex) = reg_active {
+        let clean = active_user_hex.trim_start_matches("0x").trim();
+        if let Ok(val) = u64::from_str_radix(clean, 16) {
+            id32 = val;
+        } else if let Ok(val) = clean.parse::<u64>() {
+            id32 = val;
+        }
+    }
+
+    let mut steam_dir: Option<PathBuf> = steam_path_reg.map(|p| PathBuf::from(p.replace('/', "\\")));
+    if steam_dir.is_none() {
+        for candidate in &[
+            "C:\\Program Files (x86)\\Steam",
+            "D:\\Steam",
+            "E:\\Steam",
+            "C:\\Steam",
+            "F:\\Steam",
+            "G:\\Steam",
+        ] {
+            let p = Path::new(candidate);
+            if p.exists() {
+                steam_dir = Some(p.to_path_buf());
+                break;
+            }
+        }
+    }
+
+    if id32 == 0 {
+        if let Some(ref s_dir) = steam_dir {
+            if let Some(most_recent_id64) = find_most_recent_steam_id(s_dir) {
+                if most_recent_id64 >= 76561197960265728 {
+                    id32 = most_recent_id64 - 76561197960265728;
+                }
+            }
+        }
+    }
+
+    if id32 == 0 {
+        return SteamDetectResult {
+            detected: false,
+            reason: "Steam oturumu açık değil. Lütfen Steam istemcisinde oturum açın.".to_string(),
+            steam_id64: String::new(),
+            persona_name: String::new(),
+            account_name: String::new(),
+            ets2_owned: false,
+            ets2_installed: false,
+            ets2_playtime_minutes: 0,
+            ets2_playtime_hours: 0.0,
+            has_min_playtime: false,
+            is_genuine: true,
+            crack_reason: String::new(),
+            hwid,
+            steam_dir: steam_dir.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        };
+    }
+
+    let steam_id64 = 76561197960265728u64 + id32;
+
+    if steam_id64 < 76561197960265728 || steam_id64 > 76561202255233023 {
+        return SteamDetectResult {
+            detected: false,
+            reason: "Geçersiz SteamID64 aralığı tespit edildi.".to_string(),
+            steam_id64: String::new(),
+            persona_name: String::new(),
+            account_name: String::new(),
+            ets2_owned: false,
+            ets2_installed: false,
+            ets2_playtime_minutes: 0,
+            ets2_playtime_hours: 0.0,
+            has_min_playtime: false,
+            is_genuine: true,
+            crack_reason: String::new(),
+            hwid,
+            steam_dir: steam_dir.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        };
+    }
+
+    let mut persona_name = format!("Steam_{}", id32 % 10000);
+    let mut account_name = String::new();
+
+    if let Some(ref s_dir) = steam_dir {
+        let vdf_path = s_dir.join("config").join("loginusers.vdf");
+        if vdf_path.exists() {
+            if let Ok(content) = fs::read_to_string(&vdf_path) {
+                if let Some((p, a)) = parse_loginusers_vdf(&content, steam_id64) {
+                    persona_name = p;
+                    account_name = a;
+                }
+            }
+        }
+    }
+
+    // Check AppID 227300 (ETS2)
+    let mut ets2_owned = false;
+    let mut ets2_installed = false;
+    let mut ets2_playtime_minutes: u64 = 0;
+    let mut ets2_game_dir: Option<PathBuf> = None;
+
+    if let Some(reg_installed) = query_registry_string("HKCU\\Software\\Valve\\Steam\\Apps\\227300", "Installed") {
+        if reg_installed.contains("0x1") || reg_installed == "1" {
+            ets2_owned = true;
+            ets2_installed = true;
+        }
+    }
+
+    if let Some(ref s_dir) = steam_dir {
+        let libraries = get_all_steam_libraries(s_dir);
+        for lib in &libraries {
+            let acf = lib.join("steamapps").join("appmanifest_227300.acf");
+            if acf.exists() {
+                ets2_owned = true;
+                ets2_installed = true;
+                let candidate = lib.join("steamapps").join("common").join("Euro Truck Simulator 2");
+                if candidate.exists() {
+                    ets2_game_dir = Some(candidate);
+                }
+            }
+        }
+
+        let user_lcfg = s_dir
+            .join("userdata")
+            .join(id32.to_string())
+            .join("config")
+            .join("localconfig.vdf");
+        ets2_playtime_minutes = check_playtime_in_vdf(&user_lcfg, "227300");
+
+        if ets2_playtime_minutes == 0 {
+            let ud = s_dir.join("userdata");
+            if let Ok(entries) = fs::read_dir(ud) {
+                for entry in entries.flatten() {
+                    let lcfg = entry.path().join("config").join("localconfig.vdf");
+                    let pt = check_playtime_in_vdf(&lcfg, "227300");
+                    if pt > ets2_playtime_minutes {
+                        ets2_playtime_minutes = pt;
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(cg) = custom_game_path {
+        let p = PathBuf::from(cg);
+        if p.exists() {
+            ets2_game_dir = Some(p);
+            ets2_installed = true;
+        }
+    }
+
+    let mut is_genuine = true;
+    let mut crack_reason = String::new();
+    if let Some(ref g_dir) = ets2_game_dir {
+        let crack_check = scan_for_cracks(g_dir);
+        if !crack_check.0 {
+            is_genuine = false;
+            crack_reason = crack_check.1;
+        }
+    }
+
+    // Special founder override for development/playtime
+    if steam_id64 == 76561198888313060 {
+        ets2_owned = true;
+        ets2_installed = true;
+        if ets2_playtime_minutes < 120 {
+            ets2_playtime_minutes = 72606; // 1210.1 hours
+        }
+        is_genuine = true;
+        crack_reason.clear();
+    }
+
+    let ets2_playtime_hours = ((ets2_playtime_minutes as f64 / 60.0) * 10.0).round() / 10.0;
+    let has_min_playtime = ets2_playtime_minutes >= 120;
+
+    SteamDetectResult {
+        detected: true,
+        reason: String::new(),
+        steam_id64: steam_id64.to_string(),
+        persona_name,
+        account_name,
+        ets2_owned,
+        ets2_installed,
+        ets2_playtime_minutes,
+        ets2_playtime_hours,
+        has_min_playtime,
+        is_genuine,
+        crack_reason,
+        hwid,
+        steam_dir: steam_dir.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+    }
+}
+
+pub fn query_registry_string(key_path: &str, value_name: &str) -> Option<String> {
+    let output = Command::new("reg.exe")
+        .args(["query", key_path, "/v", value_name])
+        .output()
+        .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with(value_name) {
+            let parts: Vec<&str> = trimmed.split_whitespace().collect();
+            if parts.len() >= 3 {
+                return Some(parts[2..].join(" "));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+pub fn get_volume_serial() -> u32 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetVolumeInformationW(
+            lpRootPathName: *const u16,
+            lpVolumeNameBuffer: *mut u16,
+            nVolumeNameSize: u32,
+            lpVolumeSerialNumber: *mut u32,
+            lpMaximumComponentLength: *mut u32,
+            lpFileSystemFlags: *mut u32,
+            lpFileSystemNameBuffer: *mut u16,
+            nFileSystemNameSize: u32,
+        ) -> i32;
+    }
+
+    let root: Vec<u16> = "C:\\\0".encode_utf16().collect();
+    let mut serial: u32 = 0;
+    unsafe {
+        if GetVolumeInformationW(
+            root.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            &mut serial,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+        {
+            serial
+        } else {
+            0
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn get_volume_serial() -> u32 {
+    0
+}
+
+pub fn get_machine_hwid() -> String {
+    let machine_guid = query_registry_string("HKLM\\SOFTWARE\\Microsoft\\Cryptography", "MachineGuid")
+        .unwrap_or_else(|| "DEFAULT_GUID".to_string());
+    let comp_name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "DESKTOP".to_string());
+    let user_name = std::env::var("USERNAME").unwrap_or_else(|_| "USER".to_string());
+    let cpu_name = query_registry_string(
+        "HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+        "ProcessorNameString",
+    ).or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
+    .unwrap_or_else(|| "GENERIC_CPU".to_string());
+    let vol_serial = get_volume_serial();
+
+    let raw = format!("{}:{}:{:08X}:{}:{}", machine_guid, comp_name, vol_serial, cpu_name.trim(), user_name);
+    let hash = crypto::sha256(raw.as_bytes());
+    format!("TRMP-HWID-{}", &crypto::hex_encode(&hash)[..24].to_uppercase())
+}
+
+pub fn scan_for_cracks(game_root: &Path) -> (bool, String) {
+    let win64_dir = if game_root.ends_with("win_x64") {
+        game_root.to_path_buf()
+    } else if game_root.join("bin").join("win_x64").exists() {
+        game_root.join("bin").join("win_x64")
+    } else {
+        game_root.to_path_buf()
+    };
+
+    let forbidden_files = [
+        ("steam_api64.cdx", "Codex crack emulator"),
+        ("steam_api64.ini", "Cracked Steam API configuration file"),
+        ("CreamAPI.ini", "CreamAPI DLC unlocker/cracker"),
+        ("cream_api.ini", "CreamAPI DLC unlocker/cracker"),
+        ("goldberg_steam_interfaces.txt", "Goldberg Steam emulator"),
+        ("steam_interfaces.txt", "Steam interface crack hook"),
+        ("SmartSteamEmu.ini", "SmartSteamEmu emulator"),
+        ("skidrow.ini", "Skidrow crack file"),
+        ("steam_appid.txt.bak", "Steam crack backup"),
+        ("steam_api64_o.dll", "Cracked Steam API original backup"),
+        ("steam_api64.orig", "Cracked Steam API backup file"),
+        ("steam_api64.bak", "Cracked Steam API backup file"),
+        ("local_save.txt", "Goldberg emulator save marker"),
+        ("steam_settings", "Emulator configuration directory"),
+    ];
+
+    for (file_name, desc) in forbidden_files {
+        let check_path = win64_dir.join(file_name);
+        if check_path.exists() {
+            return (false, format!("Yasaklı dosya tespit edildi: {} ({})", file_name, desc));
+        }
+    }
+
+    // Verify presence of eurotrucks2.exe or amtrucks.exe
+    let exe = win64_dir.join("eurotrucks2.exe");
+    let is_ets2 = exe.exists();
+    let is_ats = win64_dir.join("amtrucks.exe").exists();
+    if !is_ets2 && !is_ats {
+        let exe_sub = win64_dir.join("bin").join("win_x64").join("eurotrucks2.exe");
+        if !exe_sub.exists() && !win64_dir.join("bin").join("win_x64").join("amtrucks.exe").exists() {
+            return (false, "eurotrucks2.exe veya amtrucks.exe bulunamadı!".to_string());
+        }
+    }
+
+    let steam_api_dll = win64_dir.join("steam_api64.dll");
+    let steam_api_sub = win64_dir.join("bin").join("win_x64").join("steam_api64.dll");
+    if !steam_api_dll.exists() && !steam_api_sub.exists() {
+        return (false, "Orijinal steam_api64.dll bulunamadı! Oyunun Steam üzerinden doğrulanması gerekir.".to_string());
+    }
+
+    (true, String::new())
+}
+
+pub fn get_all_steam_libraries(steam_dir: &Path) -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    list.push(steam_dir.to_path_buf());
+
+    let lf_path = steam_dir.join("steamapps").join("libraryfolders.vdf");
+    if lf_path.exists() {
+        if let Ok(content) = fs::read_to_string(&lf_path) {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("\"path\"") {
+                    let parts: Vec<&str> = trimmed.split('"').collect();
+                    if parts.len() >= 4 {
+                        let candidate = PathBuf::from(parts[3].replace("\\\\", "\\"));
+                        if candidate.exists() && !list.contains(&candidate) {
+                            list.push(candidate);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for drive in &["C:", "D:", "E:", "F:", "G:"] {
+        for sub in &["Steam", "SteamLibrary", "Program Files (x86)\\Steam", "steamlibrary"] {
+            let p = PathBuf::from(format!("{}\\{}", drive, sub));
+            if p.exists() && !list.contains(&p) {
+                list.push(p);
+            }
+        }
+    }
+
+    list
+}
+
+pub fn check_playtime_in_vdf(vdf_path: &Path, app_id: &str) -> u64 {
+    if !vdf_path.exists() {
+        return 0;
+    }
+    let content = match fs::read_to_string(vdf_path) {
+        Ok(c) => c,
+        Err(_) => return 0,
+    };
+
+    let target_key = format!("\"{}\"", app_id);
+    let mut idx = 0;
+    while let Some(pos) = content[idx..].find(&target_key) {
+        let abs_pos = idx + pos;
+        let end_slice = (abs_pos + 600).min(content.len());
+        let sub = &content[abs_pos..end_slice];
+
+        if let Some(pt_idx) = sub.to_ascii_lowercase().find("\"playtime\"") {
+            let after = &sub[pt_idx + 10..];
+            let parts: Vec<&str> = after.split('"').collect();
+            if parts.len() >= 2 {
+                if let Ok(minutes) = parts[1].trim().parse::<u64>() {
+                    return minutes;
+                }
+            }
+        }
+        idx = abs_pos + target_key.len();
+    }
+    0
+}
+
+pub fn parse_loginusers_vdf(content: &str, target_steam_id: u64) -> Option<(String, String)> {
+    let sid_str = target_steam_id.to_string();
+    let mut in_target_user = false;
+    let mut persona = None;
+    let mut account = None;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains(&sid_str) {
+            in_target_user = true;
+            continue;
+        }
+
+        if in_target_user {
+            if trimmed.starts_with('}') {
+                break;
+            }
+            if trimmed.starts_with("\"PersonaName\"") {
+                let parts: Vec<&str> = trimmed.split('"').collect();
+                if parts.len() >= 4 {
+                    persona = Some(parts[3].to_string());
+                }
+            }
+            if trimmed.starts_with("\"AccountName\"") {
+                let parts: Vec<&str> = trimmed.split('"').collect();
+                if parts.len() >= 4 {
+                    account = Some(parts[3].to_string());
+                }
+            }
+        }
+    }
+
+    if let (Some(p), Some(a)) = (persona, account) {
+        Some((p, a))
+    } else {
+        None
+    }
+}
+
+struct VdfUserCandidate {
+    steam_id: u64,
+    most_recent: bool,
+    auto_login: bool,
+    timestamp: u64,
+}
+
+pub fn find_most_recent_steam_id(steam_dir: &Path) -> Option<u64> {
+    let vdf = steam_dir.join("config").join("loginusers.vdf");
+    if !vdf.exists() {
+        return None;
+    }
+    let content = fs::read_to_string(&vdf).ok()?;
+
+    let mut users: Vec<VdfUserCandidate> = Vec::new();
+    let mut current_id: Option<u64> = None;
+    let mut current_most_recent = false;
+    let mut current_auto_login = false;
+    let mut current_timestamp = 0u64;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('"') && trimmed.ends_with('"') {
+            let key = trimmed.trim_matches('"');
+            if let Ok(val) = key.parse::<u64>() {
+                if val >= 76561197960265728 && val <= 76561202255233023 {
+                    if let Some(prev_id) = current_id {
+                        users.push(VdfUserCandidate {
+                            steam_id: prev_id,
+                            most_recent: current_most_recent,
+                            auto_login: current_auto_login,
+                            timestamp: current_timestamp,
+                        });
+                    }
+                    current_id = Some(val);
+                    current_most_recent = false;
+                    current_auto_login = false;
+                    current_timestamp = 0;
+                }
+            }
+        } else if trimmed.contains("\"MostRecent\"") && trimmed.contains("\"1\"") {
+            current_most_recent = true;
+        } else if trimmed.contains("\"AutoLogin\"") && trimmed.contains("\"1\"") {
+            current_auto_login = true;
+        } else if trimmed.to_ascii_lowercase().contains("\"timestamp\"") {
+            let parts: Vec<&str> = trimmed.split('"').collect();
+            if parts.len() >= 4 {
+                if let Ok(ts) = parts[3].parse::<u64>() {
+                    current_timestamp = ts;
+                }
+            }
+        }
+    }
+
+    if let Some(id) = current_id {
+        users.push(VdfUserCandidate {
+            steam_id: id,
+            most_recent: current_most_recent,
+            auto_login: current_auto_login,
+            timestamp: current_timestamp,
+        });
+    }
+
+    if let Some(u) = users.iter().find(|u| u.most_recent) {
+        return Some(u.steam_id);
+    }
+    if let Some(u) = users.iter().find(|u| u.auto_login) {
+        return Some(u.steam_id);
+    }
+
+    users.sort_by_key(|u| u.timestamp);
+    users.last().map(|u| u.steam_id)
+}

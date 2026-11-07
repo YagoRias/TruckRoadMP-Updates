@@ -89,6 +89,22 @@ public:
     bool is_modal_open() const {
         return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal;
     }
+
+    // F12 Streamer / Cinematic Mode
+    bool is_streamer_mode() const { return m_streamer_mode; }
+    void toggle_streamer_mode() {
+        m_streamer_mode = !m_streamer_mode;
+        m_streamer_toast_until_tick = GetTickCount64() + 2500;
+        m_streamer_toast_text = m_streamer_mode 
+            ? "[YAYINCI MODU: AKTIF (Arayuz Gizlendi - F12)]"
+            : "[YAYINCI MODU: DEVRE DISI (Arayuz Gorunur - F12)]";
+    }
+
+    // Disconnect / Kick Alert Toast
+    void show_disconnect_alert(const std::string& reason) {
+        m_disconnect_alert_text = reason;
+        m_disconnect_alert_until_tick = GetTickCount64() + 8000;
+    }
     void close_all_modals() {
         m_show_report_modal = false;
         m_show_dispatcher_modal = false;
@@ -260,6 +276,15 @@ private:
     int m_selected_audio_device_idx = 0;
     bool m_audio_devices_scanned = false;
     void refresh_audio_devices();
+
+    // F12 Streamer / Cinematic Mode State
+    bool m_streamer_mode = false;
+    uint64_t m_streamer_toast_until_tick = 0;
+    std::string m_streamer_toast_text;
+
+    // Disconnect / Kick Alert Toast State
+    std::string m_disconnect_alert_text;
+    uint64_t m_disconnect_alert_until_tick = 0;
 };
 
 } // namespace TruckRoad

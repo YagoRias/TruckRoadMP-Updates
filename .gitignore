@@ -9,6 +9,8 @@ node_modules/
 /launcher-gui/node_modules/
 /launcher-gui/dist/
 **/.launcher_cache/
+*.WebView2/
+*.exe.WebView2/
 
 # Logs
 *.log
