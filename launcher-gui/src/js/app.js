@@ -11,7 +11,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderNewsCards('newsContainer');
     renderServerCards('serversContainer');
     renderEvents();
-    renderVersions();
 
     // Start services
     initSettings();
@@ -67,11 +66,6 @@ function initTabRouting() {
             }
 
             if (target === 'mods') {
-                const ets2ltFrame = document.getElementById('ets2ltFrame');
-                if (ets2ltFrame && (ets2ltFrame.src === 'about:blank' || !ets2ltFrame.src || ets2ltFrame.src.endsWith('about:blank'))) {
-                    const realSrc = ets2ltFrame.getAttribute('data-src') || 'https://ets2.lt/';
-                    ets2ltFrame.src = realSrc;
-                }
                 if (typeof refreshInstalledMods === 'function') {
                     refreshInstalledMods().then(() => {
                         if (typeof renderInstalledModsUI === 'function') renderInstalledModsUI();
@@ -511,62 +505,6 @@ window.handleEventRsvp = function (eventId, eventTitle) {
     }
 };
 
-function renderVersions() {
-    const container = document.getElementById('versionsListContainer');
-    if (!container) return;
-
-    const VERSIONS = [
-        {
-            ver: 'v0.2.3-release',
-            date: 'Kasım 2026 (Güncel)',
-            isCurrent: true,
-            notes: [
-                '500m Mutlak İzolasyon: 500 metre menzilin dışındaki oyuncular haritada/radarda görünmez, TAB menüsünde listelenmez ve telsizde asla duyulmaz.',
-                'SCS Telemetri Eklentisi (scs-telemetry.dll): Başlatıcı tarafından tüm Steam kütüphaneleri taranarak ETS2 bin/win_x64/plugins/ klasörüne tam otomatik yüklenir.',
-                'CB Telsiz Mesafe Ses Sönümlemesi: Gerçekçi telsiz akustik azalması ve 500m mutlak sessizlik kesimi.',
-                'Sunucu Dar Faz (Narrowphase) AOI Filtresi: 500m dışındaki oyunculara gereksiz paket gönderimi engellenerek CPU ve bant genişliği optimize edildi.',
-                '130 km/s sunucu hız limiti ve sunucu yetkili anti-cheat koruması.'
-            ]
-        },
-        {
-            ver: 'v0.2.0-beta',
-            date: 'Kasım 2026',
-            isCurrent: false,
-            notes: [
-                'Yeni v0.2.0 Beta sürümü yayınlandı.',
-                'Tüm yapay zeka sesleri yerine gerçek tır havalı freni, Scania V8 motor marşı ve telsiz mandal sesleri entegre edildi.',
-                'DirectX 11 ImGui arayüzü eklendi (TAB Oyuncu Listesi, Chat kutusu).',
-                'Rust tabanlı 60 Hz ultra-akıcı tick Dedicated Server motoru tamamlandı (16.6ms gecikmesiz senkron).',
-                'SCS Telemetry SDK shared memory okuyucu entegre edildi.'
-            ]
-        },
-        {
-            ver: 'v0.1.0-alpha',
-            date: 'Kasım 2026',
-            isCurrent: false,
-            notes: [
-                'İlk çekirdek alfa prototipi test edildi.',
-                'UDP ikili paket protokolü standartlaştırıldı.'
-            ]
-        }
-    ];
-
-    container.innerHTML = VERSIONS.map(v => `
-        <div class="settings-group">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-                <div style="font-size:16px; font-weight:800; color:#fff;">
-                    ${v.ver} 
-                    ${v.isCurrent ? '<span style="background:var(--accent-red); color:#fff; font-size:10px; padding:2px 8px; border-radius:4px; margin-left:8px;">YÜKLÜ SÜRÜM</span>' : ''}
-                </div>
-                <div style="font-size:12px; color:var(--text-muted);">${v.date}</div>
-            </div>
-            <ul style="margin-left:20px; color:var(--text-main); font-size:13px; line-height:1.7;">
-                ${v.notes.map(n => `<li>${n}</li>`).join('')}
-            </ul>
-        </div>
-    `).join('');
-}
-
 // --------------------------------------------------------------------------
 // Real Driver Takograf & Trip Computer Tracking
 // --------------------------------------------------------------------------
@@ -589,8 +527,8 @@ function updateDriverStatsUI(stats) {
     const todayEl = document.getElementById('statTodayPlay');
     const weekEl = document.getElementById('statWeekPlay');
     const monthEl = document.getElementById('statMonthPlay');
-    const monthKmEl = document.getElementById('statMonthDistanceKm') || document.getElementById('statDistanceKm');
-    const sessionKmEl = document.getElementById('statSessionDistanceKm') || document.getElementById('statEarningsEuro');
+    const monthKmEl = document.getElementById('statMonthDistanceKm');
+    const sessionKmEl = document.getElementById('statSessionDistanceKm');
     const statusDot = document.getElementById('tripStatusDot');
     const statusLabel = document.getElementById('tripStatusLabel');
 

@@ -2,21 +2,22 @@
 
 const NEWS_DATA = [
     {
-        id: 'alpha-launch',
-        tag: 'YENİ SÜRÜM',
-        title: 'TruckRoadMP v0.2.0 Beta - Türkiye & Avrupa Yayında!',
-        snippet: '60 Hz ultra yüksek hızlı E-Spor sunucu motoru, kesintisiz ProMods 2.70 haritası ve Türkiye özel konvoy altyapısıyla yola çıkmaya hazır mısınız?',
-        date: '6 Kasım 2026',
+        id: 'release-v032',
+        tag: 'GÜNCEL SÜRÜM',
+        title: 'TruckRoadMP v0.3.2 Yayında: Özel Sürücü Etiketleri & Canlı Ping Göstergesi!',
+        snippet: 'DirectX 11 TAB menüsünde ve 3D tır isimliklerinde serbest etiket tanımlama, dinamik renk kodlamalı canlı ping ve Avrupa Dedicated sunucu altyapısıyla yola çıkın!',
+        date: '8 Kasım 2026',
         author: 'TruckRoad Geliştirici Ekibi',
         fullText: `
-            <p>Aylardır üzerinde titizlikle çalıştığımız bağımsız çok oyunculu platformumuz <strong>TruckRoadMP</strong>'nin v0.2.0 Beta sürümünü duyurmaktan büyük mutluluk duyuyoruz!</p>
+            <p>TruckRoadMP topluluğunun beklediği <strong>v0.3.2 Üretim Sürümü</strong> resmi olarak yayınlandı!</p>
             <br>
-            <p><strong>TruckRoadMP Neler Getiriyor?</strong></p>
+            <p><strong>v0.3.2 ile Gelen Yenilikler & İyileştirmeler:</strong></p>
             <ul style="margin-left: 20px; line-height: 1.8;">
-                <li><strong>60 Hz E-Spor Seviyesi Yüksek Tick Senkronizasyonu (16.6ms):</strong> SCS Telemetry SDK üzerinden doğrudan okunan 60 Hz veri akışı ile tırlarda senkronizasyon kayması, sıçrama veya gecikme kesinlikle yaşanmaz; 60 FPS monitör yenileme hızıyla birebir senkronize çalışır.</li>
-                <li><strong>Gelişmiş Alan Bölümleme (500m Grid AOI):</strong> Sunucumuz haritayı 500 metrelik dinamik hücrelere böler; sadece yakınınızdaki araçlar yüksek öncelikle senkronize edilir.</li>
-                <li><strong>DirectX 11 Entegre Arayüz:</strong> Oyundan çıkmadan TAB tuşu ile çevredeki sürücüleri görebilir, mesafe ve hızlarını takip edebilir, canlı sohbet yapabilirsiniz.</li>
-                <li><strong>Tam ProMods & DLC Uyumu:</strong> Avrupa ve Türkiye harita paketleri ile %100 uyumluluk.</li>
+                <li><strong>Özel Sürücü Etiketi (Custom Driver Tag):</strong> Oyuncular artık herhangi bir VTC şartı olmaksızın diledikleri etiketi (örn: [TRMP], [KAPLAN], [V8], [TÜRKİYE]) serbestçe yazabilir, istedikleri özel rengi (Mavi, Yeşil, Altın, Kırmızı, Mor vb.) seçebilirler.</li>
+                <li><strong>3D Tır Üstü İsimlikte Renkli Tag:</strong> Karşıdan veya arkadan yaklaşan tüm sürücülerin tırları üzerinde kendi seçtikleri özel etiket, belirledikleri parlayan renkle anlık olarak gösterilir.</li>
+                <li><strong>Canlı Ping & Renk Kodlaması:</strong> TAB menüsünde hem sizin hem de çevrenizdeki tüm sürücülerin anlık sunucu gecikmesi yeşil (&lt;80ms), sarı (80-140ms) ve kırmızı (&gt;140ms) renklerle hassas olarak listelenir.</li>
+                <li><strong>Dedicated HidenCloud Sunucu (olivia.hidencloud.com:24699):</strong> 60 Hz yüksek tick oranlı, sıfır gecikmeli Dedicated sunucumuz Avrupa lokasyonunda 7/24 kesintisiz hizmet vermektedir.</li>
+                <li><strong>CB Telsiz & Hızlı Yük Dağıtıcı:</strong> Kanal 19 üzerinden 500 metre menzilli gerçek telsiz mandal sesleri ve tek tıkla konvoy yük rotası eşitleme özellikleri devrededir.</li>
             </ul>
         `
     },

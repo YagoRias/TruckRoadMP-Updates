@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use truckroad_shared::crypto::{self, MASTER_SECRET};
+use truckroad_shared::crypto;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -258,7 +258,8 @@ fn handle_create_ticket(args: &[String]) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let ticket = crypto::create_ticket(MASTER_SECRET, steam_id, &username, now);
+    let secret = crypto::get_effective_master_secret();
+    let ticket = crypto::create_ticket(&secret, steam_id, &username, now);
     println!(
         "{{\"success\":true,\"ticket\":\"{}\",\"steam_id\":\"{}\",\"username\":\"{}\",\"created_at\":{}}}",
         ticket, steam_id, escape_json(&username), now
@@ -286,7 +287,8 @@ fn handle_verify_ticket(args: &[String]) {
         }
     }
 
-    match crypto::verify_ticket(MASTER_SECRET, &ticket, steam_id, &username, 600) {
+    let secret = crypto::get_effective_master_secret();
+    match crypto::verify_ticket(&secret, &ticket, steam_id, &username, 600) {
         Ok(()) => {
             println!("{{\"valid\":true,\"steam_id\":\"{}\",\"username\":\"{}\"}}", steam_id, escape_json(&username));
         }

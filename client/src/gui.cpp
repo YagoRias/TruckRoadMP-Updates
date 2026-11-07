@@ -217,8 +217,112 @@ void GuiOverlay::initialize() {
 
 void GuiOverlay::set_driver_name(const std::string& name) {
     if (!name.empty()) {
+        if (name.front() == '[') {
+            size_t close = name.find(']');
+            if (close != std::string::npos) {
+                std::string tag = name.substr(1, close - 1);
+                std::string raw = name.substr(close + 1);
+                size_t first = raw.find_first_not_of(" ");
+                if (first != std::string::npos) raw = raw.substr(first);
+                strncpy_s(m_custom_tag, tag.c_str(), sizeof(m_custom_tag) - 1);
+                strncpy_s(m_tag_input_buffer, tag.c_str(), sizeof(m_tag_input_buffer) - 1);
+                strncpy_s(m_raw_player_name, raw.c_str(), sizeof(m_raw_player_name) - 1);
+            } else {
+                strncpy_s(m_raw_player_name, name.c_str(), sizeof(m_raw_player_name) - 1);
+            }
+        } else {
+            strncpy_s(m_raw_player_name, name.c_str(), sizeof(m_raw_player_name) - 1);
+        }
         strncpy_s(m_driver_name, name.c_str(), sizeof(m_driver_name) - 1);
+        load_custom_tag_preferences();
     }
+}
+
+void GuiOverlay::load_custom_tag_preferences() {
+    std::ifstream ifs("trmp_tag.json");
+    if (!ifs.is_open()) return;
+    std::string line;
+    std::string loaded_tag;
+    float r = 0.35f, g = 0.85f, b = 1.0f;
+    bool has_color = false;
+    while (std::getline(ifs, line)) {
+        if (line.find("\"tag\":") != std::string::npos) {
+            size_t q1 = line.find('"', line.find("\"tag\":") + 6);
+            if (q1 != std::string::npos) {
+                size_t q2 = line.find('"', q1 + 1);
+                if (q2 != std::string::npos) {
+                    loaded_tag = line.substr(q1 + 1, q2 - q1 - 1);
+                }
+            }
+        } else if (line.find("\"color_r\":") != std::string::npos) {
+            size_t col = line.find(':');
+            if (col != std::string::npos) {
+                try { r = std::stof(line.substr(col + 1)); has_color = true; } catch (...) {}
+            }
+        } else if (line.find("\"color_g\":") != std::string::npos) {
+            size_t col = line.find(':');
+            if (col != std::string::npos) {
+                try { g = std::stof(line.substr(col + 1)); } catch (...) {}
+            }
+        } else if (line.find("\"color_b\":") != std::string::npos) {
+            size_t col = line.find(':');
+            if (col != std::string::npos) {
+                try { b = std::stof(line.substr(col + 1)); } catch (...) {}
+            }
+        }
+    }
+    if (!loaded_tag.empty()) {
+        strncpy_s(m_custom_tag, loaded_tag.c_str(), sizeof(m_custom_tag) - 1);
+        strncpy_s(m_tag_input_buffer, loaded_tag.c_str(), sizeof(m_tag_input_buffer) - 1);
+        std::string full_name = "[" + loaded_tag + "] " + std::string(m_raw_player_name);
+        strncpy_s(m_driver_name, full_name.c_str(), sizeof(m_driver_name) - 1);
+    }
+    if (has_color) {
+        m_custom_tag_color = ImVec4(r, g, b, 1.0f);
+        m_has_custom_tag_color = true;
+    }
+}
+
+void GuiOverlay::save_custom_tag_preferences() {
+    std::ofstream ofs("trmp_tag.json");
+    if (!ofs.is_open()) return;
+    ofs << "{\n";
+    ofs << "  \"tag\": \"" << m_custom_tag << "\",\n";
+    ofs << "  \"color_r\": " << m_custom_tag_color.x << ",\n";
+    ofs << "  \"color_g\": " << m_custom_tag_color.y << ",\n";
+    ofs << "  \"color_b\": " << m_custom_tag_color.z << "\n";
+    ofs << "}\n";
+}
+
+void GuiOverlay::set_custom_tag(const std::string& tag, const ImVec4& color) {
+    std::string clean = tag;
+    size_t f = clean.find_first_not_of(" []");
+    if (f != std::string::npos) clean = clean.substr(f);
+    else clean.clear();
+    size_t l = clean.find_last_not_of(" []");
+    if (l != std::string::npos) clean = clean.substr(0, l + 1);
+    else clean.clear();
+
+    strncpy_s(m_custom_tag, clean.c_str(), sizeof(m_custom_tag) - 1);
+    strncpy_s(m_tag_input_buffer, clean.c_str(), sizeof(m_tag_input_buffer) - 1);
+    m_custom_tag_color = color;
+    m_has_custom_tag_color = true;
+
+    if (!clean.empty()) {
+        std::string full = "[" + clean + "] " + std::string(m_raw_player_name);
+        strncpy_s(m_driver_name, full.c_str(), sizeof(m_driver_name) - 1);
+    } else {
+        strncpy_s(m_driver_name, m_raw_player_name, sizeof(m_driver_name) - 1);
+    }
+    save_custom_tag_preferences();
+}
+
+void GuiOverlay::remove_custom_tag() {
+    m_custom_tag[0] = '\0';
+    m_tag_input_buffer[0] = '\0';
+    m_has_custom_tag_color = false;
+    strncpy_s(m_driver_name, m_raw_player_name, sizeof(m_driver_name) - 1);
+    save_custom_tag_preferences();
 }
 
 void GuiOverlay::set_server_target(const std::string& host, uint16_t port) {
@@ -386,6 +490,10 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
 
     if (m_show_history_modal) {
         render_history_modal(net);
+    }
+
+    if (m_show_tag_modal) {
+        render_tag_modal(net);
     }
 
     render_chat_window(net);
@@ -654,8 +762,12 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
 
             ImGui::TableSetColumnIndex(1);
             ParsedDriverName pLocal = ParseDriverTagAndName(m_driver_name);
+            if (m_has_custom_tag_color) {
+                pLocal.tag_color = m_custom_tag_color;
+            }
             if (!pLocal.tag.empty()) {
-                ImGui::TextColored(pLocal.tag_color, "%s", pLocal.tag.c_str());
+                std::string tag_display = "[" + pLocal.tag + "]";
+                ImGui::TextColored(pLocal.tag_color, "%s", tag_display.c_str());
                 ImGui::SameLine();
                 ImGui::Text("%s", pLocal.name.c_str());
             } else {
@@ -672,7 +784,14 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
             ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "VAC");
 
             ImGui::TableSetColumnIndex(3);
-            ImGui::TextDisabled("%u ms", net.get_ping_ms());
+            uint32_t local_ping = net.get_ping_ms();
+            if (local_ping < 80) {
+                ImGui::TextColored(ImVec4(0.35f, 0.92f, 0.45f, 1.0f), "%u ms", local_ping);
+            } else if (local_ping < 140) {
+                ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.30f, 1.0f), "%u ms", local_ping);
+            } else {
+                ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%u ms", local_ping);
+            }
 
             ImGui::TableSetColumnIndex(4);
             ImGui::TextDisabled("%s", loc("yerel", "local"));
@@ -702,7 +821,8 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
                 ImGui::TableSetColumnIndex(1);
                 ParsedDriverName pRemote = ParseDriverTagAndName(p.name);
                 if (!pRemote.tag.empty()) {
-                    ImGui::TextColored(pRemote.tag_color, "%s", pRemote.tag.c_str());
+                    std::string tag_display = "[" + pRemote.tag + "]";
+                    ImGui::TextColored(pRemote.tag_color, "%s", tag_display.c_str());
                     ImGui::SameLine();
                     ImGui::Text("%s", pRemote.name.c_str());
                 } else {
@@ -723,11 +843,11 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
                 ImGui::TableSetColumnIndex(3);
                 uint32_t ping_val = p.ping_ms ? p.ping_ms : 67;
                 if (ping_val < 80) {
-                    ImGui::TextDisabled("%u ms", ping_val);
+                    ImGui::TextColored(ImVec4(0.35f, 0.92f, 0.45f, 1.0f), "%u ms", ping_val);
                 } else if (ping_val < 140) {
-                    ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.3f, 1.0f), "%u ms", ping_val);
+                    ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.30f, 1.0f), "%u ms", ping_val);
                 } else {
-                    ImGui::TextColored(ImVec4(0.95f, 0.4f, 0.4f, 1.0f), "%u ms", ping_val);
+                    ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%u ms", ping_val);
                 }
 
                 ImGui::TableSetColumnIndex(4);
@@ -752,7 +872,7 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.25f, 0.25f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.60f, 0.12f, 0.12f, 1.0f));
 
-        ImVec2 btn_sz(62.0f, 26.0f);
+        ImVec2 btn_sz(64.0f, 26.0f);
 
         // 1. Settings (Ayarlar) - Replaces F11 completely
         if (ImGui::Button(loc("AYARLAR", "SETTINGS"), btn_sz)) {
@@ -761,32 +881,39 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Oyun & Iletisim Ayarlari (Ses, Telsiz, Grafik LOD, GPS, Sunucu)", "Game & Comms Settings (Audio, Radio, Graphics LOD, GPS, Server)"));
 
-        ImGui::SameLine(0.0f, 6.0f);
-        // 2. Reports & History (Raporlar & Geçmiş)
+        ImGui::SameLine(0.0f, 5.0f);
+        // 2. Custom Tag (Etiket Ayarla)
+        if (ImGui::Button(loc("TAG", "TAG"), btn_sz)) {
+            toggle_tag_modal();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Surucu Etiketi & Renk Ayarlari (Orn: [TRMP], [KAPLAN])", "Driver Custom Tag & Color Settings (e.g. [TRMP], [KAPLAN])"));
+
+        ImGui::SameLine(0.0f, 5.0f);
+        // 3. Reports & History (Raporlar & Gecmis)
         if (ImGui::Button(loc("RAPOR", "REPORT"), btn_sz)) {
             m_show_history_modal = !m_show_history_modal;
             if (m_show_history_modal) m_cursor_mode = true;
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Olay Raporlari ve Surucu Gecmisi", "Incident Reports & Driver History"));
 
-        ImGui::SameLine(0.0f, 6.0f);
-        // 3. Freight Job Dispatcher (Yük Alma)
+        ImGui::SameLine(0.0f, 5.0f);
+        // 4. Freight Job Dispatcher (Yuk Alma)
         if (ImGui::Button(loc("YUK AL", "DISPATCH"), btn_sz)) {
             m_show_dispatcher_modal = !m_show_dispatcher_modal;
             if (m_show_dispatcher_modal) m_cursor_mode = true;
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Lojistik Dagitici & Sirket Yuk Alma Merkezi", "Freight Dispatcher & Job Cargo Hub"));
 
-        ImGui::SameLine(0.0f, 6.0f);
-        // 4. Admin View (Admin & Moderasyon Paneli)
+        ImGui::SameLine(0.0f, 5.0f);
+        // 5. Admin View (Admin & Moderasyon Paneli)
         if (ImGui::Button(loc("ADMIN", "ADMIN"), btn_sz)) {
             toggle_admin();
             if (m_show_admin_modal) m_cursor_mode = true;
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Admin & Moderasyon Paneli (Raporlar, Demo Replay, Ceza Sistemi)", "Admin & Moderation Panel (Reports, Demo Replay, Punishments)"));
 
-        ImGui::SameLine(0.0f, 6.0f);
-        // 5. Profile / Actions
+        ImGui::SameLine(0.0f, 5.0f);
+        // 6. Profile / Actions
         if (ImGui::Button(loc("PROFIL", "PROFILE"), btn_sz)) {
             m_selected_server_id = net.get_local_player_id();
             m_selected_steam_id = net.get_steam_id();
@@ -862,6 +989,16 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
                 m_cursor_mode = true;
             }
             ImGui::PopStyleColor();
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.75f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.55f, 0.88f, 1.0f));
+            if (ImGui::Button(loc("[ETIKET] Surucu Etiketini Duzenle (Custom Tag)", "[TAG] Edit Driver Custom Tag"), ImVec2(-1, 28))) {
+                m_show_tag_modal = true;
+                m_show_context_popup = false;
+                m_cursor_mode = true;
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::Spacing();
         }
 
         // 2. TruckRoad ID Kopyala
@@ -1874,6 +2011,120 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
     ImGui::End();
 }
 
+void GuiOverlay::render_tag_modal(NetworkClient& net) {
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(430.0f, 380.0f), ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize;
+
+    if (ImGui::Begin(loc("Surucu Etiketi Ayarlari (Custom Tag)", "Custom Driver Tag Settings"), &m_show_tag_modal, flags)) {
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", loc("Oyuncu Etiketinizi Belirleyin", "Customize Your Driver Tag"));
+        ImGui::TextDisabled("%s", loc("Tirin ustundeki 3D isimlikte ve TAB menusunde adinizin yaninda gorunur.", "Visible above your truck in 3D and beside your name in TAB menu."));
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        ImGui::Text("%s:", loc("Etiket Metni (Orn: TRMP, KAPLAN, V8, TURKIYE)", "Tag Text (e.g. TRMP, KAPLAN, V8)"));
+        ImGui::PushItemWidth(-1);
+        ImGui::InputTextWithHint("##CustomTagInput", loc("Ornek: TRMP", "e.g. TRMP"), m_tag_input_buffer, sizeof(m_tag_input_buffer));
+        ImGui::PopItemWidth();
+
+        ImGui::Spacing();
+        ImGui::Text("%s:", loc("Etiket Rengi Secimi", "Choose Tag Color"));
+
+        // Preset color buttons
+        struct ColorPreset { const char* label; ImVec4 color; };
+        static const ColorPreset presets[] = {
+            { "Mavi",    ImVec4(0.35f, 0.85f, 1.00f, 1.0f) },
+            { "Yesil",   ImVec4(0.25f, 0.92f, 0.45f, 1.0f) },
+            { "Altin",   ImVec4(1.00f, 0.70f, 0.20f, 1.0f) },
+            { "Kirmizi", ImVec4(0.95f, 0.30f, 0.30f, 1.0f) },
+            { "Mor",     ImVec4(0.85f, 0.45f, 0.95f, 1.0f) },
+            { "Beyaz",   ImVec4(0.95f, 0.95f, 0.95f, 1.0f) },
+        };
+
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button, presets[i].color);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(presets[i].color.x * 1.1f, presets[i].color.y * 1.1f, presets[i].color.z * 1.1f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, presets[i].color);
+            char btn_id[32];
+            snprintf(btn_id, sizeof(btn_id), "##Preset%d", i);
+            if (ImGui::Button(btn_id, ImVec2(54.0f, 22.0f))) {
+                m_custom_tag_color = presets[i].color;
+                m_has_custom_tag_color = true;
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", presets[i].label);
+        }
+
+        ImGui::Spacing();
+        ImGui::ColorEdit3(loc("Ozel Renk", "Custom Color"), (float*)&m_custom_tag_color, ImGuiColorEditFlags_NoInputs);
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        // Live Preview Box
+        ImGui::Text("%s:", loc("Canli Onizleme", "Live Preview"));
+        std::string preview_tag = m_tag_input_buffer;
+        size_t f = preview_tag.find_first_not_of(" []");
+        if (f != std::string::npos) preview_tag = preview_tag.substr(f);
+        else preview_tag.clear();
+        size_t l = preview_tag.find_last_not_of(" []");
+        if (l != std::string::npos) preview_tag = preview_tag.substr(0, l + 1);
+        else preview_tag.clear();
+
+        ImGui::BeginChild("##TagPreviewChild", ImVec2(-1, 38.0f), true);
+        if (!preview_tag.empty()) {
+            std::string preview_display = "[" + preview_tag + "]";
+            ImGui::TextColored(m_custom_tag_color, "%s", preview_display.c_str());
+            ImGui::SameLine();
+            ImGui::Text("%s", m_raw_player_name);
+        } else {
+            ImGui::TextColored(ImVec4(0.95f, 0.90f, 0.40f, 1.0f), "%s", m_raw_player_name);
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Action Buttons
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.65f, 0.32f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.78f, 0.40f, 1.0f));
+        if (ImGui::Button(loc("[KAYDET & UYGULA]", "[SAVE & APPLY]"), ImVec2(185.0f, 30.0f))) {
+            set_custom_tag(preview_tag, m_custom_tag_color);
+            net.set_player_name(m_driver_name);
+            net.add_local_system_chat(loc(
+                "[TruckRoad] Surucu etiketiniz basariyla kaydedildi: [" + preview_tag + "]",
+                "[TruckRoad] Custom driver tag successfully applied: [" + preview_tag + "]"
+            ));
+            m_show_tag_modal = false;
+            if (!m_show_tab) m_cursor_mode = false;
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.20f, 0.20f, 0.85f));
+        if (ImGui::Button(loc("[ETIKETI KALDIR]", "[REMOVE TAG]"), ImVec2(120.0f, 30.0f))) {
+            remove_custom_tag();
+            net.set_player_name(m_driver_name);
+            net.add_local_system_chat(loc("[TruckRoad] Surucu etiketiniz kaldirildi.", "[TruckRoad] Custom driver tag removed."));
+            m_show_tag_modal = false;
+            if (!m_show_tab) m_cursor_mode = false;
+        }
+        ImGui::PopStyleColor();
+
+        ImGui::SameLine();
+        if (ImGui::Button(loc("Kapat", "Close"), ImVec2(-1, 30.0f))) {
+            m_show_tag_modal = false;
+            if (!m_show_tab) m_cursor_mode = false;
+        }
+    }
+    ImGui::End();
+}
+
 void GuiOverlay::render_chat_window(NetworkClient& net) {
     ImVec2 main_size = ImGui::GetMainViewport()->Size;
 
@@ -2716,29 +2967,46 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 
                 bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
 
-                char tag_buf[128];
-                if (is_talking) {
-                    snprintf(tag_buf, sizeof(tag_buf), "[TX] %s (#%u)  |  %.0f m  |  %.0f km/h",
-                             p.name.c_str(), p.id, p.distance_m, p.last_sync.speed_kph);
-                } else {
-                    snprintf(tag_buf, sizeof(tag_buf), "%s (#%u)  |  %.0f m  |  %.0f km/h",
-                             p.name.c_str(), p.id, p.distance_m, p.last_sync.speed_kph);
-                }
+                ParsedDriverName parsed = ParseDriverTagAndName(p.name);
+                std::string tx_prefix = is_talking ? "[TX] " : "";
+                std::string tag_str = (!parsed.tag.empty()) ? ("[" + parsed.tag + "] ") : "";
+                std::string info_str = parsed.name + " (#" + std::to_string(p.id) + ")  |  " +
+                                       std::to_string(static_cast<int>(p.distance_m)) + " m  |  " +
+                                       std::to_string(static_cast<int>(p.last_sync.speed_kph)) + " km/h";
 
-                ImVec2 sz = ImGui::CalcTextSize(tag_buf);
+                ImVec2 sz_tx = is_talking ? ImGui::CalcTextSize(tx_prefix.c_str()) : ImVec2(0.0f, 0.0f);
+                ImVec2 sz_tag = (!tag_str.empty()) ? ImGui::CalcTextSize(tag_str.c_str()) : ImVec2(0.0f, 0.0f);
+                ImVec2 sz_info = ImGui::CalcTextSize(info_str.c_str());
+
+                float total_w = sz_tx.x + sz_tag.x + sz_info.x;
+                float total_h = (std::max)({sz_tx.y, sz_tag.y, sz_info.y});
+
                 float pad = 7.0f;
-                ImVec2 b_min(proj_x - sz.x * 0.5f - pad, proj_y - sz.y * 0.5f - pad);
-                ImVec2 b_max(proj_x + sz.x * 0.5f + pad, proj_y + sz.y * 0.5f + pad);
+                ImVec2 b_min(proj_x - total_w * 0.5f - pad, proj_y - total_h * 0.5f - pad);
+                ImVec2 b_max(proj_x + total_w * 0.5f + pad, proj_y + total_h * 0.5f + pad);
 
                 // Badge background & glowing border (Amber when speaking on CB Radio)
                 ImU32 border_col = is_talking ? IM_COL32(245, 158, 11, 240) : IM_COL32(14, 165, 233, 200);
                 draw->AddRectFilled(b_min, b_max, IM_COL32(11, 19, 36, 225), 6.0f);
                 draw->AddRect(b_min, b_max, border_col, 6.0f, 0, is_talking ? 2.2f : 1.5f);
 
-                // Driver label
+                // Driver label: Segmented [TX] -> [TAG] -> Name | Dist | Speed
+                float cur_x = proj_x - total_w * 0.5f;
+                float cur_y = proj_y - total_h * 0.5f;
+
+                if (is_talking) {
+                    draw->AddText(ImVec2(cur_x, cur_y), IM_COL32(245, 158, 11, 255), tx_prefix.c_str());
+                    cur_x += sz_tx.x;
+                }
+
+                if (!tag_str.empty()) {
+                    ImU32 tag_col_u32 = ImGui::ColorConvertFloat4ToU32(parsed.tag_color);
+                    draw->AddText(ImVec2(cur_x, cur_y), tag_col_u32, tag_str.c_str());
+                    cur_x += sz_tag.x;
+                }
+
                 ImU32 text_col = is_talking ? IM_COL32(254, 243, 199, 255) : IM_COL32(248, 250, 252, 255);
-                draw->AddText(ImVec2(proj_x - sz.x * 0.5f, proj_y - sz.y * 0.5f),
-                              text_col, tag_buf);
+                draw->AddText(ImVec2(cur_x, cur_y), text_col, info_str.c_str());
 
                 // Pointer downward anchor arrow
                 draw->AddTriangleFilled(
@@ -2761,11 +3029,20 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             edge_y = std::max(margin, std::min(screen_h - margin, edge_y));
 
             bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
-            char edge_buf[64];
+            ParsedDriverName parsed_edge = ParseDriverTagAndName(p.name);
+            char edge_buf[96];
             if (is_talking) {
-                snprintf(edge_buf, sizeof(edge_buf), "[TX] %s (%.0fm)", p.name.c_str(), p.distance_m);
+                if (!parsed_edge.tag.empty()) {
+                    snprintf(edge_buf, sizeof(edge_buf), "[TX] [%s] %s (%.0fm)", parsed_edge.tag.c_str(), parsed_edge.name.c_str(), p.distance_m);
+                } else {
+                    snprintf(edge_buf, sizeof(edge_buf), "[TX] %s (%.0fm)", p.name.c_str(), p.distance_m);
+                }
             } else {
-                snprintf(edge_buf, sizeof(edge_buf), "%s (%.0fm)", p.name.c_str(), p.distance_m);
+                if (!parsed_edge.tag.empty()) {
+                    snprintf(edge_buf, sizeof(edge_buf), "[%s] %s (%.0fm)", parsed_edge.tag.c_str(), parsed_edge.name.c_str(), p.distance_m);
+                } else {
+                    snprintf(edge_buf, sizeof(edge_buf), "%s (%.0fm)", p.name.c_str(), p.distance_m);
+                }
             }
             ImVec2 esz = ImGui::CalcTextSize(edge_buf);
             ImVec2 eb_min(edge_x - esz.x * 0.5f - 5.0f, edge_y - esz.y * 0.5f - 4.0f);

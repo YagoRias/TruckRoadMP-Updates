@@ -39,6 +39,39 @@ extern "system" {
     fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
 }
 
+#[link(name = "bcrypt")]
+extern "system" {
+    fn BCryptGenRandom(
+        h_algorithm: *mut std::ffi::c_void,
+        pb_buffer: *mut u8,
+        cb_buffer: u32,
+        dw_flags: u32,
+    ) -> i32;
+}
+
+const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x00000002;
+
+pub fn generate_secure_salt() -> [u8; 16] {
+    let mut salt = [0u8; 16];
+    let res = unsafe {
+        BCryptGenRandom(
+            null_mut(),
+            salt.as_mut_ptr(),
+            salt.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if res != 0 {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let pid = std::process::id();
+        let ptr_val = &salt as *const _ as usize;
+        let mix = format!("{}:{}:{:016X}", now, pid, ptr_val);
+        let h = crypto::sha256(mix.as_bytes());
+        salt.copy_from_slice(&h[..16]);
+    }
+    salt
+}
+
 pub fn dpapi_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
     unsafe {
         let in_blob = DataBlob {
@@ -180,13 +213,7 @@ pub fn save_local_vault(vault: &AccountVault) {
 }
 
 pub fn hash_password(password: &str) -> (String, String) {
-    let mut salt = [0u8; 16];
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    for (i, b) in now.to_le_bytes().iter().enumerate() {
-        salt[i % 16] ^= b;
-    }
-    salt[0] ^= 0x54; // 'T'
-    salt[1] ^= 0x52; // 'R'
+    let salt = generate_secure_salt();
     let salt_hex = crypto::hex_encode(&salt);
     let combined = format!("{}:{}", salt_hex, password);
     let hash = crypto::sha256(combined.as_bytes());

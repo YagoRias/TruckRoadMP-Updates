@@ -4,6 +4,18 @@
 pub const MASTER_SECRET: &[u8] = b"TRMP-V3-RUST-SECRET-KEY-2026-ETS2-ULTRA-SECURE-KEY!";
 pub const TICKET_PREFIX: &str = "TRMP-V3-RUST-";
 
+/// Returns external secret from `TRMP_SERVER_SECRET` environment variable if configured,
+/// or falls back to the embedded default `MASTER_SECRET`.
+pub fn get_effective_master_secret() -> Vec<u8> {
+    if let Ok(env_sec) = std::env::var("TRMP_SERVER_SECRET") {
+        let trimmed = env_sec.trim();
+        if !trimmed.is_empty() {
+            return trimmed.as_bytes().to_vec();
+        }
+    }
+    MASTER_SECRET.to_vec()
+}
+
 // -----------------------------------------------------------------------------
 // Pure Rust SHA-256 (FIPS 180-4 standard)
 // -----------------------------------------------------------------------------

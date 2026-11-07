@@ -389,8 +389,9 @@ fn handle_packet(
                 // Ultra-Secure Cryptographic Ticket & Anti-Impersonation Protection
                 if status == HandshakeStatus::Ok {
                     if !req.session_ticket.is_empty() {
+                        let effective_secret = truckroad_shared::crypto::get_effective_master_secret();
                         if let Err(ticket_err) = truckroad_shared::crypto::verify_ticket(
-                            truckroad_shared::crypto::MASTER_SECRET,
+                            &effective_secret,
                             &req.session_ticket,
                             req.steam_id,
                             &req.player_name,

@@ -860,8 +860,8 @@ void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double 
         RemotePlayer bot;
         bot.id = 9999;
         bot.steam_id = 76561198999999999ULL;
-        bot.name = "TEST_ARKADAS [BOT]";
-        bot.tag = "TruckRoadMP";
+        bot.name = "[TRMP] TEST_ARKADAS";
+        bot.tag = "TRMP";
         bot.distance_m = dist;
         bot.ping_ms = 24;
         bot.is_muted = (m_muted_players.find(bot.id) != m_muted_players.end());

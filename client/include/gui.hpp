@@ -3,6 +3,7 @@
 #include "net_client.hpp"
 #include "telemetry.hpp"
 #include "voice_chat.hpp"
+#include "imgui.h"
 
 #include <string>
 #include <vector>
@@ -87,7 +88,7 @@ public:
     void toggle_cursor_mode() { m_cursor_mode = !m_cursor_mode; }
 
     bool is_modal_open() const {
-        return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal;
+        return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal || m_show_tag_modal;
     }
 
     // Language & Localization (TR / EN)
@@ -135,10 +136,21 @@ public:
         m_show_settings = false;
         m_show_context_popup = false;
         m_show_admin_modal = false;
+        m_show_tag_modal = false;
         if (!m_show_tab && !m_show_chat) {
             m_cursor_mode = false;
         }
     }
+
+    bool is_tag_modal_open() const { return m_show_tag_modal; }
+    void toggle_tag_modal() {
+        m_show_tag_modal = !m_show_tag_modal;
+        if (m_show_tag_modal) m_cursor_mode = true;
+    }
+    void set_custom_tag(const std::string& tag, const ImVec4& color);
+    void remove_custom_tag();
+    void load_custom_tag_preferences();
+    void save_custom_tag_preferences();
 
     bool is_admin_open() const { return m_show_admin_modal; }
     void toggle_admin() {
@@ -179,6 +191,7 @@ private:
     void render_dispatcher_modal(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_history_modal(NetworkClient& net);
     void render_admin_modal(NetworkClient& net);
+    void render_tag_modal(NetworkClient& net);
 
     bool m_show_tab = false;
     bool m_show_chat = false;
@@ -191,6 +204,7 @@ private:
     bool m_show_dispatcher_modal = false;
     bool m_show_history_modal = false;
     bool m_show_admin_modal = false;
+    bool m_show_tag_modal = false;
 
     // Selected player for context actions (Report, Copy ID, Steam Profile, Mute)
     uint32_t m_selected_server_id = 0;
@@ -262,7 +276,12 @@ private:
 
     char m_server_ip[64] = "olivia.hidencloud.com";
     int m_server_port = 24699;
-    char m_driver_name[32] = "Trucker_01";
+    char m_driver_name[64] = "Trucker_01";
+    char m_raw_player_name[64] = "Trucker_01";
+    char m_custom_tag[32] = "";
+    char m_tag_input_buffer[32] = "";
+    ImVec4 m_custom_tag_color = ImVec4(0.35f, 0.85f, 1.0f, 1.0f);
+    bool m_has_custom_tag_color = false;
 
     // In-Game DirectX 11 Settings (Sound, CB Radio, Graphics LOD, TAB Opacity)
     float m_lod_distance = 450.0f;

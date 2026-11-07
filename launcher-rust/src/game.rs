@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::types::{AppConfig, UserObject};
-use truckroad_shared::crypto::{self, MASTER_SECRET};
+use truckroad_shared::crypto;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -52,7 +52,8 @@ pub fn create_launch_ticket(user: &UserObject) -> String {
         .unwrap_or(76561198000000000);
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    crypto::create_ticket(MASTER_SECRET, sid, &user.username, now)
+    let secret = crypto::get_effective_master_secret();
+    crypto::create_ticket(&secret, sid, &user.username, now)
 }
 
 pub fn ensure_telemetry_installed(target_exe: &Path, root_dir: &Path) -> bool {
@@ -315,11 +316,12 @@ mod tests {
         let ticket = create_launch_ticket(&user);
         assert!(ticket.starts_with("TRMP-V3-RUST-"));
 
-        let verified = crypto::verify_ticket(MASTER_SECRET, &ticket, 76561198888313060, "YAGOME", 300);
+        let secret = crypto::get_effective_master_secret();
+        let verified = crypto::verify_ticket(&secret, &ticket, 76561198888313060, "YAGOME", 300);
         assert!(verified.is_ok());
 
         // Tampered ticket must fail
         let tampered = format!("{}X", ticket);
-        assert!(crypto::verify_ticket(MASTER_SECRET, &tampered, 76561198888313060, "YAGOME", 300).is_err());
+        assert!(crypto::verify_ticket(&secret, &tampered, 76561198888313060, "YAGOME", 300).is_err());
     }
 }

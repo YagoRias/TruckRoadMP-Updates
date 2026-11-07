@@ -88,6 +88,14 @@ public:
     uint32_t get_ping_ms() const { return m_ping_ms.load(); }
     std::string get_server_name() const { return m_server_name; }
     uint64_t get_steam_id() const { return m_steam_id; }
+    void set_player_name(const std::string& name) {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        m_player_name = name;
+    }
+    std::string get_player_name() const {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        return m_player_name;
+    }
     uint8_t get_tick_rate() const { return m_tick_rate.load(); }
     uint32_t get_sync_interval_us() const {
         uint8_t hz = m_tick_rate.load();
@@ -162,7 +170,7 @@ private:
     std::mutex m_send_mutex;
 
     std::thread m_worker_thread;
-    std::mutex m_players_mutex;
+    mutable std::mutex m_players_mutex;
     std::unordered_map<uint32_t, RemotePlayer> m_players;
 
     std::mutex m_ai_mutex;
