@@ -54,7 +54,8 @@ const translations = {
         opt_start_windows: 'Windows ile birlikte başlat',
         opt_discord_rpc: 'Discord Zengin Varlık (Discord RPC)',
         label_install_path: 'TruckRoadMP kurulum dizini:',
-        btn_browse: 'Araştır',
+        btn_browse: 'Gözat',
+        btn_open_folder: 'Klasörü Aç',
         btn_auto_detect: 'Otomatik',
 
         // Settings - Games
@@ -133,6 +134,7 @@ const translations = {
         opt_discord_rpc: 'Discord Rich Presence (RPC)',
         label_install_path: 'TruckRoadMP installation directory:',
         btn_browse: 'Browse',
+        btn_open_folder: 'Open Folder',
         btn_auto_detect: 'Auto Detect',
 
         // Settings - Games

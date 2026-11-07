@@ -24,7 +24,11 @@ window.setTheme = function(theme, notify = true) {
     }
 
     if (notify && typeof showToast === 'function') {
-        showToast(validTheme === 'light' ? 'Tema değiştirildi: Açık' : 'Tema değiştirildi: Karanlık');
+        const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+        const msg = validTheme === 'light' 
+            ? (isEn ? 'Theme changed: Light' : 'Tema değiştirildi: Açık') 
+            : (isEn ? 'Theme changed: Dark' : 'Tema değiştirildi: Karanlık');
+        showToast(msg);
     }
 };
 

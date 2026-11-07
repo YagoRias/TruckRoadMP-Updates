@@ -208,6 +208,16 @@ function initPlayButton() {
                 playBtn.classList.remove('loading');
                 playBtn.classList.add('in-game');
                 if (playText) playText.innerText = 'YOLDASIN';
+
+                // Check "close launcher on launch" preference
+                const chkClose = document.getElementById('toggleCloseOnLaunch');
+                const shouldClose = chkClose ? chkClose.checked : true;
+                if (shouldClose && window.api && window.api.closeWindow) {
+                    console.log('[Launcher]: Game is in-game. Closing launcher window in 1500ms...');
+                    setTimeout(() => {
+                        window.api.closeWindow();
+                    }, 1500);
+                }
             } else if (data.state === 'idle' || data.state === 'error') {
                 resetPlayButton();
                 if (data.state === 'error') {
@@ -719,202 +729,7 @@ window.openLauncherFolderUI = async function() {
     if (window.api && window.api.openLauncherFolder) await window.api.openLauncherFolder();
 };
 
-window.openAppDataFolderUI = async function() {
-    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-    if (window.api && window.api.openAppDataFolder) await window.api.openAppDataFolder();
-};
-
-window.openLogsFolderUI = async function() {
-    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-    if (window.api && window.api.openLogsFolder) await window.api.openLogsFolder();
-};
-
-window.saveSettingsFromUI = async function() {
-    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-
-    const newCfg = {
-        ets2Path: (document.getElementById('inputEts2Path') || {}).value || '',
-        launchArgs: (document.getElementById('inputLaunchArgs') || {}).value || '',
-        atsPath: (document.getElementById('inputAtsPath') || {}).value || '',
-        atsLaunchArgs: (document.getElementById('inputAtsLaunchArgs') || {}).value || '',
-        closeOnLaunch: (document.getElementById('toggleCloseOnLaunch') || {}).checked !== false,
-        seasonEffects: (document.getElementById('toggleSeasonEffects') || {}).checked !== false,
-        steamValidation: true,
-        autoLaunchServer: Boolean(document.getElementById('toggleAutoServer') && document.getElementById('toggleAutoServer').checked),
-
-        playerDrawDistance: Number((document.getElementById('sliderPlayerDrawDistance') || {}).value || 400),
-        headlightsLod: (document.getElementById('selectHeadlightsLod') || {}).value || 'medium',
-        cabinAccessoriesRender: (document.getElementById('toggleCabinAccessories') || {}).checked === true,
-        playerTagScale: Number((document.getElementById('sliderPlayerTagScale') || {}).value || 100),
-        simplifiedPhysicsLod: (document.getElementById('toggleSimplifiedPhysics') || {}).checked !== false,
-
-        masterVolume: Number((document.getElementById('sliderMasterVolume') || {}).value || 80),
-        voiceChatVolume: Number((document.getElementById('sliderVoiceVolume') || {}).value || 85),
-        radioBeepEffect: (document.getElementById('toggleRadioBeep') || {}).checked !== false,
-        pushToTalkKey: ((document.getElementById('inputPttKey') || {}).value || 'V').toUpperCase(),
-        micSensitivity: Number((document.getElementById('sliderMicSens') || {}).value || 70),
-
-        tabMenuOpacity: Number((document.getElementById('sliderTabOpacity') || {}).value || 85),
-        showPlayerPingSpeed: (document.getElementById('toggleTabPingSpeed') || {}).checked !== false,
-        sortTabByDistance: (document.getElementById('selectTabSort') || {}).value !== 'name',
-        speedLimiterOverlay: (document.getElementById('toggleSpeedLimiterOverlay') || {}).checked !== false,
-
-        networkSmoothing: (document.getElementById('toggleNetworkSmoothing') || {}).checked !== false,
-        packetCompression: (document.getElementById('togglePacketCompression') || {}).checked !== false,
-        connectionTimeoutSec: Number((document.getElementById('selectTimeout') || {}).value || 10),
-
-        startWithWindows: (document.getElementById('toggleStartWithWindows') || {}).checked === true,
-        discordRpc: (document.getElementById('toggleDiscordRpc') || {}).checked !== false,
-        soundEffects: (document.getElementById('toggleSoundEffects') || {}).checked !== false,
-        theme: (document.getElementById('selectTheme') || {}).value || 'dark',
-        language: (document.getElementById('selectLanguage') || {}).value || 'tr'
-    };
-
-    if (window.api && window.api.saveAppConfig) {
-        try {
-            await window.api.saveAppConfig(newCfg);
-            if (typeof showToast === 'function') {
-                showToast('Tüm sistem, grafik, ses ve ağ ayarlarınız başarıyla kaydedildi!');
-            }
-        } catch (e) {
-            if (typeof showToast === 'function') {
-                showToast('Ayar kaydetme hatası: ' + e.message, 'error');
-            }
-        }
-    }
-};
-
-window.restoreDefaultSettings = async function() {
-    if (!confirm('Tüm ayarları önerilen yüksek performanslı yarış & simülasyon varsayılanlarına sıfırlamak istiyor musunuz?')) {
-        return;
-    }
-
-    const defaults = {
-        launchArgs: '-nointro -unlimitedlog -64bit -mm_max_resource_size 50',
-        steamValidation: true,
-        autoLaunchServer: true,
-        playerDrawDistance: 400,
-        headlightsLod: 'medium',
-        cabinAccessoriesRender: false,
-        playerTagScale: 100,
-        simplifiedPhysicsLod: true,
-        masterVolume: 80,
-        voiceChatVolume: 85,
-        radioBeepEffect: true,
-        pushToTalkKey: 'V',
-        micSensitivity: 70,
-        tabMenuOpacity: 85,
-        showPlayerPingSpeed: true,
-        sortTabByDistance: true,
-        speedLimiterOverlay: true,
-        networkSmoothing: true,
-        packetCompression: true,
-        connectionTimeoutSec: 10,
-        startWithWindows: false,
-        discordRpc: true,
-        soundEffects: true,
-        language: 'tr'
-    };
-
-    loadSettingsValuesToUI(defaults);
-    await window.saveSettingsFromUI();
-};
-
-function loadSettingsValuesToUI(cfg) {
-    if (!cfg) return;
-    if (cfg.launcherPath && document.getElementById('inputLauncherPath')) document.getElementById('inputLauncherPath').value = cfg.launcherPath;
-    if (cfg.ets2Path && document.getElementById('inputEts2Path')) document.getElementById('inputEts2Path').value = cfg.ets2Path;
-    if (cfg.launchArgs && document.getElementById('inputLaunchArgs')) document.getElementById('inputLaunchArgs').value = cfg.launchArgs;
-    if (cfg.atsPath && document.getElementById('inputAtsPath')) document.getElementById('inputAtsPath').value = cfg.atsPath;
-    if (cfg.atsLaunchArgs && document.getElementById('inputAtsLaunchArgs')) document.getElementById('inputAtsLaunchArgs').value = cfg.atsLaunchArgs;
-    if (document.getElementById('toggleCloseOnLaunch')) document.getElementById('toggleCloseOnLaunch').checked = cfg.closeOnLaunch !== false;
-    if (document.getElementById('toggleSeasonEffects')) document.getElementById('toggleSeasonEffects').checked = cfg.seasonEffects !== false;
-    if (document.getElementById('toggleSteamValidation')) document.getElementById('toggleSteamValidation').checked = true;
-    if (document.getElementById('toggleAutoServer')) document.getElementById('toggleAutoServer').checked = cfg.autoLaunchServer !== false;
-
-    if (cfg.theme && typeof window.setTheme === 'function') {
-        window.setTheme(cfg.theme, false);
-    }
-    if (cfg.language && typeof window.setLanguage === 'function') {
-        window.setLanguage(cfg.language, false);
-    }
-
-    if (cfg.playerDrawDistance && document.getElementById('sliderPlayerDrawDistance')) {
-        document.getElementById('sliderPlayerDrawDistance').value = cfg.playerDrawDistance;
-        window.updateSettingsSliderDisplay('playerDrawDistance', cfg.playerDrawDistance, 'm');
-    }
-    if (cfg.headlightsLod && document.getElementById('selectHeadlightsLod')) document.getElementById('selectHeadlightsLod').value = cfg.headlightsLod;
-    if (document.getElementById('toggleCabinAccessories')) document.getElementById('toggleCabinAccessories').checked = cfg.cabinAccessoriesRender === true;
-    if (cfg.playerTagScale && document.getElementById('sliderPlayerTagScale')) {
-        document.getElementById('sliderPlayerTagScale').value = cfg.playerTagScale;
-        window.updateSettingsSliderDisplay('playerTagScale', cfg.playerTagScale, '%');
-    }
-    if (document.getElementById('toggleSimplifiedPhysics')) document.getElementById('toggleSimplifiedPhysics').checked = cfg.simplifiedPhysicsLod !== false;
-
-    if (cfg.masterVolume !== undefined && document.getElementById('sliderMasterVolume')) {
-        document.getElementById('sliderMasterVolume').value = cfg.masterVolume;
-        window.updateSettingsSliderDisplay('masterVolume', cfg.masterVolume, '%');
-    }
-    if (cfg.voiceChatVolume !== undefined && document.getElementById('sliderVoiceVolume')) {
-        document.getElementById('sliderVoiceVolume').value = cfg.voiceChatVolume;
-        window.updateSettingsSliderDisplay('voiceVolume', cfg.voiceChatVolume, '%');
-    }
-    if (document.getElementById('toggleRadioBeep')) document.getElementById('toggleRadioBeep').checked = cfg.radioBeepEffect !== false;
-    if (cfg.pushToTalkKey && document.getElementById('inputPttKey')) document.getElementById('inputPttKey').value = cfg.pushToTalkKey;
-    if (cfg.micSensitivity !== undefined && document.getElementById('sliderMicSens')) {
-        document.getElementById('sliderMicSens').value = cfg.micSensitivity;
-        window.updateSettingsSliderDisplay('micSens', cfg.micSensitivity, '%');
-    }
-
-    if (cfg.tabMenuOpacity !== undefined && document.getElementById('sliderTabOpacity')) {
-        document.getElementById('sliderTabOpacity').value = cfg.tabMenuOpacity;
-        window.updateSettingsSliderDisplay('tabOpacity', cfg.tabMenuOpacity, '%');
-    }
-    if (document.getElementById('toggleTabPingSpeed')) document.getElementById('toggleTabPingSpeed').checked = cfg.showPlayerPingSpeed !== false;
-    if (document.getElementById('selectTabSort')) document.getElementById('selectTabSort').value = cfg.sortTabByDistance ? 'distance' : 'name';
-    if (document.getElementById('toggleSpeedLimiterOverlay')) document.getElementById('toggleSpeedLimiterOverlay').checked = cfg.speedLimiterOverlay !== false;
-
-    if (document.getElementById('toggleNetworkSmoothing')) document.getElementById('toggleNetworkSmoothing').checked = cfg.networkSmoothing !== false;
-    if (document.getElementById('togglePacketCompression')) document.getElementById('togglePacketCompression').checked = cfg.packetCompression !== false;
-    if (cfg.connectionTimeoutSec && document.getElementById('selectTimeout')) document.getElementById('selectTimeout').value = String(cfg.connectionTimeoutSec);
-
-    if (document.getElementById('toggleStartWithWindows')) document.getElementById('toggleStartWithWindows').checked = cfg.startWithWindows === true;
-    if (document.getElementById('toggleDiscordRpc')) document.getElementById('toggleDiscordRpc').checked = cfg.discordRpc !== false;
-    if (document.getElementById('toggleSoundEffects')) document.getElementById('toggleSoundEffects').checked = cfg.soundEffects !== false;
-    if (cfg.language && document.getElementById('selectLanguage')) document.getElementById('selectLanguage').value = cfg.language;
-    if (cfg.theme && document.getElementById('selectTheme')) document.getElementById('selectTheme').value = cfg.theme;
-}
-
-async function initSettingsManager() {
-    const selTheme = document.getElementById('selectTheme');
-    if (selTheme && !selTheme._appBound) {
-        selTheme._appBound = true;
-        selTheme.addEventListener('change', (e) => {
-            if (typeof window.setTheme === 'function') {
-                window.setTheme(e.target.value, true);
-            }
-        });
-    }
-
-    const selLang = document.getElementById('selectLanguage');
-    if (selLang && !selLang._appBound) {
-        selLang._appBound = true;
-        selLang.addEventListener('change', (e) => {
-            if (typeof window.setLanguage === 'function') {
-                window.setLanguage(e.target.value, true);
-            }
-        });
-    }
-
-    if (window.api && window.api.getAppConfig) {
-        try {
-            const cfg = await window.api.getAppConfig();
-            loadSettingsValuesToUI(cfg);
-        } catch (e) {
-            console.error('Failed to load appConfig:', e);
-        }
-    }
-}
+// Settings management is handled by js/settings.js with full i18n support.
 
 // Version Mismatch & Auto-Updater UI Modals
 let activeUpdateDownloadUrl = '';

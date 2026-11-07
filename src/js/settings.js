@@ -71,7 +71,12 @@ function populateSettingsUI(cfg) {
     if (chkClose) chkClose.checked = cfg.closeOnLaunch !== false;
 
     const chkSeason = document.getElementById('toggleSeasonEffects');
-    if (chkSeason) chkSeason.checked = cfg.seasonEffects !== false;
+    if (chkSeason) {
+        chkSeason.checked = cfg.seasonEffects !== false;
+        if (typeof window.setSeasonEffects === 'function') {
+            window.setSeasonEffects(chkSeason.checked);
+        }
+    }
 
     const chkWin = document.getElementById('toggleStartWithWindows');
     if (chkWin) chkWin.checked = cfg.startWithWindows === true;
@@ -104,6 +109,7 @@ function bindSettingsEventListeners() {
     if (selTheme && !selTheme._bound) {
         selTheme._bound = true;
         selTheme.addEventListener('change', (e) => {
+            if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
             if (typeof window.setTheme === 'function') {
                 window.setTheme(e.target.value, true);
             }
@@ -114,11 +120,69 @@ function bindSettingsEventListeners() {
     if (selLang && !selLang._bound) {
         selLang._bound = true;
         selLang.addEventListener('change', (e) => {
+            if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
             if (typeof window.setLanguage === 'function') {
                 window.setLanguage(e.target.value, true);
             }
         });
     }
+
+    // Auto-save & instant feedback for all checkboxes in the Launcher card
+    const toggleOptions = [
+        {
+            id: 'toggleCloseOnLaunch',
+            prop: 'closeOnLaunch',
+            trOn: 'Oyuna girildiğinde başlatıcı otomatik kapatılacak.',
+            trOff: 'Oyuna girildiğinde başlatıcı açık kalacak.',
+            enOn: 'Launcher will automatically close when game launches.',
+            enOff: 'Launcher will remain open when game launches.'
+        },
+        {
+            id: 'toggleSeasonEffects',
+            prop: 'seasonEffects',
+            trOn: 'Sezon etkileri (kar tanesi görseli) etkinleştirildi.',
+            trOff: 'Sezon etkileri kapatıldı.',
+            enOn: 'Seasonal snow effects enabled.',
+            enOff: 'Seasonal snow effects disabled.',
+            handler: (checked) => {
+                if (typeof window.setSeasonEffects === 'function') {
+                    window.setSeasonEffects(checked);
+                }
+            }
+        },
+        {
+            id: 'toggleStartWithWindows',
+            prop: 'startWithWindows',
+            trOn: 'Windows ile birlikte başlatma etkinleştirildi.',
+            trOff: 'Windows ile birlikte başlatma devre dışı bırakıldı.',
+            enOn: 'Start with Windows enabled.',
+            enOff: 'Start with Windows disabled.'
+        },
+        {
+            id: 'toggleDiscordRpc',
+            prop: 'discordRpc',
+            trOn: 'Discord Zengin Varlık (RPC) etkinleştirildi.',
+            trOff: 'Discord Zengin Varlık (RPC) devre dışı bırakıldı.',
+            enOn: 'Discord Rich Presence (RPC) enabled.',
+            enOff: 'Discord Rich Presence (RPC) disabled.'
+        }
+    ];
+
+    toggleOptions.forEach(opt => {
+        const el = document.getElementById(opt.id);
+        if (el && !el._bound) {
+            el._bound = true;
+            el.addEventListener('change', async () => {
+                if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+                currentConfig[opt.prop] = el.checked;
+                if (opt.handler) opt.handler(el.checked);
+                await window.saveSettingsFromUI(false);
+                const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+                const msg = el.checked ? (isEn ? opt.enOn : opt.trOn) : (isEn ? opt.enOff : opt.trOff);
+                showToast(msg);
+            });
+        }
+    });
 }
 
 // -----------------------------------------------------------------------------
