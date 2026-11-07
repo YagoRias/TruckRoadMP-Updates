@@ -20,6 +20,9 @@ use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
+#[cfg(windows)]
+use tao::platform::windows::WindowExtWindows;
+
 use crate::types::*;
 
 pub enum UserEvent {
@@ -43,9 +46,12 @@ fn main() {
         .with_inner_size(LogicalSize::new(1380, 820))
         .with_resizable(false)
         .with_decorations(false)
-        .with_transparent(true)
+        .with_visible(false)
         .build(&event_loop)
         .expect("Failed to create native launcher window");
+
+    #[cfg(windows)]
+    configure_dark_frameless_window(window.hwnd() as *mut _);
 
     // Center window on primary monitor
     if let Some(monitor) = window.current_monitor() {
@@ -64,6 +70,7 @@ fn main() {
     let webview_builder = WebViewBuilder::new()
         .with_transparent(true)
         .with_background_color((10, 13, 20, 255))
+        .with_devtools(true)
         .with_initialization_script(init_script)
         .with_custom_protocol("truckroad".into(), move |_id, request| {
             let path = request.uri().path();
@@ -122,6 +129,8 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    window.set_visible(true);
 
     let webview_ref = Arc::new(_webview);
 
@@ -207,6 +216,82 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(windows)]
+fn configure_dark_frameless_window(hwnd: *mut std::ffi::c_void) {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            dwAttribute: u32,
+            pvAttribute: *const c_void,
+            cbAttribute: u32,
+        ) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetClassLongPtrW(
+            hwnd: *mut c_void,
+            nIndex: i32,
+            dwNewLong: isize,
+        ) -> isize;
+        fn GetWindowLongW(hwnd: *mut c_void, nIndex: i32) -> i32;
+        fn SetWindowLongW(hwnd: *mut c_void, nIndex: i32, dwNewLong: i32) -> i32;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            hWndInsertAfter: *mut c_void,
+            X: i32,
+            Y: i32,
+            cx: i32,
+            cy: i32,
+            uFlags: u32,
+        ) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateSolidBrush(color: u32) -> *mut c_void;
+    }
+
+    unsafe {
+        // 1. Set Win32 Window Class Background Brush to Dark #0a0d14 (RGB 10, 13, 20)
+        // 0x00140D0A in 0x00BBGGRR format
+        let dark_brush = CreateSolidBrush(0x00140D0A);
+        if !dark_brush.is_null() {
+            SetClassLongPtrW(hwnd, -10 /* GCLP_HBRBACKGROUND */, dark_brush as isize);
+        }
+
+        // 2. Set Immersive Dark Mode for DWM
+        let use_dark_mode: i32 = 1;
+        DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &use_dark_mode as *const _ as _, 4);
+        DwmSetWindowAttribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &use_dark_mode as *const _ as _, 4);
+
+        // 3. Set DWM Border Color to NONE (0xFFFFFFFE completely removes any window border on Windows 11)
+        let border_color_none: u32 = 0xFFFFFFFE;
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_color_none as *const _ as _, 4);
+
+        // 4. Set Window Corner Preference: Rounded (DWMWCP_ROUND = 2)
+        let corner_pref: u32 = 2;
+        DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref as *const _ as _, 4);
+
+        // 5. Remove any WS_BORDER / WS_THICKFRAME style that Windows DWM might outline
+        const GWL_STYLE: i32 = -16;
+        const WS_BORDER: i32 = 0x00800000;
+        const WS_THICKFRAME: i32 = 0x00040000;
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        SetWindowLongW(hwnd, GWL_STYLE, style & !WS_BORDER & !WS_THICKFRAME);
+
+        // 6. Refresh frame
+        const SWP_FRAMECHANGED: u32 = 0x0020;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOZORDER: u32 = 0x0004;
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
 }
 
 fn show_native_message_box(title: &str, msg: &str) {

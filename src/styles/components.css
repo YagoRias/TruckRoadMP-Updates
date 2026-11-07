@@ -762,7 +762,7 @@
 
 .modal-backdrop.active,
 .modal-backdrop.open {
-  display: flex;
+  display: flex !important;
 }
 
 .modal-box {
@@ -800,6 +800,13 @@ input:checked + .slider:before { transform: translateX(20px); }
 /* -------------------------------------------------------------------------- */
 /* Topbar Auth Widget                                                         */
 /* -------------------------------------------------------------------------- */
+#userAuthSection {
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+  display: flex;
+  align-items: center;
+}
+
 .btn-topbar-login {
   background: linear-gradient(135deg, rgba(255, 42, 68, 0.25) 0%, rgba(255, 42, 68, 0.1) 100%);
   border: 1px solid rgba(255, 42, 68, 0.5);
@@ -816,6 +823,8 @@ input:checked + .slider:before { transform: translateX(20px); }
   transition: all 0.2s ease;
   white-space: nowrap;
   outline: none;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
 }
 
 .btn-topbar-login svg {

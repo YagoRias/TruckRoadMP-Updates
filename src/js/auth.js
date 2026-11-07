@@ -51,11 +51,19 @@ function renderAuthUI(user) {
 
     if (!user) {
         container.innerHTML = `
-            <button class="btn-topbar-login" onclick="openAuthModal('login')" title="TruckRoadMP Hesabınızla Giriş Yapın">
+            <button class="btn-topbar-login" id="btnTopbarLogin" onclick="window.openAuthModal('login')" title="TruckRoadMP Hesabınızla Giriş Yapın">
                 <svg viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
                 <span>GİRİŞ YAP</span>
             </button>
         `;
+        const btn = document.getElementById('btnTopbarLogin');
+        if (btn) {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.openAuthModal('login');
+            });
+        }
     } else {
         const safeName = escapeHtml(user.displayName || user.username);
         const isSteam = user.verifiedSteam || user.authProvider === 'steam';
@@ -118,7 +126,12 @@ function openAuthModal(mode = 'login', warningMsg = null) {
     const modal = document.getElementById('authModal');
     if (!modal) return;
 
-    switchAuthTab(mode);
+    try {
+        switchAuthTab(mode);
+    } catch (e) {
+        console.error('Error in switchAuthTab:', e);
+    }
+
     const errBox = document.getElementById('authErrorMsg');
     if (errBox) {
         if (warningMsg) {
@@ -129,13 +142,24 @@ function openAuthModal(mode = 'login', warningMsg = null) {
         }
     }
 
+    modal.style.display = 'flex';
     modal.classList.add('active');
-    checkSteamStatusOnModalOpen();
+    modal.classList.add('open');
+
+    try {
+        checkSteamStatusOnModalOpen();
+    } catch (e) {
+        console.error('Error in checkSteamStatusOnModalOpen:', e);
+    }
 }
 
 function closeAuthModal() {
     const modal = document.getElementById('authModal');
-    if (modal) modal.classList.remove('active');
+    if (modal) {
+        modal.style.display = 'none';
+        modal.classList.remove('active');
+        modal.classList.remove('open');
+    }
 
     // Clear sensitive password inputs from DOM memory
     const loginPass = document.getElementById('loginPassword');
@@ -550,3 +574,12 @@ async function handleSteamWebLogin() {
         showAuthError('Steam bağlantısı sağlanamadı: ' + (err.message || err));
     }
 }
+
+// Ensure global accessibility for HTML inline onclick handlers
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+window.switchAuthTab = switchAuthTab;
+window.handleSteamLocalAction = handleSteamLocalAction;
+window.handleLoginSubmit = handleLoginSubmit;
+window.handleRegisterSubmit = handleRegisterSubmit;
+window.handleLogout = handleLogout;

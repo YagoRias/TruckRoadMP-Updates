@@ -334,6 +334,24 @@ pub fn query_registry_string(_key_path: &str, _value_name: &str) -> Option<Strin
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_query_registry() {
+        let guid = query_registry_string("HKLM\\SOFTWARE\\Microsoft\\Cryptography", "MachineGuid");
+        println!("MachineGuid result: {:?}", guid);
+        assert!(guid.is_some());
+    }
+
+    #[test]
+    fn test_detect_steam() {
+        let res = detect_steam(None);
+        println!("detect_steam result: {:#?}", res);
+    }
+}
+
 #[cfg(windows)]
 pub fn get_volume_serial() -> u32 {
     #[link(name = "kernel32")]
