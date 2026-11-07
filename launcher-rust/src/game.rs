@@ -159,6 +159,9 @@ where
     // Deploy scs-telemetry.dll
     ensure_telemetry_installed(&target_exe, root_dir);
 
+    // Auto-install cabin live radio streams (live_streams.sii)
+    let _ = crate::radio::install_live_streams();
+
     // Deploy steam_appid.txt
     if let Some(bin_dir) = target_exe.parent() {
         let appid_file = bin_dir.join("steam_appid.txt");
@@ -170,6 +173,22 @@ where
         .or(user.steam_id.as_ref())
         .cloned()
         .unwrap_or_else(|| "76561198888313060".to_string());
+
+    // Format driver name with custom VTC tag if configured
+    let driver_name = if let Some(ref tag) = config.vtc_tag {
+        let clean = tag.trim();
+        if !clean.is_empty() {
+            if clean.starts_with('[') && clean.ends_with(']') {
+                format!("{} {}", clean, user.username)
+            } else {
+                format!("[{}] {}", clean, user.username)
+            }
+        } else {
+            user.username.clone()
+        }
+    } else {
+        user.username.clone()
+    };
 
     let helper_exe = root_dir.join("bin").join("gamehelper.exe");
     let client_dll = root_dir.join("bin").join("TruckRoadClient.dll");
@@ -199,14 +218,14 @@ where
             "-mode", "auto",
             "-game", &clean_target_exe.to_string_lossy(),
             "-dll", &clean_client_dll.to_string_lossy(),
-            "-user", &user.username,
+            "-user", &driver_name,
             "-steamid", &steam_id,
             "-ticket", &launch_ticket,
             "-server", &config.server_host,
             "-port", &config.server_port.to_string(),
             "-args", &launch_args_str
         ]);
-        cmd.env("TRMP_AUTH_USER", &user.username);
+        cmd.env("TRMP_AUTH_USER", &driver_name);
         cmd.env("TRMP_STEAM_ID", &steam_id);
         cmd.env("TRMP_AUTH_TICKET", &launch_ticket);
         cmd.env("TRMP_SERVER_HOST", &config.server_host);

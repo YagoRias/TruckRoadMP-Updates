@@ -9,6 +9,7 @@ mod updater;
 mod mods;
 mod game;
 mod discord_rpc;
+mod radio;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -702,6 +703,24 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             }
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }
+        "get-curated-mods" => {
+            let res = mods::get_curated_mods(root_dir);
+            resolve_ipc(&proxy, id, res);
+        }
+        "toggle-mod-active" => {
+            let filename = env.args.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::toggle_mod_active(filename);
+            resolve_ipc(&proxy, id, res);
+        }
+        "download-curated-mod" => {
+            let mod_id = env.args.get("modId").and_then(|v| v.as_str()).unwrap_or("");
+            let res = mods::download_curated_mod(mod_id, root_dir);
+            resolve_ipc(&proxy, id, res);
+        }
+        "update-all-curated-mods" => {
+            let res = mods::update_all_curated_mods(root_dir);
+            resolve_ipc(&proxy, id, res);
+        }
         "open-launcher-folder" => {
             mods::open_folder(root_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));
@@ -766,6 +785,44 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     "filePaths": []
                 }));
             }
+        }
+        "select-launcher-folder" => {
+            let picked = config::pick_folder("TruckRoadMP Kurulum / Klasörünü Seçin");
+            if let Some(path) = picked {
+                let mut cfg = config::load_config();
+                cfg.launcher_path = Some(path.clone());
+                config::save_config(&cfg);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "path": path.clone(),
+                    "filePaths": [path],
+                    "canceled": false
+                }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "canceled": true,
+                    "filePaths": []
+                }));
+            }
+        }
+        "install-live-streams" => {
+            let res = radio::install_live_streams();
+            resolve_ipc(&proxy, id, res);
+        }
+        "get-live-streams" => {
+            let list = serde_json::json!({
+                "stations": radio::DEFAULT_STATIONS.iter().map(|s| {
+                    serde_json::json!({
+                        "name": s.name,
+                        "genre": s.genre,
+                        "lang": s.lang,
+                        "bitrate": s.bitrate,
+                        "url": s.url
+                    })
+                }).collect::<Vec<_>>()
+            });
+            resolve_ipc(&proxy, id, list);
         }
         "get-discord-status" => {
             let connected = discord_rpc::is_discord_connected();
@@ -1253,6 +1310,10 @@ fn get_preload_script() -> &'static str {
             onDriverStatsUpdate: (cb) => addEventListener('driver-stats-updated', cb),
 
             getInstalledMods: () => invoke('get-installed-mods'),
+            getCuratedMods: () => invoke('get-curated-mods'),
+            toggleModActive: (filename) => invoke('toggle-mod-active', { filename }),
+            downloadCuratedMod: (modId) => invoke('download-curated-mod', { modId }),
+            updateAllCuratedMods: () => invoke('update-all-curated-mods'),
             syncMandatoryMods: () => invoke('sync-mandatory-mods'),
             sanitizeModsForMultiplayer: () => invoke('sanitize-mods-for-multiplayer'),
             restoreDisabledMods: () => invoke('restore-disabled-mods'),
@@ -1290,6 +1351,9 @@ fn get_preload_script() -> &'static str {
             openLogsFolder: () => invoke('open-logs-folder'),
             selectEts2Folder: () => invoke('select-ets2-folder'),
             selectAtsFolder: () => invoke('select-ats-folder'),
+            selectLauncherFolder: () => invoke('select-launcher-folder'),
+            installLiveStreams: () => invoke('install-live-streams'),
+            getLiveStreams: () => invoke('get-live-streams'),
             getDiscordStatus: () => invoke('get-discord-status'),
 
             authLogin: (credentials) => invoke('auth-login', credentials),

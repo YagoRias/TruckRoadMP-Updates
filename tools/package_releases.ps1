@@ -79,10 +79,12 @@ New-Item -ItemType Directory -Path "$clientStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\src" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\assets" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\tools" -Force | Out-Null
+New-Item -ItemType Directory -Path "$clientStage\deploy" -Force | Out-Null
 
 Copy-Item "D:\TruckRoadMP\NASIL_KURULUR.txt" -Destination "$clientStage\NASIL_KURULUR.txt" -Force
 Copy-Item "D:\TruckRoadMP\TruckRoadLauncher.exe" -Destination "$clientStage\TruckRoadLauncher.exe" -Force
 Copy-Item "D:\TruckRoadMP\version.json" -Destination "$clientStage\version.json" -Force
+Copy-Item "D:\TruckRoadMP\deploy\*" -Destination "$clientStage\deploy\" -Recurse -Force
 
 # UI Source (HTML, CSS, JS, fonts, audio, truck hero photos)
 Copy-Item "D:\TruckRoadMP\src\*" -Destination "$clientStage\src\" -Recurse -Force

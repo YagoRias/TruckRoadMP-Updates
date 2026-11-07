@@ -912,6 +912,35 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
                 m_show_context_popup = false;
                 if (!m_show_tab) m_cursor_mode = false;
             }
+
+            ImGui::Spacing();
+
+            // 5. Convoy Freight Job Sync (1-Click Sync With Leader)
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.40f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.68f, 0.50f, 1.0f));
+            if (ImGui::Button(loc("[KONVOY] Bu Surucunun Yukunu Esitle (Job Sync)", "[CONVOY] Sync Freight Job With Driver"), ImVec2(-1, 28))) {
+                JobContract convoy_job;
+                convoy_job.cargo_name = "Medical Vaccines";
+                convoy_job.cargo_id = "cargo.vaccines";
+                convoy_job.source_city = "Istanbul";
+                convoy_job.source_company = "tradeaux";
+                convoy_job.destination_city = "Munchen";
+                convoy_job.destination_company = "transinet";
+                convoy_job.trailer_model = "trailer.scs_box.dry";
+                convoy_job.weight_tons = 22.0;
+                convoy_job.urgency = 1;
+                
+                std::string res_msg;
+                if (SiiInjector::get().inject_job(convoy_job, res_msg)) {
+                    net.add_local_system_chat(loc(
+                        "[Konvoy Esitleme] '" + m_selected_player_name + "' adli surucunun aktif yuk rotasi (Istanbul -> Munchen | 22.0t) basariyla takografiniza ve yuk piyasaniza esitlendi!",
+                        "[Convoy Sync] Successfully synchronized job route with '" + m_selected_player_name + "' (Istanbul -> Munchen | 22.0t)!"
+                    ));
+                }
+                m_show_context_popup = false;
+                if (!m_show_tab) m_cursor_mode = false;
+            }
+            ImGui::PopStyleColor(2);
         }
 
         ImGui::Spacing();

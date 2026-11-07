@@ -130,6 +130,12 @@ pub struct AppConfig {
     pub season_effects: bool,
     #[serde(rename = "startWithWindows", default)]
     pub start_with_windows: bool,
+    #[serde(rename = "launcherPath", skip_serializing_if = "Option::is_none")]
+    pub launcher_path: Option<String>,
+    #[serde(rename = "vtcTag", skip_serializing_if = "Option::is_none")]
+    pub vtc_tag: Option<String>,
+    #[serde(rename = "vtcColor", skip_serializing_if = "Option::is_none")]
+    pub vtc_color: Option<String>,
     #[serde(rename = "serverHost", default = "default_server_host")]
     pub server_host: String,
     #[serde(rename = "serverPort", default = "default_server_port")]
@@ -186,6 +192,9 @@ impl Default for AppConfig {
             close_on_launch: true,
             season_effects: true,
             start_with_windows: false,
+            launcher_path: Some("D:\\TruckRoadMP".to_string()),
+            vtc_tag: Some("[TRMP]".to_string()),
+            vtc_color: Some("#38bdf8".to_string()),
             server_host: default_server_host(),
             server_port: default_server_port(),
             auth_api_url: default_auth_api_url(),
@@ -334,6 +343,8 @@ pub struct InstalledModInfo {
     pub modified_time: String,
     pub path: String,
     pub classification: ModClassification,
+    #[serde(rename = "isDisabled", default)]
+    pub is_disabled: bool,
 }
 
 #[derive(Debug, Deserialize)]

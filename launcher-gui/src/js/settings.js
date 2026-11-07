@@ -15,7 +15,9 @@ let currentConfig = {
     language: 'tr',
     serverHost: 'olivia.hidencloud.com',
     serverPort: 24699,
-    launcherPath: 'D:\\TruckRoadMP'
+    launcherPath: 'D:\\TruckRoadMP',
+    vtcTag: '[TRMP]',
+    vtcColor: '#38bdf8'
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -47,6 +49,16 @@ function populateSettingsUI(cfg) {
     const launcherPathInput = document.getElementById('inputLauncherPath');
     if (launcherPathInput) {
         launcherPathInput.value = cfg.launcherPath || 'D:\\TruckRoadMP';
+    }
+
+    // VTC Sanal Şirket
+    const vtcTagInput = document.getElementById('inputVtcTag');
+    if (vtcTagInput) {
+        vtcTagInput.value = cfg.vtcTag || '[TRMP]';
+    }
+    const vtcColorInput = document.getElementById('inputVtcColor');
+    if (vtcColorInput) {
+        vtcColorInput.value = cfg.vtcColor || '#38bdf8';
     }
 
     // Theme & Language
@@ -197,6 +209,57 @@ window.openLauncherFolderUI = async function() {
     }
 };
 
+window.browseLauncherPathUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.selectLauncherFolder) {
+        try {
+            const res = await window.api.selectLauncherFolder();
+            if (res && res.success && res.path) {
+                const el = document.getElementById('inputLauncherPath');
+                if (el) el.value = res.path;
+                currentConfig.launcherPath = res.path;
+                showToast(`Kurulum Dizini Güncellendi: ${res.path}`);
+                await window.saveSettingsFromUI(false);
+            }
+        } catch (e) {
+            console.error('selectLauncherFolder error:', e);
+        }
+    } else {
+        await window.openLauncherFolderUI();
+    }
+};
+
+window.setVtcColorPreset = async function(colorHex) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    const el = document.getElementById('inputVtcColor');
+    if (el) el.value = colorHex;
+    currentConfig.vtcColor = colorHex;
+    await window.saveSettingsFromUI(false);
+    showToast(`VTC Rengi Seçildi: ${colorHex}`);
+};
+
+window.installLiveStreamsUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (!window.api || !window.api.installLiveStreams) {
+        showToast('Kabin radyosu arayüzü hazır değil.', 'warning');
+        return;
+    }
+    try {
+        const res = await window.api.installLiveStreams();
+        if (res && res.success) {
+            const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+            const msg = isEn
+                ? `Installed ${res.stationCount || 10} live radio stations to Documents/Euro Truck Simulator 2/live_streams.sii! Press 'R' in-game to listen.`
+                : `10 adet canlı tır radyosu ETS2/ATS belgeler klasörünüze başarıyla yüklendi! Oyunda 'R' tuşuna basarak hemen dinleyebilirsiniz.`;
+            showToast(msg);
+        } else {
+            showToast('Radyo kurulum hatası: ' + (res.error || 'Bilinmeyen hata'), 'error');
+        }
+    } catch (e) {
+        showToast('Radyo kurulum hatası: ' + e.message, 'error');
+    }
+};
+
 window.openAppDataFolderUI = async function() {
     if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
     if (window.api && window.api.openAppDataFolder) {
@@ -313,6 +376,8 @@ window.saveSettingsFromUI = async function(notify = true) {
     const chkSeason = document.getElementById('toggleSeasonEffects');
     const chkWin = document.getElementById('toggleStartWithWindows');
     const chkRpc = document.getElementById('toggleDiscordRpc');
+    const vtcTagInput = document.getElementById('inputVtcTag');
+    const vtcColorInput = document.getElementById('inputVtcColor');
 
     const newCfg = {
         ets2Path: pathInput ? pathInput.value.trim() : currentConfig.ets2Path,
@@ -325,6 +390,8 @@ window.saveSettingsFromUI = async function(notify = true) {
         seasonEffects: chkSeason ? chkSeason.checked : currentConfig.seasonEffects,
         startWithWindows: chkWin ? chkWin.checked : currentConfig.startWithWindows,
         discordRpc: chkRpc ? chkRpc.checked : currentConfig.discordRpc,
+        vtcTag: vtcTagInput ? vtcTagInput.value.trim() : (currentConfig.vtcTag || '[TRMP]'),
+        vtcColor: vtcColorInput ? vtcColorInput.value.trim() : (currentConfig.vtcColor || '#38bdf8'),
         steamValidation: true,
         autoLaunchServer: true
     };

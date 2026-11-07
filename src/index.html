@@ -222,13 +222,16 @@
         <div>
           <h2 class="content-header" style="margin-bottom:4px;">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--accent-red)"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
-            Mod Atölyesi &amp; Canlı ETS2.LT Entegrasyonu
+            Onaylı Mod Merkezi &amp; Otomatik Güncelleme
           </h2>
           <div style="font-size:12px; color:var(--text-gray);">
-            Dünyanın en büyük mod sitesi <strong>ETS2.LT</strong> entegrasyonu ile modları tek tıkla doğrudan ETS2 mod klasörünüze indirin.
+            Yalnızca yöneticiler tarafından test edilmiş, çok oyunculu ile %100 uyumlu onaylı modlar. Tek tıkla otomatik kurulum, güncelleme ve aktif/pasif kontrolü.
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
+          <button class="btn-cockpit-action" style="padding:6px 14px; font-size:11.5px;" onclick="updateAllCuratedModsUI()" title="Tüm güncellenebilir onaylı modları tek tıkla güncelle">
+            <svg class="inline-svg" viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg> Tümünü Güncelle
+          </button>
           <div class="server-status-pill">
             <span class="live-pulse-dot"></span>
             <span id="installedModsCount">0 Mod Aktif</span>
@@ -241,45 +244,30 @@
 
       <!-- Sub Navigation Tabs for Mods -->
       <div class="mod-sub-nav">
-        <button id="subTabBtnEts2lt" class="mod-sub-tab-btn active" onclick="switchModSubTab('ets2lt')">
-          <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg> ETS2.LT Canlı Mod Portalı</span>
+        <button id="subTabBtnCurated" class="mod-sub-tab-btn active" onclick="switchModSubTab('curated')">
+          <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg> Özel Seçilmiş Onaylı Modlar (Whitelist)</span>
         </button>
         <button id="subTabBtnLocal" class="mod-sub-tab-btn" onclick="switchModSubTab('local')">
           <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg> Bilgisayarımdaki Modlar &amp; Sistem Paketi</span>
         </button>
       </div>
 
-      <!-- Pane 1: ETS2.LT Integrated Portal -->
-      <div id="paneEts2ltPortal">
-        <!-- Live Alert Banner -->
-        <div class="ets2lt-alert-banner">
-          <svg class="inline-svg" style="fill:#eab308; width:16px; height:16px;" viewBox="0 0 24 24"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
-          <span><strong>1-Tıkla Otomatik Kurulum Aktif:</strong> ETS2.LT üzerinde beğendiğiniz modun indirme bağlantısına (.scs / .zip) tıkladığınızda dosya doğrudan <em>Belgelerim\Euro Truck Simulator 2\mod</em> klasörünüze otomatik indirilir ve kurulur!</span>
-        </div>
-
-        <!-- Toolbar: Fast Categories & Search -->
-        <div class="ets2lt-toolbar">
-          <div class="ets2lt-categories">
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg> Ana Sayfa</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/trucks/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20 8h-3V4H1v13h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-2 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg> Tırlar</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/trailers/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-1 14H6c-.55 0-1-.45-1-1V8h14v8c0 .55-.45 1-1 1z"/></svg> Dorseler</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/maps/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg> Haritalar</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/garsai/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg> Sesler</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/detalestiuningas/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg> Parçalar &amp; Modifiye</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/interiors/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M4 18v3h3v-3h10v3h3v-3c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2h-1V4H5v3H4c-1.1 0-2 .9-2 2v7c0 1.1.9 2 2 2zm3-12h10v3H7V6z"/></svg> Kabin &amp; İç Mekan</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/skins/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19H7v-2h3v2h2v-3h3v3h2.65l-.62-1.39C18.26 16.07 19 14.12 19 12c0-4.97-4.03-9-7-9zm-3 8c-.83 0-1.5-.67-1.5-1.5S8.17 8 9 8s1.5.67 1.5 1.5S9.83 11 9 11zm6 0c-.83 0-1.5-.67-1.5-1.5S14.17 8 15 8s1.5.67 1.5 1.5S15.83 11 15 11z"/></svg> Kaplamalar</button>
-            <button class="ets2lt-quick-btn" onclick="navigateEts2ltCategory('https://ets2.lt/en/category/bus-mods/')"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg> Otobüsler</button>
+      <!-- Pane 1: Curated Whitelist Mod Store -->
+      <div id="paneCuratedMods">
+        <!-- Toolbar: Categories & Search -->
+        <div class="ets2lt-toolbar" style="margin-bottom:14px;">
+          <div id="curatedCategoryBar" class="ets2lt-categories">
+            <!-- Rendered dynamically -->
           </div>
-
           <div class="ets2lt-search-box">
-            <input type="text" id="ets2ltSearchInput" class="ets2lt-search-input" placeholder="ETS2.LT mod ara..." onkeydown="if(event.key==='Enter') searchEts2lt()">
-            <button class="btn-cockpit-action-secondary" style="padding:5px 12px; font-size:11px;" onclick="searchEts2lt()"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg> Ara</button>
-            <button class="btn-cockpit-action-secondary" style="padding:5px 10px; font-size:11px;" onclick="openEts2ltExternal()" title="Tarayıcınızda açın"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg> Dışarıda Aç</button>
+            <input type="text" id="curatedSearchInput" class="ets2lt-search-input" placeholder="Onaylı mod ara..." oninput="filterCuratedModsUI()">
           </div>
         </div>
 
-        <!-- Embedded Portal Frame (Lazy loaded on mods tab selection for zero startup delay) -->
-        <iframe id="ets2ltFrame" class="ets2lt-portal-frame" src="about:blank" data-src="https://ets2.lt/"></iframe>
+        <!-- Curated Mods Grid -->
+        <div id="curatedModsGrid" class="curated-mods-grid">
+          <!-- Dynamic mod cards -->
+        </div>
       </div>
 
       <!-- Pane 2: Local Installed Mods & Core System -->
@@ -390,8 +378,58 @@
             <div class="settings-label-title" style="font-size:12px;" data-i18n="label_install_path">TruckRoadMP kurulum dizini:</div>
             <div class="settings-input-group">
               <input type="text" id="inputLauncherPath" class="settings-input" value="D:\TruckRoadMP" readonly>
-              <button class="btn-cockpit-action-secondary" style="padding:7px 14px; font-size:11.5px;" onclick="openLauncherFolderUI()" data-i18n="btn_open_folder">Klasörü Aç</button>
+              <button class="btn-cockpit-action-secondary" style="padding:6px 14px; font-size:11.5px;" onclick="browseLauncherPathUI()" data-i18n="btn_browse">Araştır</button>
+              <button class="btn-cockpit-action-secondary" style="padding:6px 14px; font-size:11.5px;" onclick="openLauncherFolderUI()" data-i18n="btn_open_folder">Klasörü Aç</button>
             </div>
+          </div>
+        </div>
+
+        <!-- 2-Column Split: VTC Sanal Şirket & Kabin Radyosu Cards -->
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-top:14px;">
+          <!-- VTC Sanal Şirket Card -->
+          <div class="settings-card" style="margin:0;">
+            <div class="settings-group-header">
+              <div class="settings-group-title" style="font-size:13.5px; font-weight:700; color:#f1f5f9;" data-i18n="group_vtc">VTC Sanal Şirket &amp; Konvoy Kimliği</div>
+              <span class="settings-group-badge" style="color:#38bdf8; border-color:rgba(56,189,248,0.3);">DirectX 11 TAB &amp; 3D İsimlik</span>
+            </div>
+            <div style="margin:8px 0;">
+              <div class="settings-label-title" style="font-size:11.5px;" data-i18n="label_vtc_tag">VTC Şirket Etiketi:</div>
+              <input type="text" id="inputVtcTag" class="settings-input" style="font-size:11.5px;" value="[TRMP]" placeholder="[TRMP] veya [KAPLAN]">
+            </div>
+            <div style="margin:8px 0;">
+              <div class="settings-label-title" style="font-size:11.5px;" data-i18n="label_vtc_color">VTC Etiket Rengi:</div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="color" id="inputVtcColor" value="#38bdf8" style="background:transparent; border:1px solid rgba(255,255,255,0.2); width:38px; height:32px; border-radius:6px; cursor:pointer;">
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  <button type="button" class="btn-cockpit-action-secondary" style="padding:3px 8px; font-size:10px; border-color:#38bdf8; color:#38bdf8;" onclick="setVtcColorPreset('#38bdf8')">Camgöbeği</button>
+                  <button type="button" class="btn-cockpit-action-secondary" style="padding:3px 8px; font-size:10px; border-color:#f59e0b; color:#f59e0b;" onclick="setVtcColorPreset('#f59e0b')">Altın</button>
+                  <button type="button" class="btn-cockpit-action-secondary" style="padding:3px 8px; font-size:10px; border-color:#10b981; color:#10b981;" onclick="setVtcColorPreset('#10b981')">Neon Yeşil</button>
+                  <button type="button" class="btn-cockpit-action-secondary" style="padding:3px 8px; font-size:10px; border-color:#ef4444; color:#ef4444;" onclick="setVtcColorPreset('#ef4444')">Alev Kırmızı</button>
+                  <button type="button" class="btn-cockpit-action-secondary" style="padding:3px 8px; font-size:10px; border-color:#a855f7; color:#a855f7;" onclick="setVtcColorPreset('#a855f7')">Mor</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kabin Canlı Tır Radyosu Card -->
+          <div class="settings-card" style="margin:0;">
+            <div class="settings-group-header">
+              <div class="settings-group-title" style="font-size:13.5px; font-weight:700; color:#f1f5f9;" data-i18n="group_radio">Kabin Canlı Tır Radyosu (live_streams.sii)</div>
+              <span class="settings-group-badge" style="color:#10b981; border-color:rgba(16,185,129,0.3);">10 Canlı İstasyon</span>
+            </div>
+            <div style="font-size:11.5px; color:#94a3b8; line-height:1.5; margin:6px 0;" data-i18n="radio_desc">
+              Euro Truck Simulator 2 ve ATS içinde kabin radyonuzda (R tuşu) dinleyebileceğiniz 10 adet canlı radyo istasyonu.
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:4px; margin:8px 0 12px 0;">
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Power Türk</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Kral FM</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Best FM</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Süper FM</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Slow Türk</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">TruckersFM</span>
+              <span style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.06); border-radius:4px; color:#cbd5e1;">Simulator Radio</span>
+            </div>
+            <button class="btn-cockpit-action" style="width:100%; font-size:11.5px; padding:7px 12px; background:linear-gradient(135deg, #0ea5e9, #0284c7); color:#fff; font-weight:700;" onclick="installLiveStreamsUI()" data-i18n="btn_install_radio">🎵 Kabin Canlı Radyolarını Kur / Güncelle</button>
           </div>
         </div>
 

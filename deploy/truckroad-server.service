@@ -1,0 +1,26 @@
+[Unit]
+Description=TruckRoadMP Dedicated Multiplayer Server (HidenCloud Olivia)
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/truckroad/server
+ExecStart=/opt/truckroad/server/truckroad-server
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=truckroad-server
+Environment=RUST_BACKTRACE=1
+Environment=TRMP_BIND_PORT=24699
+
+# Sandbox & Security Hardening
+ProtectSystem=full
+ProtectHome=read-only
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

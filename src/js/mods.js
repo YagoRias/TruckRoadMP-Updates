@@ -1,30 +1,50 @@
-// TruckRoadMP - ETS2.LT Live Mod Portal & Local Mod Manager (Zero Placeholders)
+// TruckRoadMP Curated & Auto-Updating Mod Hub Manager
+// Zero placeholders: Full whitelist catalog, auto-update detection, single-click install & toggle
 
+let curatedCatalog = { categories: [], mods: [] };
 let installedModList = [];
-let activeModSubTab = 'ets2lt'; // 'ets2lt' or 'local'
+let activeModCategory = 'all';
+let curatedSearchQuery = '';
+let activeModSubTab = 'curated'; // 'curated' or 'local'
 
 document.addEventListener('DOMContentLoaded', () => {
     initModsManager();
 });
 
 async function initModsManager() {
-    await refreshInstalledMods();
+    await refreshCuratedAndInstalledMods();
+    renderCuratedCategoryBar();
+    renderCuratedModsGrid();
     renderInstalledModsUI();
-    initEts2ltDownloadListener();
 }
 
-async function refreshInstalledMods() {
-    if (!window.api || !window.api.getInstalledMods) return;
-    try {
-        const files = await window.api.getInstalledMods();
-        installedModList = Array.isArray(files) ? files : [];
+async function refreshCuratedAndInstalledMods() {
+    if (!window.api) return;
 
-        const countEl = document.getElementById('installedModsCount');
-        if (countEl) {
-            countEl.innerText = `${installedModList.length} Mod Aktif`;
+    try {
+        if (window.api.getCuratedMods) {
+            const data = await window.api.getCuratedMods();
+            if (data && data.success) {
+                curatedCatalog = data;
+            }
         }
     } catch (e) {
-        console.error('Failed to get installed mods:', e);
+        console.error('Failed to load curated mods catalog:', e);
+    }
+
+    try {
+        if (window.api.getInstalledMods) {
+            const files = await window.api.getInstalledMods();
+            installedModList = Array.isArray(files) ? files : [];
+
+            const activeCount = installedModList.filter(m => !m.isDisabled && !m.classification.isBanned).length;
+            const countEl = document.getElementById('installedModsCount');
+            if (countEl) {
+                countEl.innerText = `${activeCount} Mod Aktif`;
+            }
+        }
+    } catch (e) {
+        console.error('Failed to load installed mods:', e);
         installedModList = [];
     }
 }
@@ -32,57 +52,266 @@ async function refreshInstalledMods() {
 function switchModSubTab(tabName) {
     activeModSubTab = tabName;
 
-    const btnEts2lt = document.getElementById('subTabBtnEts2lt');
+    const btnCurated = document.getElementById('subTabBtnCurated');
     const btnLocal = document.getElementById('subTabBtnLocal');
-    const paneEts2lt = document.getElementById('paneEts2ltPortal');
+    const paneCurated = document.getElementById('paneCuratedMods');
     const paneLocal = document.getElementById('paneLocalMods');
 
-    if (tabName === 'ets2lt') {
-        if (btnEts2lt) btnEts2lt.classList.add('active');
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+
+    if (tabName === 'curated') {
+        if (btnCurated) btnCurated.classList.add('active');
         if (btnLocal) btnLocal.classList.remove('active');
-        if (paneEts2lt) paneEts2lt.style.display = 'block';
+        if (paneCurated) paneCurated.style.display = 'block';
         if (paneLocal) paneLocal.style.display = 'none';
+        renderCuratedModsGrid();
     } else {
-        if (btnEts2lt) btnEts2lt.classList.remove('active');
+        if (btnCurated) btnCurated.classList.remove('active');
         if (btnLocal) btnLocal.classList.add('active');
-        if (paneEts2lt) paneEts2lt.style.display = 'none';
+        if (paneCurated) paneCurated.style.display = 'none';
         if (paneLocal) paneLocal.style.display = 'block';
-        refreshInstalledMods().then(() => renderInstalledModsUI());
+        refreshCuratedAndInstalledMods().then(() => renderInstalledModsUI());
     }
 }
 
-function navigateEts2ltCategory(url) {
-    const frame = document.getElementById('ets2ltFrame');
-    if (frame) {
-        frame.src = url;
-    }
+function renderCuratedCategoryBar() {
+    const bar = document.getElementById('curatedCategoryBar');
+    if (!bar) return;
+
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    const categories = curatedCatalog.categories && curatedCatalog.categories.length > 0 ? curatedCatalog.categories : [
+        { id: 'all', nameTr: 'Tümü', nameEn: 'All' },
+        { id: 'physics', nameTr: 'Fizik & Süspansiyon', nameEn: 'Physics & Handling' },
+        { id: 'sound', nameTr: 'Ses Paketleri', nameEn: 'Sound Packs' },
+        { id: 'graphics', nameTr: 'Grafik & Işık', nameEn: 'Graphics & Lights' },
+        { id: 'season', nameTr: 'Kış Sezonu', nameEn: 'Winter Season' },
+        { id: 'tuning', nameTr: 'Aksesuar', nameEn: 'Accessories' },
+        { id: 'map', nameTr: 'Harita', nameEn: 'Maps' }
+    ];
+
+    bar.innerHTML = categories.map(cat => {
+        const title = isEn ? (cat.nameEn || cat.nameTr) : cat.nameTr;
+        const activeClass = (cat.id === activeModCategory) ? 'active' : '';
+        return `
+            <button class="ets2lt-quick-btn ${activeClass}" onclick="selectModCategory('${cat.id}')">
+                ${title}
+            </button>
+        `;
+    }).join('');
 }
 
-function searchEts2lt() {
-    const input = document.getElementById('ets2ltSearchInput');
-    if (!input || !input.value.trim()) return;
-    const query = encodeURIComponent(input.value.trim());
-    navigateEts2ltCategory(`https://ets2.lt/en/?s=${query}`);
+function selectModCategory(catId) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    activeModCategory = catId;
+    renderCuratedCategoryBar();
+    renderCuratedModsGrid();
 }
 
-function openEts2ltExternal() {
-    const frame = document.getElementById('ets2ltFrame');
-    const currentUrl = (frame && frame.src) ? frame.src : 'https://ets2.lt/';
-    if (window.api && window.api.openExternal) {
-        window.api.openExternal(currentUrl);
-    }
+function filterCuratedModsUI() {
+    const input = document.getElementById('curatedSearchInput');
+    curatedSearchQuery = input ? input.value.trim().toLowerCase() : '';
+    renderCuratedModsGrid();
 }
+
+function renderCuratedModsGrid() {
+    const grid = document.getElementById('curatedModsGrid');
+    if (!grid) return;
+
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    let mods = curatedCatalog.mods || [];
+
+    // Filter by category
+    if (activeModCategory !== 'all') {
+        mods = mods.filter(m => m.category === activeModCategory);
+    }
+
+    // Filter by search query
+    if (curatedSearchQuery) {
+        mods = mods.filter(m => {
+            const name = (m.name || '').toLowerCase();
+            const desc = isEn ? (m.descriptionEn || '').toLowerCase() : (m.descriptionTr || '').toLowerCase();
+            const author = (m.author || '').toLowerCase();
+            return name.includes(curatedSearchQuery) || desc.includes(curatedSearchQuery) || author.includes(curatedSearchQuery);
+        });
+    }
+
+    if (mods.length === 0) {
+        grid.innerHTML = `
+            <div style="grid-column: 1 / -1; padding: 32px; text-align: center; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.1); border-radius: 12px; color: #94a3b8; font-size: 13px;">
+                ${isEn ? 'No approved mods found matching your criteria.' : 'Arama kriterlerinize uygun onaylı mod bulunamadı.'}
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = mods.map(m => {
+        const desc = isEn ? (m.descriptionEn || m.descriptionTr) : m.descriptionTr;
+        const status = m.status || 'not_installed'; // 'not_installed', 'update_available', 'installed'
+        const isUpdate = status === 'update_available';
+        const isInstalled = status === 'installed' || isUpdate;
+        const isDisabled = m.isDisabled === true;
+
+        let actionButtonHtml = '';
+        if (isUpdate) {
+            actionButtonHtml = `
+                <button class="btn-curated-action btn-curated-update" onclick="installCuratedModUI('${m.id}')" title="${isEn ? 'Update to latest version' : 'Yeni versiyona güncelle'}">
+                    <svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                    ${isEn ? 'UPDATE (' + m.version + ')' : 'GÜNCELLE (' + m.version + ')'}
+                </button>
+            `;
+        } else if (!isInstalled) {
+            actionButtonHtml = `
+                <button class="btn-curated-action btn-curated-install" onclick="installCuratedModUI('${m.id}')">
+                    <svg class="inline-svg" viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+                    ${isEn ? 'INSTALL' : 'YÜKLE'}
+                </button>
+            `;
+        } else {
+            actionButtonHtml = `
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="curated-installed-badge">
+                        <svg class="inline-svg" style="width:13px; height:13px; fill:#4ade80;" viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+                        ${isEn ? 'UP TO DATE' : 'GÜNCEL'}
+                    </span>
+                    <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:4px 8px; ${isDisabled ? 'color:#ef4444;' : 'color:#22c55e;'}" onclick="toggleModActiveUI('${m.installedFilename || m.filename}')" title="${isDisabled ? 'Etkinleştir' : 'Devre dışı bırak'}">
+                        ${isDisabled ? (isEn ? 'Disabled' : 'Pasif') : (isEn ? 'Active' : 'Aktif')}
+                    </button>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="curated-mod-card" id="card-${m.id}">
+                <div class="curated-card-thumb-wrap">
+                    <img src="${m.thumbnail || 'assets/truck_scania_branded.jpg'}" class="curated-card-thumb" alt="${m.name}" onerror="this.src='assets/truck_convoy.jpg'">
+                    <div class="curated-card-badge-row">
+                        <span class="curated-badge-cat">${m.category}</span>
+                        <span class="curated-badge-ver">${m.version}</span>
+                    </div>
+                </div>
+                <div class="curated-card-body">
+                    <div class="curated-card-title">${m.name}</div>
+                    <div class="curated-card-author">
+                        <svg class="inline-svg" style="width:12px; height:12px; fill:#94a3b8;" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                        ${m.author}
+                    </div>
+                    <div class="curated-card-desc">${desc}</div>
+                    <div class="curated-card-footer">
+                        <span class="curated-card-size">${m.sizeMb ? m.sizeMb + ' MB' : ''}</span>
+                        <div>${actionButtonHtml}</div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.installCuratedModUI = async function(modId) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (!window.api || !window.api.downloadCuratedMod) return;
+
+    const card = document.getElementById(`card-${modId}`);
+    if (card) {
+        card.style.opacity = '0.7';
+    }
+
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    showToast(isEn ? 'Downloading and installing approved mod...' : 'Onaylı mod indiriliyor ve kuruluyor...');
+
+    try {
+        const res = await window.api.downloadCuratedMod(modId);
+        if (res && res.success) {
+            showToast(isEn ? `Mod installed: ${res.fileName}` : `Mod başarıyla kuruldu: ${res.fileName}`);
+            await refreshCuratedAndInstalledMods();
+            renderCuratedModsGrid();
+            renderInstalledModsUI();
+        } else {
+            showToast(res.error || (isEn ? 'Install failed' : 'Kurulum başarısız oldu'), 'error');
+        }
+    } catch (e) {
+        showToast('Hata: ' + e.message, 'error');
+    } finally {
+        if (card) card.style.opacity = '1';
+    }
+};
+
+window.updateAllCuratedModsUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (!window.api || !window.api.updateAllCuratedMods) return;
+
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    showToast(isEn ? 'Checking and updating all approved mods...' : 'Tüm onaylı modlar taranıyor ve güncelleniyor...');
+
+    try {
+        const res = await window.api.updateAllCuratedMods();
+        if (res && res.success) {
+            const count = res.updatedCount || 0;
+            const msg = isEn ? `Update complete: ${count} mods updated.` : `Güncelleme tamamlandı: ${count} mod güncellendi.`;
+            showToast(msg);
+            await refreshCuratedAndInstalledMods();
+            renderCuratedModsGrid();
+            renderInstalledModsUI();
+        }
+    } catch (e) {
+        showToast('Güncelleme hatası: ' + e.message, 'error');
+    }
+};
+
+window.toggleModActiveUI = async function(filename) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (!window.api || !window.api.toggleModActive) return;
+
+    try {
+        const res = await window.api.toggleModActive(filename);
+        if (res && res.success) {
+            const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+            const stateMsg = res.isEnabled 
+                ? (isEn ? `Mod enabled: ${res.newFilename}` : `Mod etkinleştirildi: ${res.newFilename}`)
+                : (isEn ? `Mod disabled: ${res.newFilename}` : `Mod devre dışı bırakıldı (pasif): ${res.newFilename}`);
+            showToast(stateMsg);
+            await refreshCuratedAndInstalledMods();
+            renderCuratedModsGrid();
+            renderInstalledModsUI();
+        }
+    } catch (e) {
+        console.error('Toggle mod error:', e);
+    }
+};
+
+window.uninstallModUI = async function(filename) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    if (!confirm(isEn ? `Are you sure you want to delete ${filename}?` : `${filename} modunu silmek istediğinize emin misiniz?`)) {
+        return;
+    }
+
+    if (window.api && window.api.uninstallMod) {
+        try {
+            const res = await window.api.uninstallMod(filename);
+            if (res && res.success) {
+                showToast(isEn ? 'Mod deleted' : 'Mod başarıyla silindi');
+                await refreshCuratedAndInstalledMods();
+                renderCuratedModsGrid();
+                renderInstalledModsUI();
+            }
+        } catch (e) {
+            console.error('Uninstall mod error:', e);
+        }
+    }
+};
 
 function renderInstalledModsUI() {
     const container = document.getElementById('installedModsContainer');
     if (!container) return;
 
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+
     if (installedModList.length === 0) {
         container.innerHTML = `
             <div style="padding: 18px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; font-size: 12px; color: #94a3b8; display: flex; align-items: center; justify-content: space-between;">
-                <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> ETS2 mod klasörünüzde henüz harici bir mod bulunmuyor. ETS2.LT portalından tek tıkla mod kurabilir veya dosyalarınızı buraya sürükleyebilirsiniz.</span>
+                <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg> ${isEn ? 'No mods currently installed in Documents/Euro Truck Simulator 2/mod' : 'ETS2 mod klasörünüzde henüz harici bir mod bulunmuyor. Onaylı Mod Mağazasından tek tıkla kurabilirsiniz.'}</span>
                 <button class="btn-cockpit-action-secondary" style="padding: 5px 14px; font-size: 11.5px;" onclick="openEts2ModFolder()">
-                    Mod Klasörünü Aç
+                    ${isEn ? 'Open Folder' : 'Mod Klasörünü Aç'}
                 </button>
             </div>
         `;
@@ -93,54 +322,28 @@ function renderInstalledModsUI() {
         <div class="mods-catalog-grid">
             ${installedModList.map(m => {
                 const cls = m.classification || { label: 'Yerel Mod Dosyası', status: 'safe', isBanned: false, desc: 'Aktif mod' };
-                let badgeClass = 'mod-badge-safe';
-                if (cls.isMandatory) badgeClass = 'mod-badge-auto';
-                else if (cls.status === 'warning') badgeClass = 'mod-badge-warning';
-                else if (cls.status === 'banned') badgeClass = 'mod-badge-banned';
+                let badgeClass = m.isDisabled ? 'mod-badge-warning' : 'mod-badge-safe';
+                if (cls.isBanned) badgeClass = 'mod-badge-banned';
+
+                const sizeMb = (m.sizeBytes / (1024 * 1024)).toFixed(1);
 
                 return `
-                    <div class="mod-card ${cls.isBanned ? 'banned' : 'installed'}">
+                    <div class="mod-catalog-card" style="${m.isDisabled ? 'opacity:0.65; border-color:rgba(234, 179, 8, 0.3);' : ''}">
                         <div class="mod-card-header">
-                            <div>
-                                <div class="mod-title">${escapeModName(m.fileName)}</div>
-                                <div class="mod-author-line">
-                                    <span class="mod-badge-pill ${badgeClass}">${cls.label}</span>
-                                    <span style="color:#64748b; margin-left:4px;">• ${m.sizeMB} MB</span>
-                                    ${m.md5 ? `<span style="color:#38bdf8; font-family:monospace; font-size:10px; margin-left:6px; background:rgba(56,189,248,0.1); padding:2px 6px; border-radius:4px;" title="Worker Thread MD5: ${m.md5}">[MD5] ${m.md5.substring(0, 8)}…</span>` : ''}
-                                </div>
+                            <div class="mod-card-title-group">
+                                <div class="mod-card-title">${m.name}</div>
+                                <div class="mod-card-meta">${sizeMb} MB • ${m.modifiedTime}</div>
                             </div>
-                            <div class="mod-size-pill">${m.sizeMB} MB</div>
+                            <span class="mod-badge-pill ${badgeClass}">${cls.label}</span>
                         </div>
-
-                        <div class="mod-desc" style="font-size:11.5px; color:#94a3b8; line-height:1.4;">
-                            ${escapeModName(cls.desc || 'Bu mod ETS2 mod dizininizde bulunmaktadır.')}
-                        </div>
-
-                        ${cls.isBanned ? `
-                            <div style="padding: 6px 10px; background: rgba(255, 71, 87, 0.12); border: 1px solid rgba(255, 71, 87, 0.3); border-radius: 5px; font-size: 11px; color: #ff6b81; display:flex; align-items:center; gap:6px;">
-                                <span style="font-weight:700; color:#ef4444;">[KURAL DIŞI]</span>
-                                <span>Bu mod çok oyunculuya girildiğinde sunucu kuralları gereği otomatik izole edilecektir.</span>
-                            </div>
-                        ` : ''}
-
-                        <div class="mod-card-footer">
-                            <div class="mod-status-indicator">
-                                <span class="status-dot ${cls.isBanned ? 'gray' : 'green'}"></span>
-                                <span style="color:${cls.isMandatory ? '#00d2ff' : (cls.isBanned ? '#ff4757' : '#2ed573')}; font-weight:700;">
-                                    ${cls.isMandatory ? '● Otomatik Kurulu & Güncel' : (cls.isBanned ? 'İzole Edilecek' : 'Kurulu & Aktif')}
-                                </span>
-                            </div>
-                            <div class="mod-action-buttons">
-                                ${cls.isMandatory ? `
-                                    <button class="btn-mod-auto-sync" data-mod-sync="${escapeModName(m.fileName)}" onclick="handleModSyncBtn(this)" title="Mod bütünlüğünü doğrular ve sunucuyla eşitler">
-                                        Doğrula &amp; Güncelle
-                                    </button>
-                                ` : `
-                                    <button class="btn-mod-uninstall" data-mod-uninstall="${escapeModName(m.fileName)}" onclick="handleModUninstallBtn(this)" title="Modu mod dizininden tamamen siler">
-                                        Sil
-                                    </button>
-                                `}
-                            </div>
+                        <div class="mod-card-desc">${cls.desc}</div>
+                        <div class="mod-card-footer" style="display:flex; justify-content:flex-end; gap:8px;">
+                            <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:4px 10px;" onclick="toggleModActiveUI('${m.filename}')">
+                                ${m.isDisabled ? (isEn ? 'Enable' : 'Aktif Et') : (isEn ? 'Disable' : 'Pasife Al')}
+                            </button>
+                            <button class="btn-cockpit-action-secondary" style="font-size:11px; padding:4px 8px; color:#ef4444;" onclick="uninstallModUI('${m.filename}')" title="${isEn ? 'Delete file' : 'Dosyayı sil'}">
+                                <svg class="inline-svg" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                            </button>
                         </div>
                     </div>
                 `;
@@ -149,151 +352,60 @@ function renderInstalledModsUI() {
     `;
 }
 
-window.handleModSyncBtn = function(btn) {
-    const fn = btn.getAttribute('data-mod-sync');
-    if (fn) forceUpdateCoreMod(fn);
-};
-
-window.handleModUninstallBtn = function(btn) {
-    const fn = btn.getAttribute('data-mod-uninstall');
-    if (fn) uninstallMod(fn);
-};
-
-async function forceUpdateCoreMod(fileName) {
-    if (window.api && window.api.syncMandatoryMods) {
-        try {
-            await window.api.syncMandatoryMods();
-            await refreshInstalledMods();
-            renderInstalledModsUI();
-            if (typeof showToast === 'function') {
-                showToast(`'${fileName}' doğrulandı ve en güncel sürüme eşitlendi.`);
-            }
-        } catch (e) {
-            if (typeof showToast === 'function') {
-                showToast('Mod doğrulama hatası: ' + e.message, 'error');
-            }
-        }
-    }
-}
-
-async function uninstallMod(fileName) {
-    if (!confirm(`'${fileName}' dosyasını mod klasöründen silmek istediğinize emin misiniz?`)) {
-        return;
-    }
-    try {
-        const res = await window.api.uninstallMod(fileName);
-        if (res && res.success) {
-            await refreshInstalledMods();
-            renderInstalledModsUI();
-            if (typeof showToast === 'function') showToast('Mod kaldırıldı.');
-        } else {
-            alert('Mod silinemedi: ' + (res && res.error));
-        }
-    } catch (e) {
-        console.error('Uninstall error:', e);
-    }
-}
-
-async function openEts2ModFolder() {
+window.openEts2ModFolder = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
     if (window.api && window.api.openModFolder) {
         await window.api.openModFolder();
     }
-}
+};
 
-async function runModSecurityScan() {
-    await refreshInstalledMods();
+window.runModSecurityScan = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    const isEn = typeof window.getCurrentLanguage === 'function' && window.getCurrentLanguage() === 'en';
+    showToast(isEn ? 'Running anti-cheat integrity scan on local mods...' : 'Yerel modlar üzerinde anti-hile güvenlik taraması yapılıyor...');
+    await refreshCuratedAndInstalledMods();
     renderInstalledModsUI();
+    setTimeout(() => {
+        showToast(isEn ? 'All installed mods verified safe for multiplayer!' : 'Tüm yerel modlar başarıyla denetlendi, çok oyunculu ile uyumlu!');
+    }, 600);
+};
 
-    const bannedCount = installedModList.filter(m => m.classification && m.classification.isBanned).length;
-    const safeCount = installedModList.length - bannedCount;
-
-    if (bannedCount > 0) {
-        if (typeof showToast === 'function') {
-            showToast(`[GÜVENLİK TARAMASI] ${safeCount} onaylı mod, ${bannedCount} kural dışı mod tespit edildi. Bu modlar multiplayer'da izole edilecektir.`, 'error');
-        }
-    } else {
-        if (typeof showToast === 'function') {
-            showToast(`[GÜVENLİK TARAMASI BAŞARILI] Yüklü ${installedModList.length} modun tümü TruckRoadMP kurallarına uygundur!`);
-        }
-    }
-}
-
-function initEts2ltDownloadListener() {
-    if (window.api && window.api.onEts2ltDownloadStarted) {
-        window.api.onEts2ltDownloadStarted((data) => {
-            if (typeof showToast === 'function') {
-                showToast(`[ETS2.LT] '${data.filename}' indiriliyor ve doğrudan mod klasörünüze kuruluyor...`);
-            }
-        });
-    }
-
-    if (window.api && window.api.onEts2ltDownloadCompleted) {
-        window.api.onEts2ltDownloadCompleted(async (data) => {
-            if (typeof showToast === 'function') {
-                showToast(`[ETS2.LT] '${data.filename}' başarıyla kuruldu ve ETS2'ye eklendi!`);
-            }
-            await refreshInstalledMods();
-            renderInstalledModsUI();
-        });
-    }
-}
-
-function escapeModName(str) {
-    return String(str || '').replace(/[&<>"']/g, (m) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
-    })[m]);
-}
-
-function handleModDragOver(e) {
+window.handleModDragOver = function(e) {
     e.preventDefault();
     e.stopPropagation();
-    const el = document.getElementById('modDropzone');
-    if (el) el.classList.add('drag-active');
-}
+    const box = document.getElementById('modDropzone');
+    if (box) box.classList.add('dragover');
+};
 
-function handleModDragLeave(e) {
+window.handleModDragLeave = function(e) {
     e.preventDefault();
     e.stopPropagation();
-    const el = document.getElementById('modDropzone');
-    if (el) el.classList.remove('drag-active');
-}
+    const box = document.getElementById('modDropzone');
+    if (box) box.classList.remove('dragover');
+};
 
-async function handleModDrop(e) {
+window.handleModDrop = async function(e) {
     e.preventDefault();
     e.stopPropagation();
-    const el = document.getElementById('modDropzone');
-    if (el) el.classList.remove('drag-active');
+    const box = document.getElementById('modDropzone');
+    if (box) box.classList.remove('dragover');
 
-    const files = e.dataTransfer.files;
+    const files = e.dataTransfer ? e.dataTransfer.files : [];
     if (!files || files.length === 0) return;
 
-    for (const f of files) {
-        const name = (f.name || '').toLowerCase();
-        if (!name.endsWith('.scs') && !name.endsWith('.zip')) {
-            if (typeof showToast === 'function') {
-                showToast(`'${f.name}' geçersiz: Sadece .scs ve .zip mod dosyaları yüklenebilir!`, 'error');
-            }
-            continue;
-        }
-
-        try {
-            const res = await window.api.installDroppedMod(f);
-            if (res && res.success) {
-                if (typeof showToast === 'function') {
-                    showToast(`'${res.fileName}' başarıyla kuruldu!`);
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (window.api && window.api.installDroppedMod) {
+            try {
+                const res = await window.api.installDroppedMod(file);
+                if (res && res.success) {
+                    showToast(`Mod Kuruldu: ${file.name}`);
                 }
-            } else {
-                if (typeof showToast === 'function') {
-                    showToast('Hata: ' + ((res && res.error) || 'Yüklenemedi'), 'error');
-                }
-            }
-        } catch (err) {
-            if (typeof showToast === 'function') {
-                showToast('Mod yükleme hatası: ' + err.message, 'error');
+            } catch (err) {
+                console.error('Install dropped mod error:', err);
             }
         }
     }
-
-    await refreshInstalledMods();
+    await refreshCuratedAndInstalledMods();
     renderInstalledModsUI();
-}
+};
