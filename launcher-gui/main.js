@@ -603,22 +603,38 @@ setInterval(async () => {
             driverStats.weekSeconds += 3;
             driverStats.monthSeconds += 3;
 
-            // Read genuine distance & speed from game telemetry
-            if (fs.existsSync(LIVE_SESSION_PATH)) {
-                try {
-                    const raw = fs.readFileSync(LIVE_SESSION_PATH, 'utf-8');
-                    const liveData = JSON.parse(raw);
-                    if (liveData && typeof liveData.sessionDistanceKm === 'number') {
-                        const currentSessionKm = Math.round(liveData.sessionDistanceKm * 10) / 10;
-                        const delta = Math.max(0, currentSessionKm - lastTrackedSessionKm);
-                        lastTrackedSessionKm = currentSessionKm;
+            // Read genuine distance & speed from game telemetry across all active session paths
+            const candidatePaths = [
+                LIVE_SESSION_PATH,
+                path.join(process.env.APPDATA || '', 'truckroad-launcher', 'live_session.json'),
+                path.join(process.env.APPDATA || '', 'truckroadmp-launcher', 'live_session.json'),
+                path.join(ROOT_DIR, 'live_session.json'),
+                path.join(BIN_DIR, 'live_session.json'),
+                path.join(process.cwd(), 'live_session.json')
+            ];
+            let foundLiveData = null;
+            for (const cp of candidatePaths) {
+                if (cp && fs.existsSync(cp)) {
+                    try {
+                        const raw = fs.readFileSync(cp, 'utf-8');
+                        const parsed = JSON.parse(raw);
+                        if (parsed && typeof parsed.sessionDistanceKm === 'number') {
+                            foundLiveData = parsed;
+                            break;
+                        }
+                    } catch (_) {}
+                }
+            }
 
-                        driverStats.sessionDistanceKm = currentSessionKm;
-                        driverStats.monthDistanceKm = Math.round(((driverStats.monthDistanceKm || 0) + delta) * 10) / 10;
-                        driverStats.totalDistanceKm = Math.round(((driverStats.totalDistanceKm || 0) + delta) * 10) / 10;
-                        driverStats.isDriving = Boolean(liveData.isMoving);
-                    }
-                } catch (_) {}
+            if (foundLiveData) {
+                const currentSessionKm = Math.round(foundLiveData.sessionDistanceKm * 10) / 10;
+                const delta = Math.max(0, currentSessionKm - lastTrackedSessionKm);
+                lastTrackedSessionKm = currentSessionKm;
+
+                driverStats.sessionDistanceKm = currentSessionKm;
+                driverStats.monthDistanceKm = Math.round(((driverStats.monthDistanceKm || 0) + delta) * 10) / 10;
+                driverStats.totalDistanceKm = Math.round(((driverStats.totalDistanceKm || 0) + delta) * 10) / 10;
+                driverStats.isDriving = Boolean(foundLiveData.isMoving);
             }
 
             saveDriverStats(driverStats);

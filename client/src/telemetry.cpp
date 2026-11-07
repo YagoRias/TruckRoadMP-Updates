@@ -2,6 +2,7 @@
 #include "protocol.hpp"
 #include <iostream>
 #include <cmath>
+#include <algorithm>
 #include <cstring>
 
 namespace TruckRoad {
@@ -381,7 +382,20 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
         }
     }
 
-    out_data.connected = true;
+    char exe_name[MAX_PATH] = {0};
+    GetModuleFileNameA(NULL, exe_name, MAX_PATH);
+    std::string exe_str = exe_name;
+    std::transform(exe_str.begin(), exe_str.end(), exe_str.begin(), ::tolower);
+    bool is_ets2_process = (exe_str.find("eurotrucks2") != std::string::npos || exe_str.find("amtrucks") != std::string::npos);
+
+    if (is_ets2_process) {
+        out_data.in_game = has_shared_memory;
+        out_data.connected = has_shared_memory;
+    } else {
+        out_data.in_game = true;
+        out_data.connected = true;
+    }
+
     return true;
 }
 

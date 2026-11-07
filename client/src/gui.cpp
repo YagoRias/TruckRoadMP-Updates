@@ -265,8 +265,9 @@ uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
 void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     m_active_telemetry = const_cast<VehicleTelemetryData*>(&telemetry);
 
-    // If game is explicitly paused (e.g. F1 pause), hide open TAB/chat overlay to keep pause screen clean
-    if (telemetry.game_paused) {
+    // If player is in the ETS2 Main Menu, Profile Select, or game is explicitly paused:
+    // Completely hide all multiplayer overlays, top bar, chat, and nametags to keep the menu screen 100% clean!
+    if (!telemetry.in_game || telemetry.game_paused) {
         if (m_show_tab || is_modal_open() || m_show_chat) {
             m_show_tab = false;
             m_show_chat = false;

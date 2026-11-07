@@ -411,38 +411,51 @@ static void UpdateSessionDistance(const VehicleTelemetryData& tel) {
 
     bool is_moving = false;
 
-    if (tel.connected && !tel.game_paused) {
-        if (tel.speed_kph > 1.5f && dt > 0.0 && dt < 1.0) {
-            double delta_km = (tel.speed_kph / 3600.0) * dt;
+    if (tel.connected && !tel.game_paused && tel.in_game) {
+        float abs_speed = std::abs(tel.speed_kph);
+        if (abs_speed > 1.0f && dt > 0.0 && dt < 1.0) {
+            double delta_km = (abs_speed / 3600.0) * dt;
             if (delta_km > 0.0 && delta_km < 0.1) {
                 g_session_distance_km += delta_km;
                 is_moving = true;
             }
-        } else if (tel.speed_kph <= 0.0f && std::abs(tel.pos_x) > 0.001 && std::abs(tel.pos_z) > 0.001) {
-            if (g_has_prev_pos) {
-                double dx = tel.pos_x - g_prev_pos_x;
-                double dz = tel.pos_z - g_prev_pos_z;
-                double dist_m = std::sqrt(dx * dx + dz * dz);
-                if (dist_m > 0.1 && dist_m < 80.0) {
-                    double speed_calc_kph = (dt > 0.0) ? (dist_m / dt) * 3.6 : 0.0;
-                    if (speed_calc_kph > 1.5) {
-                        g_session_distance_km += (dist_m / 1000.0);
-                        is_moving = true;
-                    }
+        }
+
+        // Secondary distance accumulation via spatial position delta
+        if (g_has_prev_pos) {
+            double dx = tel.pos_x - g_prev_pos_x;
+            double dz = tel.pos_z - g_prev_pos_z;
+            double dist_m = std::sqrt(dx * dx + dz * dz);
+            // Ignore camera teleports or respawns (>150m in a single frame)
+            if (dist_m > 0.1 && dist_m < 150.0) {
+                if (!is_moving && dist_m > 0.5) {
+                    g_session_distance_km += (dist_m / 1000.0);
+                    is_moving = true;
                 }
             }
-            g_prev_pos_x = tel.pos_x;
-            g_prev_pos_z = tel.pos_z;
-            g_has_prev_pos = true;
         }
+        g_prev_pos_x = tel.pos_x;
+        g_prev_pos_z = tel.pos_z;
+        g_has_prev_pos = true;
     }
 
     if (std::chrono::duration_cast<std::chrono::milliseconds>(now - g_last_save_time).count() >= 1000) {
         g_last_save_time = now;
         char appData[MAX_PATH] = { 0 };
+        std::vector<std::string> session_paths;
         if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
-            std::string sessionFile = std::string(appData) + "\\truckroad-launcher\\live_session.json";
-            std::ofstream ofs(sessionFile, std::ios::trunc);
+            std::string dir1 = std::string(appData) + "\\truckroad-launcher";
+            CreateDirectoryA(dir1.c_str(), NULL);
+            session_paths.push_back(dir1 + "\\live_session.json");
+
+            std::string dir2 = std::string(appData) + "\\truckroadmp-launcher";
+            CreateDirectoryA(dir2.c_str(), NULL);
+            session_paths.push_back(dir2 + "\\live_session.json");
+        }
+        session_paths.push_back("live_session.json");
+
+        for (const auto& sp : session_paths) {
+            std::ofstream ofs(sp, std::ios::trunc);
             if (ofs.is_open()) {
                 ofs << "{\n"
                     << "  \"sessionDistanceKm\": " << g_session_distance_km << ",\n"

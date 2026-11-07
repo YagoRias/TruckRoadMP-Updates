@@ -62,7 +62,6 @@ function renderAuthUI(user) {
         const safeRole = isSteam ? 'Steam Onaylı Sürücü' : escapeHtml(user.role || 'Sürücü');
         const safeCountry = escapeHtml(user.country || 'TR');
         const safeVtc = escapeHtml(user.vtc || 'TruckRoad VTC');
-        const safeLevel = Number.isInteger(user.level) ? user.level : 1;
         const steamBadge = isSteam ? '<span style="color:#38bdf8; font-size:10.5px; margin-left:4px;" title="Steam ve ETS2 Lisansı Doğrulandı">[STEAM]</span>' : '';
 
         container.innerHTML = `
@@ -72,7 +71,6 @@ function renderAuthUI(user) {
                     <span class="user-country-tag">${safeCountry}</span>
                     <span class="user-name-text">${safeName}</span>
                     ${steamBadge}
-                    <span class="user-level-badge">Lv.${safeLevel}</span>
                     <span class="dropdown-caret"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg></span>
                 </button>
                 <div class="dropdown-menu user-dropdown">

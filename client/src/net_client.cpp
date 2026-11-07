@@ -181,6 +181,10 @@ void NetworkClient::send_sync(const VehicleTelemetryData& data) {
     if (!m_connected.load() || m_socket == INVALID_SOCKET) {
         return;
     }
+    // Do not broadcast driving position packets while sitting in the ETS2 Main Menu / Loading Screen
+    if (!data.in_game) {
+        return;
+    }
 
     PlayerSyncPacket pkt{};
     pkt.magic = MAGIC_HEADER;
