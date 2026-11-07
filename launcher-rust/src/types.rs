@@ -112,14 +112,24 @@ pub struct AppConfig {
     pub selected_game: String,
     #[serde(rename = "launchArgs", default = "default_launch_args")]
     pub launch_args: String,
+    #[serde(rename = "atsLaunchArgs", default = "default_ats_launch_args")]
+    pub ats_launch_args: String,
     #[serde(rename = "steamValidation", default = "default_true")]
     pub steam_validation: bool,
     #[serde(rename = "soundEffects", default = "default_true")]
     pub sound_effects: bool,
     #[serde(rename = "discordRpc", default = "default_true")]
     pub discord_rpc: bool,
+    #[serde(rename = "theme", default = "default_theme")]
+    pub theme: String,
     #[serde(rename = "language", default = "default_language")]
     pub language: String,
+    #[serde(rename = "closeOnLaunch", default = "default_true")]
+    pub close_on_launch: bool,
+    #[serde(rename = "seasonEffects", default = "default_true")]
+    pub season_effects: bool,
+    #[serde(rename = "startWithWindows", default)]
+    pub start_with_windows: bool,
     #[serde(rename = "serverHost", default = "default_server_host")]
     pub server_host: String,
     #[serde(rename = "serverPort", default = "default_server_port")]
@@ -128,6 +138,13 @@ pub struct AppConfig {
     pub auth_api_url: String,
     #[serde(rename = "allowOfflineDevAuth", default = "default_true")]
     pub allow_offline_dev_auth: bool,
+}
+
+fn default_theme() -> String {
+    "dark".to_string()
+}
+fn default_ats_launch_args() -> String {
+    "-nointro -64bit".to_string()
 }
 
 fn default_ets2_path() -> String {
@@ -160,10 +177,15 @@ impl Default for AppConfig {
             auto_launch_server: true,
             selected_game: default_selected_game(),
             launch_args: default_launch_args(),
+            ats_launch_args: default_ats_launch_args(),
             steam_validation: true,
             sound_effects: true,
             discord_rpc: true,
+            theme: default_theme(),
             language: default_language(),
+            close_on_launch: true,
+            season_effects: true,
+            start_with_windows: false,
             server_host: default_server_host(),
             server_port: default_server_port(),
             auth_api_url: default_auth_api_url(),

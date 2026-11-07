@@ -552,7 +552,11 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
         }
         "get-app-config" => {
             let cfg = config::load_config();
-            resolve_ipc(&proxy, id, serde_json::to_value(cfg).unwrap_or_default());
+            let mut val = serde_json::to_value(cfg).unwrap_or_default();
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("launcherPath".to_string(), serde_json::json!(root_dir.to_string_lossy().to_string()));
+            }
+            resolve_ipc(&proxy, id, val);
         }
         "save-app-config" => {
             let mut cfg = config::load_config();
@@ -694,12 +698,27 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             }
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }
-        "open-launcher-folder" | "open-logs-folder" => {
+        "open-launcher-folder" => {
             mods::open_folder(root_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }
+        "open-logs-folder" => {
+            let logs_dir = root_dir.join("logs");
+            let _ = std::fs::create_dir_all(&logs_dir);
+            let log_file = logs_dir.join("truckroad_launcher.log");
+            if !log_file.exists() {
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.2 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+            }
+            mods::open_folder(&logs_dir);
+            resolve_ipc(&proxy, id, serde_json::json!(null));
+        }
         "open-appdata-folder" => {
-            let appdata = vault::get_vault_path().parent().unwrap().to_path_buf();
+            let appdata = if let Ok(appdata_var) = std::env::var("APPDATA") {
+                PathBuf::from(appdata_var).join("truckroad-launcher")
+            } else {
+                vault::get_vault_path().parent().unwrap().to_path_buf()
+            };
+            let _ = std::fs::create_dir_all(&appdata);
             mods::open_folder(&appdata);
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }

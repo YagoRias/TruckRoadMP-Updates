@@ -91,6 +91,22 @@ pub fn merge_config(current: &mut AppConfig, partial: &serde_json::Value) {
     if let Some(v) = partial.get("discordRpc").or_else(|| partial.get("discord_rpc")).and_then(|v| v.as_bool()) {
         current.discord_rpc = v;
     }
+    if let Some(v) = partial.get("theme").and_then(|v| v.as_str()) {
+        current.theme = v.to_string();
+    }
+    if let Some(v) = partial.get("atsLaunchArgs").or_else(|| partial.get("ats_launch_args")).and_then(|v| v.as_str()) {
+        current.ats_launch_args = v.to_string();
+    }
+    if let Some(v) = partial.get("closeOnLaunch").or_else(|| partial.get("close_on_launch")).and_then(|v| v.as_bool()) {
+        current.close_on_launch = v;
+    }
+    if let Some(v) = partial.get("seasonEffects").or_else(|| partial.get("season_effects")).and_then(|v| v.as_bool()) {
+        current.season_effects = v;
+    }
+    if let Some(v) = partial.get("startWithWindows").or_else(|| partial.get("start_with_windows")).and_then(|v| v.as_bool()) {
+        current.start_with_windows = v;
+        apply_start_with_windows(v);
+    }
     if let Some(v) = partial.get("language").and_then(|v| v.as_str()) {
         current.language = v.to_string();
     }
@@ -113,6 +129,27 @@ pub fn merge_config(current: &mut AppConfig, partial: &serde_json::Value) {
     }
     if let Some(v) = partial.get("allowOfflineDevAuth").or_else(|| partial.get("allow_offline_dev_auth")).and_then(|v| v.as_bool()) {
         current.allow_offline_dev_auth = v;
+    }
+}
+
+pub fn apply_start_with_windows(enable: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if enable {
+            if let Ok(exe) = std::env::current_exe() {
+                let cmd_str = format!("reg add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v TruckRoadMP /t REG_SZ /d \"\\\"{}\\\"\" /f", exe.display());
+                let mut cmd = std::process::Command::new("cmd.exe");
+                cmd.args(["/C", &cmd_str]);
+                cmd.creation_flags(0x08000000);
+                let _ = cmd.output();
+            }
+        } else {
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.args(["/C", "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v TruckRoadMP /f"]);
+            cmd.creation_flags(0x08000000);
+            let _ = cmd.output();
+        }
     }
 }
 
@@ -227,10 +264,15 @@ mod tests {
             auto_launch_server: false,
             selected_game: "ets2".to_string(),
             launch_args: "-rdevice dx11".to_string(),
+            ats_launch_args: "-64bit".to_string(),
             steam_validation: true,
             sound_effects: false,
             discord_rpc: true,
+            theme: "dark".to_string(),
             language: "tr".to_string(),
+            close_on_launch: true,
+            season_effects: true,
+            start_with_windows: false,
             server_host: "127.0.0.1".to_string(),
             server_port: 7777,
             auth_api_url: "https://api.truckroadmp.com".to_string(),

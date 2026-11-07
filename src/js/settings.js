@@ -1,121 +1,342 @@
+// TruckRoadMP Unified Settings & Configuration Manager
+
 let currentConfig = {
     ets2Path: 'd:\\steam\\steamapps\\common\\Euro Truck Simulator 2',
+    atsPath: 'd:\\steam\\steamapps\\common\\American Truck Simulator',
+    launchArgs: '-nointro -unlimitedlog -64bit -mm_max_resource_size 50',
+    atsLaunchArgs: '-nointro -64bit',
     autoLaunchServer: true,
     soundEffects: true,
     discordRpc: true,
+    closeOnLaunch: true,
+    seasonEffects: true,
+    startWithWindows: false,
+    theme: 'dark',
+    language: 'tr',
     serverHost: 'olivia.hidencloud.com',
-    serverPort: 24699
+    serverPort: 24699,
+    launcherPath: 'D:\\TruckRoadMP'
 };
 
-async function initSettings() {
+document.addEventListener('DOMContentLoaded', () => {
+    initSettingsManager();
+});
+
+async function initSettingsManager() {
     if (!window.api) return;
 
     try {
-        const loaded = await window.api.getAppConfig();
-        if (loaded) {
-            currentConfig = { ...currentConfig, ...loaded };
-        }
-
-        const pathInput = document.getElementById('inputEts2Path');
-        const autoServerToggle = document.getElementById('toggleAutoServer');
-        const soundToggle = document.getElementById('toggleSound');
-        const rpcToggle = document.getElementById('toggleDiscordRpc');
-
-        if (pathInput) pathInput.value = currentConfig.ets2Path;
-        if (autoServerToggle) autoServerToggle.checked = currentConfig.autoLaunchServer;
-        if (soundToggle) soundToggle.checked = currentConfig.soundEffects;
-        if (rpcToggle) rpcToggle.checked = currentConfig.discordRpc;
-
-        if (window.soundFX) {
-            window.soundFX.enabled = currentConfig.soundEffects;
+        if (window.api.getAppConfig) {
+            const loaded = await window.api.getAppConfig();
+            if (loaded) {
+                currentConfig = { ...currentConfig, ...loaded };
+            }
         }
     } catch (e) {
         console.error('Failed to load settings:', e);
     }
+
+    populateSettingsUI(currentConfig);
+    bindSettingsEventListeners();
 }
 
-async function saveSettingsFromUI() {
-    window.soundFX.playClick();
-    const pathInput = document.getElementById('inputEts2Path');
-    const autoServerToggle = document.getElementById('toggleAutoServer');
-    const soundToggle = document.getElementById('toggleSound');
-    const rpcToggle = document.getElementById('toggleDiscordRpc');
+function populateSettingsUI(cfg) {
+    if (!cfg) return;
 
-    currentConfig.ets2Path = pathInput ? pathInput.value.trim() : currentConfig.ets2Path;
-    currentConfig.autoLaunchServer = autoServerToggle ? autoServerToggle.checked : false;
-    currentConfig.soundEffects = soundToggle ? soundToggle.checked : currentConfig.soundEffects;
-    currentConfig.discordRpc = rpcToggle ? rpcToggle.checked : currentConfig.discordRpc;
+    // Launcher Installation Path
+    const launcherPathInput = document.getElementById('inputLauncherPath');
+    if (launcherPathInput) {
+        launcherPathInput.value = cfg.launcherPath || 'D:\\TruckRoadMP';
+    }
 
+    // Theme & Language
+    const selTheme = document.getElementById('selectTheme');
+    if (selTheme) {
+        selTheme.value = cfg.theme || 'dark';
+    }
+    if (typeof window.setTheme === 'function') {
+        window.setTheme(cfg.theme || 'dark', false);
+    }
+
+    const selLang = document.getElementById('selectLanguage');
+    if (selLang) {
+        selLang.value = cfg.language || 'tr';
+    }
+    if (typeof window.setLanguage === 'function') {
+        window.setLanguage(cfg.language || 'tr', false);
+    }
+
+    // Checkboxes
+    const chkClose = document.getElementById('toggleCloseOnLaunch');
+    if (chkClose) chkClose.checked = cfg.closeOnLaunch !== false;
+
+    const chkSeason = document.getElementById('toggleSeasonEffects');
+    if (chkSeason) chkSeason.checked = cfg.seasonEffects !== false;
+
+    const chkWin = document.getElementById('toggleStartWithWindows');
+    if (chkWin) chkWin.checked = cfg.startWithWindows === true;
+
+    const chkRpc = document.getElementById('toggleDiscordRpc');
+    if (chkRpc) chkRpc.checked = cfg.discordRpc !== false;
+
+    // ETS2 Settings
+    const inputEts2 = document.getElementById('inputEts2Path');
+    if (inputEts2 && cfg.ets2Path) inputEts2.value = cfg.ets2Path;
+
+    const inputArgs = document.getElementById('inputLaunchArgs');
+    if (inputArgs && cfg.launchArgs) inputArgs.value = cfg.launchArgs;
+
+    // ATS Settings
+    const inputAts = document.getElementById('inputAtsPath');
+    if (inputAts && cfg.atsPath) inputAts.value = cfg.atsPath;
+
+    const inputAtsArgs = document.getElementById('inputAtsLaunchArgs');
+    if (inputAtsArgs && cfg.atsLaunchArgs) inputAtsArgs.value = cfg.atsLaunchArgs;
+
+    // Audio SFX
     if (window.soundFX) {
-        window.soundFX.enabled = currentConfig.soundEffects;
-    }
-
-    if (window.api && window.api.saveAppConfig) {
-        await window.api.saveAppConfig(currentConfig);
-        showToast('Ayarlar başarıyla kaydedildi!');
+        window.soundFX.enabled = cfg.soundEffects !== false;
     }
 }
 
-async function autoDetectGamePath() {
-    window.soundFX.playClick();
+function bindSettingsEventListeners() {
+    const selTheme = document.getElementById('selectTheme');
+    if (selTheme && !selTheme._bound) {
+        selTheme._bound = true;
+        selTheme.addEventListener('change', (e) => {
+            if (typeof window.setTheme === 'function') {
+                window.setTheme(e.target.value, true);
+            }
+        });
+    }
+
+    const selLang = document.getElementById('selectLanguage');
+    if (selLang && !selLang._bound) {
+        selLang._bound = true;
+        selLang.addEventListener('change', (e) => {
+            if (typeof window.setLanguage === 'function') {
+                window.setLanguage(e.target.value, true);
+            }
+        });
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Interactive Action Handlers
+// -----------------------------------------------------------------------------
+
+window.openLauncherFolderUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.openLauncherFolder) {
+        await window.api.openLauncherFolder();
+        showToast(typeof window.t === 'function' ? window.t('toast_folder_opened') : 'Başlatıcı klasörü açıldı.');
+    }
+};
+
+window.openAppDataFolderUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.openAppDataFolder) {
+        await window.api.openAppDataFolder();
+        showToast(typeof window.t === 'function' ? window.t('toast_folder_opened') : 'Uygulama verileri klasörü açıldı.');
+    }
+};
+
+window.openLogsFolderUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.openLogsFolder) {
+        await window.api.openLogsFolder();
+        showToast(typeof window.t === 'function' ? window.t('toast_folder_opened') : 'Günlükler (Logs) klasörü açıldı.');
+    }
+};
+
+window.browseEts2PathUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.selectEts2Folder) {
+        try {
+            const res = await window.api.selectEts2Folder();
+            if (res && res.success && res.path) {
+                const el = document.getElementById('inputEts2Path');
+                if (el) el.value = res.path;
+                currentConfig.ets2Path = res.path;
+                showToast(`ETS2 Dizini Seçildi: ${res.path}`);
+                await window.saveSettingsFromUI(false);
+            }
+        } catch (e) {
+            console.error('selectEts2Folder error:', e);
+        }
+    }
+};
+
+window.autoDetectEts2PathUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
     if (!window.api) return;
 
     if (window.api.autoDetectAllGames) {
-        const res = await window.api.autoDetectAllGames();
-        if (res && res.success && res.detected) {
-            let foundNames = [];
-            if (res.detected.ets2 && res.detected.ets2.found) {
-                const el = document.getElementById('inputEts2Path');
-                if (el) el.value = res.detected.ets2.gameRoot;
-                currentConfig.ets2Path = res.detected.ets2.gameRoot;
-                foundNames.push('ETS2');
+        try {
+            const res = await window.api.autoDetectAllGames();
+            if (res && res.success && res.detected) {
+                let foundNames = [];
+                if (res.detected.ets2 && res.detected.ets2.found) {
+                    const el = document.getElementById('inputEts2Path');
+                    if (el) el.value = res.detected.ets2.gameRoot;
+                    currentConfig.ets2Path = res.detected.ets2.gameRoot;
+                    foundNames.push('ETS2');
+                }
+                if (res.detected.ats && res.detected.ats.found) {
+                    const elAts = document.getElementById('inputAtsPath');
+                    if (elAts) elAts.value = res.detected.ats.gameRoot;
+                    currentConfig.atsPath = res.detected.ats.gameRoot;
+                    foundNames.push('ATS');
+                }
+                if (foundNames.length > 0) {
+                    showToast(`Steam Kütüphaneleri Tarandı: ${foundNames.join(' & ')} otomatik bulundu!`);
+                    await window.saveSettingsFromUI(false);
+                    return;
+                }
             }
-            if (res.detected.ats && res.detected.ats.found) {
-                const elAts = document.getElementById('inputAtsPath');
-                if (elAts) elAts.value = res.detected.ats.gameRoot;
-                currentConfig.atsPath = res.detected.ats.gameRoot;
-                foundNames.push('ATS');
-            }
-            if (foundNames.length > 0) {
-                showToast(`Steam Kütüphaneleri Tarandı: ${foundNames.join(' & ')} otomatik bulundu!`);
-                await saveSettingsFromUI();
-                return;
-            }
+        } catch (e) {
+            console.error('autoDetectAllGames error:', e);
         }
     }
 
     if (window.api.autoDetectGamePath) {
-        const res = await window.api.autoDetectGamePath();
-        if (res && res.found) {
-            const el = document.getElementById('inputEts2Path');
-            if (el) el.value = res.path;
-            currentConfig.ets2Path = res.path;
-            showToast(`ETS2 Bulundu: ${res.path}`);
-            await saveSettingsFromUI();
-        } else {
-            showToast('Otomatik tespitte bulunamadı. Lütfen yolu manuel seçin.', 'warning');
+        try {
+            const res = await window.api.autoDetectGamePath();
+            if (res && res.found) {
+                const el = document.getElementById('inputEts2Path');
+                if (el) el.value = res.path;
+                currentConfig.ets2Path = res.path;
+                showToast(`ETS2 Bulundu: ${res.path}`);
+                await window.saveSettingsFromUI(false);
+            } else {
+                showToast('Otomatik tespitte bulunamadı. Lütfen yolu manuel seçin.', 'warning');
+            }
+        } catch (e) {
+            console.error('autoDetectGamePath error:', e);
         }
     }
-}
+};
+
+window.browseAtsPathUI = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    if (window.api && window.api.selectAtsFolder) {
+        try {
+            const res = await window.api.selectAtsFolder();
+            if (res && res.success && res.path) {
+                const el = document.getElementById('inputAtsPath');
+                if (el) el.value = res.path;
+                currentConfig.atsPath = res.path;
+                showToast(`ATS Dizini Seçildi: ${res.path}`);
+                await window.saveSettingsFromUI(false);
+            }
+        } catch (e) {
+            console.error('selectAtsFolder error:', e);
+        }
+    }
+};
+
+window.saveSettingsFromUI = async function(notify = true) {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+
+    const pathInput = document.getElementById('inputEts2Path');
+    const launchArgsInput = document.getElementById('inputLaunchArgs');
+    const atsPathInput = document.getElementById('inputAtsPath');
+    const atsLaunchArgsInput = document.getElementById('inputAtsLaunchArgs');
+    const selTheme = document.getElementById('selectTheme');
+    const selLang = document.getElementById('selectLanguage');
+
+    const chkClose = document.getElementById('toggleCloseOnLaunch');
+    const chkSeason = document.getElementById('toggleSeasonEffects');
+    const chkWin = document.getElementById('toggleStartWithWindows');
+    const chkRpc = document.getElementById('toggleDiscordRpc');
+
+    const newCfg = {
+        ets2Path: pathInput ? pathInput.value.trim() : currentConfig.ets2Path,
+        launchArgs: launchArgsInput ? launchArgsInput.value.trim() : currentConfig.launchArgs,
+        atsPath: atsPathInput ? atsPathInput.value.trim() : currentConfig.atsPath,
+        atsLaunchArgs: atsLaunchArgsInput ? atsLaunchArgsInput.value.trim() : currentConfig.atsLaunchArgs,
+        theme: selTheme ? selTheme.value : currentConfig.theme,
+        language: selLang ? selLang.value : currentConfig.language,
+        closeOnLaunch: chkClose ? chkClose.checked : currentConfig.closeOnLaunch,
+        seasonEffects: chkSeason ? chkSeason.checked : currentConfig.seasonEffects,
+        startWithWindows: chkWin ? chkWin.checked : currentConfig.startWithWindows,
+        discordRpc: chkRpc ? chkRpc.checked : currentConfig.discordRpc,
+        steamValidation: true,
+        autoLaunchServer: true
+    };
+
+    currentConfig = { ...currentConfig, ...newCfg };
+
+    if (window.api && window.api.saveAppConfig) {
+        try {
+            await window.api.saveAppConfig(newCfg);
+            if (notify) {
+                const msg = typeof window.t === 'function' ? window.t('toast_saved') : 'Tüm ayarlar başarıyla kaydedildi!';
+                showToast(msg);
+            }
+        } catch (e) {
+            showToast('Ayar kaydetme hatası: ' + e.message, 'error');
+        }
+    }
+};
+
+window.restoreDefaultSettings = async function() {
+    if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+    const confirmMsg = typeof window.t === 'function' && window.getCurrentLanguage() === 'en'
+        ? 'Do you want to reset all settings to recommended defaults?'
+        : 'Tüm ayarları önerilen varsayılan değerlere sıfırlamak istiyor musunuz?';
+
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+
+    const defaults = {
+        launchArgs: '-nointro -unlimitedlog -64bit -mm_max_resource_size 50',
+        atsLaunchArgs: '-nointro -64bit',
+        steamValidation: true,
+        autoLaunchServer: true,
+        closeOnLaunch: true,
+        seasonEffects: true,
+        startWithWindows: false,
+        theme: 'dark',
+        language: 'tr',
+        discordRpc: true,
+        soundEffects: true
+    };
+
+    populateSettingsUI(defaults);
+    await window.saveSettingsFromUI(false);
+
+    const msg = typeof window.t === 'function' ? window.t('toast_reset') : 'Tüm ayarlar varsayılana sıfırlandı.';
+    showToast(msg);
+};
 
 function showToast(msg, type = 'success') {
+    const existing = document.querySelector('.custom-tr-toast');
+    if (existing) existing.remove();
+
     const toast = document.createElement('div');
+    toast.className = 'custom-tr-toast';
     toast.style.position = 'fixed';
     toast.style.bottom = '90px';
     toast.style.right = '24px';
+
     if (type === 'error' || type === 'warning') {
         toast.style.background = 'linear-gradient(135deg, #ff2a44 0%, #c1121f 100%)';
         toast.style.color = '#ffffff';
         toast.style.border = '1px solid rgba(255, 255, 255, 0.25)';
     } else {
-        toast.style.background = '#2ed573';
+        toast.style.background = 'linear-gradient(135deg, #2ed573 0%, #10b981 100%)';
         toast.style.color = '#000000';
+        toast.style.border = '1px solid rgba(0, 0, 0, 0.15)';
     }
+
     toast.style.fontWeight = '700';
+    toast.style.fontSize = '12px';
     toast.style.padding = '10px 18px';
     toast.style.borderRadius = '8px';
-    toast.style.boxShadow = '0 6px 18px rgba(0,0,0,0.45)';
-    toast.style.zIndex = '9999';
+    toast.style.boxShadow = '0 6px 20px rgba(0,0,0,0.35)';
+    toast.style.zIndex = '99999';
     toast.style.transition = 'all 0.3s ease';
     toast.innerText = msg;
     document.body.appendChild(toast);
@@ -126,3 +347,5 @@ function showToast(msg, type = 'success') {
         setTimeout(() => toast.remove(), 300);
     }, 2800);
 }
+
+window.showToast = showToast;

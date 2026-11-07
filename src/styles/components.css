@@ -1894,3 +1894,191 @@ input:checked + .slider:before { transform: translateX(20px); }
   border-color: rgba(255, 71, 87, 0.4);
   background: rgba(255, 71, 87, 0.05);
 }
+
+
+/* -------------------------------------------------------------------------- */
+/* Dynamic Light Theme Engine                                                 */
+/* -------------------------------------------------------------------------- */
+[data-theme="light"],
+body.theme-light {
+  --bg-app: #f1f5f9;
+  --bg-cockpit: #ffffff;
+  --bg-deck: #ffffff;
+  --bg-card: rgba(255, 255, 255, 0.95);
+  --bg-card-hover: #ffffff;
+  --text-white: #0f172a;
+  --text-gray: #475569;
+  --text-dim: #64748b;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .cockpit-hud-bar {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  box-shadow: 0 1px 10px rgba(0, 0, 0, 0.06) !important;
+}
+
+[data-theme="light"] .brand-logo-text {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .cockpit-nav-btn {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .cockpit-nav-btn:hover {
+  color: #0f172a !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="light"] .cockpit-nav-btn.active {
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #ff2a44 0%, #dc2626 100%) !important;
+  box-shadow: 0 2px 10px rgba(255, 42, 68, 0.3) !important;
+}
+
+[data-theme="light"] .cockpit-view-pane {
+  background: #f1f5f9 !important;
+}
+
+[data-theme="light"] .settings-card {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+}
+
+[data-theme="light"] .settings-group-title {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .settings-group-header {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+[data-theme="light"] .settings-label-title {
+  color: #1e293b !important;
+}
+
+[data-theme="light"] .settings-label-sub {
+  color: #64748b !important;
+}
+
+[data-theme="light"] .settings-input,
+[data-theme="light"] .settings-select {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .settings-input:focus,
+[data-theme="light"] .settings-select:focus {
+  border-color: #ff2a44 !important;
+  background: #ffffff !important;
+}
+
+[data-theme="light"] .btn-cockpit-action-secondary {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+[data-theme="light"] .btn-cockpit-action-secondary:hover {
+  background: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .digital-tachograph-bar {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="light"] .deck-bottom-bar {
+  background: #ffffff !important;
+  border-top: 1px solid #e2e8f0 !important;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05) !important;
+}
+
+[data-theme="light"] .game-select-pill {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .game-status-label {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .game-version-pill {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .tach-title {
+  color: #64748b !important;
+}
+
+[data-theme="light"] .tach-col-label {
+  color: #64748b !important;
+}
+
+[data-theme="light"] .tach-col-val {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .auth-modal-content {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2) !important;
+}
+
+[data-theme="light"] .auth-tab-btn {
+  color: #64748b !important;
+}
+
+[data-theme="light"] .auth-tab-btn.active {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .auth-field-group input {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .auth-field-group label {
+  color: #334155 !important;
+}
+
+[data-theme="light"] .user-pill-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .user-name-text {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .dropdown-menu {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+}
+
+[data-theme="light"] .dropdown-menu a {
+  color: #334155 !important;
+}
+
+[data-theme="light"] .dropdown-menu a:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .settings-save-bar {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05) !important;
+}

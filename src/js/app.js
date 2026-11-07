@@ -766,6 +766,7 @@ window.saveSettingsFromUI = async function() {
         startWithWindows: (document.getElementById('toggleStartWithWindows') || {}).checked === true,
         discordRpc: (document.getElementById('toggleDiscordRpc') || {}).checked !== false,
         soundEffects: (document.getElementById('toggleSoundEffects') || {}).checked !== false,
+        theme: (document.getElementById('selectTheme') || {}).value || 'dark',
         language: (document.getElementById('selectLanguage') || {}).value || 'tr'
     };
 
@@ -821,6 +822,7 @@ window.restoreDefaultSettings = async function() {
 
 function loadSettingsValuesToUI(cfg) {
     if (!cfg) return;
+    if (cfg.launcherPath && document.getElementById('inputLauncherPath')) document.getElementById('inputLauncherPath').value = cfg.launcherPath;
     if (cfg.ets2Path && document.getElementById('inputEts2Path')) document.getElementById('inputEts2Path').value = cfg.ets2Path;
     if (cfg.launchArgs && document.getElementById('inputLaunchArgs')) document.getElementById('inputLaunchArgs').value = cfg.launchArgs;
     if (cfg.atsPath && document.getElementById('inputAtsPath')) document.getElementById('inputAtsPath').value = cfg.atsPath;
@@ -829,6 +831,13 @@ function loadSettingsValuesToUI(cfg) {
     if (document.getElementById('toggleSeasonEffects')) document.getElementById('toggleSeasonEffects').checked = cfg.seasonEffects !== false;
     if (document.getElementById('toggleSteamValidation')) document.getElementById('toggleSteamValidation').checked = true;
     if (document.getElementById('toggleAutoServer')) document.getElementById('toggleAutoServer').checked = cfg.autoLaunchServer !== false;
+
+    if (cfg.theme && typeof window.setTheme === 'function') {
+        window.setTheme(cfg.theme, false);
+    }
+    if (cfg.language && typeof window.setLanguage === 'function') {
+        window.setLanguage(cfg.language, false);
+    }
 
     if (cfg.playerDrawDistance && document.getElementById('sliderPlayerDrawDistance')) {
         document.getElementById('sliderPlayerDrawDistance').value = cfg.playerDrawDistance;
@@ -873,9 +882,30 @@ function loadSettingsValuesToUI(cfg) {
     if (document.getElementById('toggleDiscordRpc')) document.getElementById('toggleDiscordRpc').checked = cfg.discordRpc !== false;
     if (document.getElementById('toggleSoundEffects')) document.getElementById('toggleSoundEffects').checked = cfg.soundEffects !== false;
     if (cfg.language && document.getElementById('selectLanguage')) document.getElementById('selectLanguage').value = cfg.language;
+    if (cfg.theme && document.getElementById('selectTheme')) document.getElementById('selectTheme').value = cfg.theme;
 }
 
 async function initSettingsManager() {
+    const selTheme = document.getElementById('selectTheme');
+    if (selTheme && !selTheme._appBound) {
+        selTheme._appBound = true;
+        selTheme.addEventListener('change', (e) => {
+            if (typeof window.setTheme === 'function') {
+                window.setTheme(e.target.value, true);
+            }
+        });
+    }
+
+    const selLang = document.getElementById('selectLanguage');
+    if (selLang && !selLang._appBound) {
+        selLang._appBound = true;
+        selLang.addEventListener('change', (e) => {
+            if (typeof window.setLanguage === 'function') {
+                window.setLanguage(e.target.value, true);
+            }
+        });
+    }
+
     if (window.api && window.api.getAppConfig) {
         try {
             const cfg = await window.api.getAppConfig();
