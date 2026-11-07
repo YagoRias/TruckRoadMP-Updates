@@ -35,6 +35,8 @@ pub enum PacketType {
     Disconnect        = 0x09,
     VoiceData         = 0x0A,
     AdminCommand      = 0x0B,
+    WorldStateSync    = 0x0C,
+    AiTrafficSync     = 0x0D,
     Unknown           = 0xFF,
 }
 
@@ -52,6 +54,8 @@ impl From<u8> for PacketType {
             0x09 => PacketType::Disconnect,
             0x0A => PacketType::VoiceData,
             0x0B => PacketType::AdminCommand,
+            0x0C => PacketType::WorldStateSync,
+            0x0D => PacketType::AiTrafficSync,
             _ => PacketType::Unknown,
         }
     }
@@ -565,6 +569,128 @@ impl AdminCommandPacket {
     }
 }
 
+// --------------------------------------------------------------------------
+// World State Synchronization (Server -> Client): Authoritative Game Time & Weather
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct WorldStateSyncPacket {
+    pub magic: u32,               // 0x504D5254 ("TRMP")
+    pub packet_type: u8,          // 0x0C (WorldStateSync)
+    pub server_tick: u32,
+    pub game_time_minutes: u32,   // Minutes since midnight (0..1439)
+    pub time_scale: f32,          // Game time speed multiplier (e.g. 6.0x)
+    pub weather_id: u8,           // 0 = Clear, 1 = Cloudy, 2 = Rain, 3 = Storm/Thunderstorm
+    pub rain_intensity: f32,      // 0.0 .. 1.0
+    pub fog_intensity: f32,       // 0.0 .. 1.0
+    pub temperature_c: i8,        // Celsius (-15 .. 40)
+    pub ai_traffic_enabled: u8,   // 1 = Server AI active, 0 = disabled
+}
+
+impl WorldStateSyncPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::WorldStateSync as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// AI Traffic Synchronization (Server -> Client): Server-Authoritative AI Vehicles
+// --------------------------------------------------------------------------
+pub const MAX_AI_TRAFFIC_PER_PACKET: usize = 16;
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct AiTrafficVehicleEntry {
+    pub ai_id: u32,               // Server AI ID (e.g. 900_000 + index)
+    pub vehicle_type: u8,         // 0 = Car, 1 = Truck, 2 = Bus, 3 = Van
+    pub flags: u8,                // Bit 0: headlights, Bit 1: brake, Bit 2: blinker_l, Bit 3: blinker_r
+    pub pos_x: f64,
+    pub pos_y: f64,
+    pub pos_z: f64,
+    pub heading: f32,             // Degrees 0..360
+    pub speed_kph: f32,           // Speed in km/h
+}
+
+impl AiTrafficVehicleEntry {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct AiTrafficSyncPacket {
+    pub magic: u32,               // 0x504D5254 ("TRMP")
+    pub packet_type: u8,          // 0x0D (AiTrafficSync)
+    pub server_tick: u32,
+    pub count: u8,                // Number of valid vehicles in `vehicles` (0..=16)
+    pub vehicles: [AiTrafficVehicleEntry; MAX_AI_TRAFFIC_PER_PACKET],
+}
+
+impl AiTrafficSyncPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < 10 {
+            return None;
+        }
+        let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+        let packet_type = data[4];
+        if magic != MAGIC_HEADER || packet_type != (PacketType::AiTrafficSync as u8) {
+            return None;
+        }
+        let server_tick = u32::from_le_bytes(data[5..9].try_into().ok()?);
+        let raw_count = (data[9] as usize).min(MAX_AI_TRAFFIC_PER_PACKET);
+        let avail_entries = (data.len() - 10) / AiTrafficVehicleEntry::SIZE;
+        let count = raw_count.min(avail_entries);
+
+        let mut vehicles: [AiTrafficVehicleEntry; MAX_AI_TRAFFIC_PER_PACKET] = unsafe { std::mem::zeroed() };
+        if count > 0 {
+            unsafe {
+                let dst = vehicles.as_mut_ptr() as *mut u8;
+                std::ptr::copy_nonoverlapping(data[10..].as_ptr(), dst, count * AiTrafficVehicleEntry::SIZE);
+            }
+        }
+
+        Some(Self {
+            magic,
+            packet_type,
+            server_tick,
+            count: count as u8,
+            vehicles,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -684,5 +810,62 @@ mod tests {
         let b = pkt.to_bytes();
         assert!(AdminCommandPacket::from_bytes(&b).is_none());
     }
+
+    #[test]
+    fn test_world_state_and_ai_traffic_packets() {
+        assert_eq!(PacketType::WorldStateSync as u8, 0x0C);
+        assert_eq!(PacketType::AiTrafficSync as u8, 0x0D);
+        assert_eq!(WorldStateSyncPacket::SIZE, 28);
+        assert_eq!(AiTrafficVehicleEntry::SIZE, 38);
+        assert_eq!(AiTrafficSyncPacket::SIZE, 618);
+
+        let ws = WorldStateSyncPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::WorldStateSync as u8,
+            server_tick: 120,
+            game_time_minutes: 840, // 14:00
+            time_scale: 6.0,
+            weather_id: 2, // Rain
+            rain_intensity: 0.75,
+            fog_intensity: 0.25,
+            temperature_c: 16,
+            ai_traffic_enabled: 1,
+        };
+        let ws_bytes = ws.to_bytes();
+        let ws_parsed = WorldStateSyncPacket::from_bytes(&ws_bytes).expect("Should parse WorldStateSyncPacket");
+        let gtime = ws_parsed.game_time_minutes;
+        let wid = ws_parsed.weather_id;
+        let rain = ws_parsed.rain_intensity;
+        assert_eq!(gtime, 840);
+        assert_eq!(wid, 2);
+        assert!((rain - 0.75).abs() < 1e-5);
+
+        let mut vehicles: [AiTrafficVehicleEntry; MAX_AI_TRAFFIC_PER_PACKET] = unsafe { std::mem::zeroed() };
+        vehicles[0] = AiTrafficVehicleEntry {
+            ai_id: 900_001,
+            vehicle_type: 1,
+            flags: 1,
+            pos_x: 12500.0,
+            pos_y: 45.0,
+            pos_z: -38850.0,
+            heading: 90.0,
+            speed_kph: 80.0,
+        };
+        let ai_pkt = AiTrafficSyncPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::AiTrafficSync as u8,
+            server_tick: 120,
+            count: 1,
+            vehicles,
+        };
+        let ai_bytes = ai_pkt.to_bytes();
+        let ai_parsed = AiTrafficSyncPacket::from_bytes(&ai_bytes[..10 + 38]).expect("Should parse truncated/compact AiTrafficSyncPacket");
+        assert_eq!(ai_parsed.count, 1);
+        let aid = ai_parsed.vehicles[0].ai_id;
+        let ax = ai_parsed.vehicles[0].pos_x;
+        assert_eq!(aid, 900_001);
+        assert!((ax - 12500.0).abs() < 1e-5);
+    }
 }
+
 

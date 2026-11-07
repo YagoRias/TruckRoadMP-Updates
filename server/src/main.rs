@@ -4,6 +4,8 @@ mod db;
 mod rate_limiter;
 mod session;
 mod spatial;
+mod world;
+mod zones;
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -17,15 +19,25 @@ use rate_limiter::IpRateLimiter;
 use session::SessionManager;
 use spatial::SpatialGrid;
 use truckroad_shared::{
-    AdminAction, AdminCommandPacket, ChatPacket, HandshakeRequest, HandshakeResponse, HandshakeStatus,
-    PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
+    AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
+    HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
     VoicePacket, MAGIC_HEADER, PROTOCOL_VERSION,
 };
+use world::ServerWorld;
+
+/// İlk girişte hayalet modu süresi (sn).
+const SPAWN_GRACE_S: u64 = 15;
+/// NCZ / servis çıkışı sonrası hayalet modu süresi (sn).
+const ZONE_EXIT_GRACE_S: u64 = 12;
+/// Servis ışınlanma yetkisi için iki yetki arası asgari süre (sn) - kötüye kullanım sınırı.
+const ZONE_TP_COOLDOWN_S: u64 = 20;
+/// Bu mesafeden kısa konum değişimi ışınlanma sayılmaz (m).
+const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
 
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.2.4-stable                        ");
+    println!("                       v0.2.8-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -37,6 +49,7 @@ fn main() -> io::Result<()> {
     println!("[INFO] Speed limit: {:.0} km/h (Anti-Cheat Server-Authoritative)", config.max_speed_kph);
     println!("[INFO] Max players: {}", config.max_players);
     println!("[INFO] Area-of-Interest (AOI) Radius: {} meters", config.aoi_radius_m);
+    println!("[INFO] Server-Authoritative World: AI Traffic + Game Time + Weather/Rain ENABLED");
     println!("------------------------------------------------------------");
 
     let running = Arc::new(AtomicBool::new(true));
@@ -52,6 +65,10 @@ fn main() -> io::Result<()> {
     let mut anticheat_cfg = anticheat::AntiCheatConfig::default();
     anticheat_cfg.max_speed_kph = config.max_speed_kph;
     let anticheat = anticheat::AntiCheatEngine::new(anticheat_cfg);
+    let zones = zones::ZoneRegistry::load("ncz_zones.txt");
+    println!("[INFO] NCZ zones loaded: {} (ncz_zones.txt)", zones.len());
+    let mut world = ServerWorld::new();
+    let mut server_tick_counter: u64 = 0;
     let mut buf = [0u8; 2048];
 
     // Initialize Persistent Ban & Role Database
@@ -85,34 +102,68 @@ fn main() -> io::Result<()> {
                 &mut sessions,
                 &config,
                 &anticheat,
+                &zones,
                 &mut db,
+                &mut world,
             );
         }
 
         // 2. High-precision Tick Loop
         let now = Instant::now();
-        if now.duration_since(last_tick) >= tick_interval {
+        let elapsed_tick = now.duration_since(last_tick);
+        if elapsed_tick >= tick_interval {
+            let dt_sec = elapsed_tick.as_secs_f64().clamp(0.001, 0.25);
             last_tick = now;
+            server_tick_counter = server_tick_counter.wrapping_add(1);
 
-            // Rebuild spatial grid for active players
+            // Rebuild spatial grid for active players & collect syncs for AI traffic simulation
             spatial_grid.clear();
+            let mut active_syncs = Vec::with_capacity(sessions.active_count());
             for player in sessions.iter() {
                 if let Some(sync) = &player.last_sync {
                     spatial_grid.insert(player.id, sync.pos_x, sync.pos_z);
+                    active_syncs.push(*sync);
                 }
             }
+
+            // Step server-authoritative Game Time, Weather/Rain, and AI Traffic
+            world.step(dt_sec, &active_syncs, now);
+
+            let broadcast_world_state = server_tick_counter % 30 == 0; // 2 Hz (every 500ms at 60Hz)
+            let broadcast_ai_traffic = server_tick_counter % 3 == 0;   // 20 Hz (every 50ms at 60Hz)
+            let world_pkt_bytes = if broadcast_world_state {
+                Some(world.build_world_state_packet().to_bytes())
+            } else {
+                None
+            };
 
             // Distribute AOI updates to each player
             let active_ids: Vec<u32> = sessions.iter().map(|p| p.id).collect();
             for &player_id in &active_ids {
-                let (player_addr, sync_opt, local_spawned_at, prev_aoi) = match sessions.get_by_id(player_id) {
-                    Some(p) => (p.addr, p.last_sync, p.spawned_at, p.aoi_known_players.clone()),
+                let (player_addr, sync_opt, local_spawned_at, prev_aoi, local_in_zone_flag, local_ghost_until) = match sessions.get_by_id(player_id) {
+                    Some(p) => (p.addr, p.last_sync, p.spawned_at, p.aoi_known_players.clone(), p.in_zone, p.ghost_until),
                     None => continue,
                 };
+
+                if let Some(ref wb) = world_pkt_bytes {
+                    let _ = socket.send_to(wb, player_addr);
+                }
 
                 let mut current_aoi = std::collections::HashSet::new();
 
                 if let Some(local_sync) = sync_opt {
+                    if broadcast_ai_traffic {
+                        let ai_pkt = world.build_ai_traffic_packet_for_player(
+                            local_sync.pos_x,
+                            local_sync.pos_y,
+                            local_sync.pos_z,
+                            config.aoi_radius_m,
+                        );
+                        let ai_bytes = ai_pkt.to_bytes();
+                        let send_len = 10 + (ai_pkt.count as usize) * AiTrafficVehicleEntry::SIZE;
+                        let _ = socket.send_to(&ai_bytes[..send_len], player_addr);
+                    }
+
                     let nearby_ids = spatial_grid.query_nearby(
                         local_sync.pos_x,
                         local_sync.pos_z,
@@ -144,8 +195,17 @@ fn main() -> io::Result<()> {
                                 let local_spawn_age_s = now.duration_since(local_spawned_at).as_secs();
                                 let other_spawn_age_s = now.duration_since(other_player.spawned_at).as_secs();
 
-                                // 1) Standart Doğma Koruması: İlk 15 saniye boyunca hayalet modu
-                                let spawn_active = local_spawn_age_s < 15 || other_spawn_age_s < 15;
+                                // 1) Standart Doğma Koruması: ilk SPAWN_GRACE_S saniye hayalet modu
+                                let spawn_active = local_spawn_age_s < SPAWN_GRACE_S || other_spawn_age_s < SPAWN_GRACE_S;
+
+                                // 1b) NCZ (servis / yükleme sahası) ve çıkış sonrası geçici hayalet:
+                                // Çiftten biri bölgedeyse veya bölgeden yeni çıktıysa iki araç birbirinin
+                                // içinden geçer (aynı tamir yuvasında üst üste doğma = fizik patlaması engeli).
+                                let local_in_zone = local_in_zone_flag;
+                                let other_in_zone = other_player.in_zone;
+                                let zone_grace_active = local_ghost_until.map_or(false, |t| now < t)
+                                    || other_player.ghost_until.map_or(false, |t| now < t);
+                                let ncz_active = local_in_zone || other_in_zone || zone_grace_active;
 
                                 // 2) Anti-Fuse / Çarpışma Tuzağı Koruması:
                                 // Sadece doğma sürecindeki bir oyuncu başka bir aracın tam merkezinde
@@ -155,18 +215,21 @@ fn main() -> io::Result<()> {
                                 let is_cabin_fused = horiz_dist_sq < (0.05 * 0.05) && dy.abs() < 2.0;
                                 let anti_fuse_active = is_cabin_fused && (local_spawn_age_s < 45 || other_spawn_age_s < 45);
 
-                                if spawn_active || anti_fuse_active {
-                                    other_sync.flags |= truckroad_shared::FLAG_GHOST_MODE | truckroad_shared::FLAG_IN_NCZ;
+                                if spawn_active || anti_fuse_active || ncz_active {
+                                    other_sync.flags |= truckroad_shared::FLAG_GHOST_MODE;
+                                    if ncz_active {
+                                        other_sync.flags |= truckroad_shared::FLAG_IN_NCZ;
+                                    }
                                 } else {
-                                    other_sync.flags &= !truckroad_shared::FLAG_GHOST_MODE;
+                                    other_sync.flags &= !(truckroad_shared::FLAG_GHOST_MODE | truckroad_shared::FLAG_IN_NCZ);
                                 }
 
                                 let bytes = other_sync.to_bytes();
                                 let _ = socket.send_to(&bytes, player_addr);
 
-                                // If newly entered AOI (or periodically), send authoritative PlayerSpawnPacket with real player name & steam_id
+                                // Send authoritative PlayerSpawnPacket ONLY when newly visible in AOI or once every 300 server ticks (5s)
                                 let is_newly_visible = !prev_aoi.contains(&other_id);
-                                if is_newly_visible || local_sync.sequence <= 3 || other_sync.sequence % 60 == 0 || other_sync.sequence == 1 {
+                                if is_newly_visible || server_tick_counter % 300 == 0 {
                                     let mut name_buf = [0u8; 32];
                                     let n_bytes = other_player.name.as_bytes();
                                     let n_len = n_bytes.len().min(31);
@@ -224,15 +287,7 @@ fn main() -> io::Result<()> {
                 for player in timed_out {
                     anticheat.remove_player(player.id);
                     println!("[TIMEOUT] Player '{}' (ID: {}) timed out from {}", player.name, player.id, player.addr);
-                    let despawn_pkt = PlayerDespawnPacket {
-                        magic: MAGIC_HEADER,
-                        packet_type: PacketType::PlayerDespawn as u8,
-                        player_id: player.id,
-                    };
-                    let despawn_bytes = despawn_pkt.to_bytes();
-                    for other in sessions.iter() {
-                        let _ = socket.send_to(&despawn_bytes, other.addr);
-                    }
+                    broadcast_despawn(&socket, &sessions, player.id);
                 }
 
                 // Prune expired bans
@@ -259,7 +314,9 @@ fn handle_packet(
     sessions: &mut SessionManager,
     config: &ServerConfig,
     anticheat: &anticheat::AntiCheatEngine,
+    zones: &zones::ZoneRegistry,
     db: &mut BanDatabase,
+    world: &mut ServerWorld,
 ) {
     if data.len() < 5 {
         return;
@@ -326,6 +383,9 @@ fn handle_packet(
                 let _ = socket.send_to(&resp.serialize(), src_addr);
                 if status == HandshakeStatus::Ok {
                     anticheat.register_player(assigned_id, false);
+                    // Immediately send authoritative WorldStateSyncPacket upon join
+                    let ws_bytes = world.build_world_state_packet().to_bytes();
+                    let _ = socket.send_to(&ws_bytes, src_addr);
                     println!("[JOIN] Player '{}' joined! (Assigned ID: {}) Active: {}", req.player_name, assigned_id, sessions.active_count());
                 }
             }
@@ -337,10 +397,42 @@ fn handle_packet(
                     sync.player_id = player_id; // Guarantee authoritative ID
                     let now = Instant::now();
 
+                    // NCZ geçiş tespiti (doğrulamadan ÖNCE): F7 + Enter ile servise ışınlanma
+                    // yalnızca kayıtlı `service` bölgesine meşrudur ve cooldown ile sınırlıdır.
+                    let new_zone = zones.find(sync.pos_x, sync.pos_z);
+                    let mut authorized_tp = false;
+                    if let (Some(zn), Some(player)) = (new_zone, sessions.get_by_id(player_id)) {
+                        if !player.in_zone && zn.kind.allows_teleport() {
+                            let cooled = player
+                                .last_zone_tp
+                                .map_or(true, |t| now.duration_since(t).as_secs() >= ZONE_TP_COOLDOWN_S);
+                            let jump = player.last_sync.map_or(0.0, |o| {
+                                let (dx, dz) = (sync.pos_x - o.pos_x, sync.pos_z - o.pos_z);
+                                (dx * dx + dz * dz).sqrt()
+                            });
+                            if cooled && jump > ZONE_TP_MIN_JUMP_M {
+                                anticheat.authorize_teleport(player_id);
+                                authorized_tp = true;
+                                println!("[NCZ] Player ID {} servis ışınlanması yetkilendirildi -> '{}' ({:.0} m)", player_id, zn.name, jump);
+                            }
+                        }
+                    }
+
                     let (action, violation) = anticheat.validate_verbose(player_id, &sync, now);
                     match action {
                         anticheat::Action::Accept => {
                             if let Some(player) = sessions.get_by_id_mut(player_id) {
+                                // Bölge durumu yalnızca DOĞRULANMIŞ paketle güncellenir.
+                                let is_in = new_zone.is_some();
+                                if authorized_tp {
+                                    player.last_zone_tp = Some(now);
+                                }
+                                if player.in_zone && !is_in {
+                                    player.ghost_until = Some(now + Duration::from_secs(ZONE_EXIT_GRACE_S));
+                                    println!("[NCZ] Player ID {} bölgeden çıktı: {} sn hayalet modu", player_id, ZONE_EXIT_GRACE_S);
+                                }
+                                player.in_zone = is_in;
+
                                 player.last_seen = now;
                                 let old_sync = player.last_sync;
                                 player.last_sync = Some(sync);
@@ -387,6 +479,7 @@ fn handle_packet(
                             println!("[ANTICHEAT KICK] Player ID {} kicked: {}", player_id, v);
                             anticheat.remove_player(player_id);
                             sessions.remove(player_id);
+                            broadcast_despawn(socket, sessions, player_id);
                         }
                     }
                 }
@@ -413,12 +506,73 @@ fn handle_packet(
         PacketType::ChatMessage => {
             if let Some(chat) = ChatPacket::deserialize(data) {
                 if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
-                    let sender_name = match sessions.get_by_id(sender_id) {
-                        Some(p) => p.name.clone(),
-                        None => "Unknown".to_string(),
+                    let (sender_name, sender_steam) = match sessions.get_by_id(sender_id) {
+                        Some(p) => (p.name.clone(), p.steam_id),
+                        None => ("Unknown".to_string(), 0),
                     };
 
                     println!("[CHAT] <{}> (ID: {}): {}", sender_name, sender_id, chat.message);
+
+                    // Server-side environment commands (/weather, /time, /traffic)
+                    let msg_trim = chat.message.trim();
+                    if msg_trim.starts_with("/weather ") || msg_trim.starts_with("/hava ") {
+                        let arg = msg_trim.split_whitespace().nth(1).unwrap_or("").to_lowercase();
+                        let wid = match arg.as_str() {
+                            "0" | "clear" | "acik" | "gunesli" => Some((0u8, "Açık / Güneşli")),
+                            "1" | "cloudy" | "bulutlu" => Some((1u8, "Bulutlu")),
+                            "2" | "rain" | "yagmur" | "yagmurlu" => Some((2u8, "Yağmurlu")),
+                            "3" | "storm" | "firtina" => Some((3u8, "Sağanak Fırtına")),
+                            _ => None,
+                        };
+                        if let Some((w, label)) = wid {
+                            if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
+                                world.set_weather(w);
+                                let ws_bytes = world.build_world_state_packet().to_bytes();
+                                for p in sessions.iter() {
+                                    let _ = socket.send_to(&ws_bytes, p.addr);
+                                }
+                                broadcast_system_chat(socket, sessions, &format!("[Sunucu Hava Durumu] '{}' tarafından {} olarak değiştirildi.", sender_name, label));
+                                return;
+                            }
+                        }
+                    } else if msg_trim.starts_with("/time ") || msg_trim.starts_with("/saat ") {
+                        if let Some(arg) = msg_trim.split_whitespace().nth(1) {
+                            let mins_opt = if let Some((h_str, m_str)) = arg.split_once(':') {
+                                match (h_str.parse::<u32>(), m_str.parse::<u32>()) {
+                                    (Ok(h), Ok(m)) if h < 24 && m < 60 => Some(h * 60 + m),
+                                    _ => None,
+                                }
+                            } else if let Ok(h) = arg.parse::<u32>() {
+                                if h < 24 { Some(h * 60) } else if h < 1440 { Some(h) } else { None }
+                            } else {
+                                None
+                            };
+                            if let Some(mins) = mins_opt {
+                                if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
+                                    world.set_time_minutes(mins);
+                                    let ws_bytes = world.build_world_state_packet().to_bytes();
+                                    for p in sessions.iter() {
+                                        let _ = socket.send_to(&ws_bytes, p.addr);
+                                    }
+                                    broadcast_system_chat(socket, sessions, &format!("[Sunucu Saati] '{}' tarafından {:02}:{:02} olarak ayarlandı.", sender_name, mins / 60, mins % 60));
+                                    return;
+                                }
+                            }
+                        }
+                    } else if msg_trim.starts_with("/traffic ") || msg_trim.starts_with("/trafik ") {
+                        if let Some(arg) = msg_trim.split_whitespace().nth(1) {
+                            if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
+                                let enable = matches!(arg.to_lowercase().as_str(), "1" | "on" | "ac" | "aktif" | "true");
+                                world.ai_traffic_enabled = enable;
+                                let ws_bytes = world.build_world_state_packet().to_bytes();
+                                for p in sessions.iter() {
+                                    let _ = socket.send_to(&ws_bytes, p.addr);
+                                }
+                                broadcast_system_chat(socket, sessions, &format!("[Sunucu AI Trafik] '{}' tarafından {} edildi.", sender_name, if enable { "AKTİF" } else { "DEVRE DIŞI" }));
+                                return;
+                            }
+                        }
+                    }
 
                     // Rebroadcast to players
                     let broadcast_chat = ChatPacket {
@@ -587,6 +741,7 @@ fn handle_packet(
                             }
                             AdminAction::Tpr => {
                                 if let Some(tid) = target_id {
+                                    anticheat.authorize_teleport(tid);
                                     if let Some(target) = sessions.get_by_id_mut(tid) {
                                         println!("[ADMIN TPR] Admin '{}' teleported '{}' to repair service.", sender_name, target.name);
                                         if let Some(ref mut sync) = target.last_sync {

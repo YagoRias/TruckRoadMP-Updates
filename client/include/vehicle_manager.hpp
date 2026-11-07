@@ -15,6 +15,8 @@ struct RemoteVehicleState {
     std::string player_name;
     std::string truck_model = "scania.s_2016";
     std::string trailer_model;
+    bool is_ai_traffic = false;
+    uint8_t ai_vehicle_type = 0; // 0=Car, 1=Truck, 2=Bus, 3=Van
 
     // Spatial Position & Orientation
     double pos_x = 0.0;
@@ -50,11 +52,13 @@ public:
     void spawn_vehicle(uint32_t player_id, uint64_t steam_id, const std::string& name,
                        const std::string& truck_model, double x, double y, double z, float heading);
     void update_vehicle_sync(const PlayerSyncPacket& sync);
+    void update_ai_traffic_batch(const AiTrafficSyncPacket& pkt);
     void despawn_vehicle(uint32_t player_id);
 
     // Queries
     std::vector<RemoteVehicleState> get_active_vehicles();
     size_t get_active_count();
+    size_t get_active_ai_count();
     bool get_vehicle(uint32_t player_id, RemoteVehicleState& out_state);
 
     // Prism3D Engine Loop Tick
@@ -70,3 +74,4 @@ private:
 };
 
 } // namespace TruckRoad
+

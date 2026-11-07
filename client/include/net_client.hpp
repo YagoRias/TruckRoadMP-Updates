@@ -48,6 +48,29 @@ struct ChatEntry {
     std::string time_str;
 };
 
+struct ClientWorldState {
+    uint32_t game_time_minutes = 810; // 13:30
+    float    time_scale = 6.0f;
+    uint8_t  weather_id = 0;          // 0=Clear, 1=Cloudy, 2=Rain, 3=Storm
+    float    rain_intensity = 0.0f;
+    float    fog_intensity = 0.05f;
+    int8_t   temperature_c = 19;
+    bool     ai_traffic_enabled = true;
+};
+
+struct RemoteAiVehicle {
+    uint32_t ai_id = 0;
+    uint8_t  vehicle_type = 0; // 0=Car, 1=Truck, 2=Bus, 3=Van
+    uint8_t  flags = 0;
+    double   pos_x = 0.0;
+    double   pos_y = 0.0;
+    double   pos_z = 0.0;
+    float    heading = 0.0f;
+    float    speed_kph = 0.0f;
+    float    distance_m = 0.0f;
+    std::chrono::steady_clock::time_point last_updated;
+};
+
 class NetworkClient {
 public:
     NetworkClient();
@@ -89,6 +112,9 @@ public:
 
     std::vector<RemotePlayer> get_players_snapshot(double local_x, double local_y, double local_z);
     void get_players_snapshot(std::vector<RemotePlayer>& out, double local_x, double local_y, double local_z);
+    void get_ai_traffic_snapshot(std::vector<RemoteAiVehicle>& out, double local_x, double local_y, double local_z);
+    ClientWorldState get_world_state() const;
+    bool consume_pending_rollback(PlayerSyncPacket& out_rollback);
     std::vector<ChatEntry> get_chat_history();
 
 private:
@@ -121,6 +147,16 @@ private:
     std::mutex m_players_mutex;
     std::unordered_map<uint32_t, RemotePlayer> m_players;
 
+    std::mutex m_ai_mutex;
+    std::vector<RemoteAiVehicle> m_ai_vehicles;
+
+    mutable std::mutex m_world_mutex;
+    ClientWorldState m_world_state{};
+
+    std::mutex m_rollback_mutex;
+    PlayerSyncPacket m_pending_rollback{};
+    std::atomic<bool> m_has_pending_rollback{false};
+
     std::mutex m_chat_mutex;
     std::vector<ChatEntry> m_chat_history;
 
@@ -131,3 +167,4 @@ private:
 };
 
 } // namespace TruckRoad
+

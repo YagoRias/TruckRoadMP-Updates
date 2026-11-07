@@ -2,11 +2,12 @@
 #include "protocol.hpp"
 #include <iostream>
 #include <cmath>
+#include <cstring>
 
 namespace TruckRoad {
 
 // Standard SCS Telemetry SDK v100 buffer offsets
-// Compatible with ETSSharedMemoryMapPlugin64v3 and scs-telemetry
+// Compatible with ETSSharedMemoryMapPlugin64v3 and scs-telemetry (SCSTelemetrySharedv4_eut2)
 #pragma pack(push, 1)
 struct SCSTelemetryHeader {
     uint32_t sdk_version;
@@ -28,12 +29,16 @@ bool TelemetryReader::initialize() {
     }
 
     const char* possible_names[] = {
+        "SCSTelemetrySharedv4_eut2",
+        "Local\\SCSTelemetrySharedv4_eut2",
+        "SCSTelemetrySharedv4_ats",
+        "Local\\SCSTelemetrySharedv4_ats",
+        "SCSTelemetrySharedv4",
+        "Local\\SCSTelemetrySharedv4",
         "Local\\SCSTelemetry",
         "SCSTelemetry",
         "Local\\SimTelemetryETS2",
         "SimTelemetryETS2",
-        "Local\\SCSTelemetrySharedv4",
-        "SCSTelemetrySharedv4",
         "Local\\ETS2SharedMemory",
         "ETS2SharedMemory",
         "Local\\TruckRoad_VirtualTelemetry"
@@ -53,6 +58,7 @@ bool TelemetryReader::initialize() {
             if (m_mapped_view) {
                 m_map_name = name;
                 m_is_writable = true;
+                m_is_v4_layout = (m_map_name.find("SCSTelemetrySharedv4") != std::string::npos);
                 return true;
             }
             CloseHandle(m_file_mapping);
@@ -66,6 +72,7 @@ bool TelemetryReader::initialize() {
             if (m_mapped_view) {
                 m_map_name = name;
                 m_is_writable = false;
+                m_is_v4_layout = (m_map_name.find("SCSTelemetrySharedv4") != std::string::npos);
                 return true;
             }
             CloseHandle(m_file_mapping);
@@ -86,60 +93,147 @@ void TelemetryReader::shutdown() {
         m_file_mapping = nullptr;
     }
     m_is_writable = false;
+    m_is_v4_layout = false;
 }
 
 bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     bool has_shared_memory = false;
 
+    auto now_tp = std::chrono::steady_clock::now();
     if (!m_mapped_view) {
-        initialize();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - m_last_init_retry).count() >= 1000) {
+            m_last_init_retry = now_tp;
+            initialize();
+        }
     }
 
     if (m_mapped_view) {
         const uint8_t* raw = static_cast<const uint8_t*>(m_mapped_view);
         if (raw) {
-            const SCSTelemetryHeader* hdr = reinterpret_cast<const SCSTelemetryHeader*>(raw);
-            out_data.game_paused = (hdr->game_paused != 0);
-            out_data.game_time = hdr->simulation_timestamp;
-
             try {
-                // Read speed (m/s -> km/h)
-                float raw_speed_ms = *reinterpret_cast<const float*>(raw + 0x40);
-                if (raw_speed_ms >= -50.0f && raw_speed_ms <= 200.0f) {
-                    out_data.speed_kph = raw_speed_ms * 3.6f;
+                // Detect MOZA::MEMBUF::telemetry_state_t_v100 (`scs-telemetry.dll` / `SCSTelemetrySharedv4_eut2`)
+                double v4_x = *reinterpret_cast<const double*>(raw + 0x11d);
+                double v4_y = *reinterpret_cast<const double*>(raw + 0x125);
+                double v4_z = *reinterpret_cast<const double*>(raw + 0x12d);
+                bool has_v4_coords = std::isfinite(v4_x) && std::isfinite(v4_y) && std::isfinite(v4_z) &&
+                                     (std::abs(v4_x) > 0.001 || std::abs(v4_z) > 0.001) &&
+                                     std::abs(v4_x) < 2000000.0 && std::abs(v4_z) < 2000000.0;
+
+                if (m_is_v4_layout || has_v4_coords) {
+                    // `SCSTelemetrySharedv4_eut2` / `_ats` layout
+                    out_data.game_paused = (raw[0x00] != 0);
+
+                    // Truck brand & model id
+                    char brand_id[33] = {0};
+                    char model_id[33] = {0};
+                    memcpy(brand_id, raw + 0x01, 32);
+                    memcpy(model_id, raw + 0x41, 32);
+                    if (brand_id[0] != '\0') {
+                        strncpy_s(out_data.truck_make, brand_id, sizeof(out_data.truck_make) - 1);
+                    }
+                    if (model_id[0] != '\0') {
+                        strncpy_s(out_data.truck_model, model_id, sizeof(out_data.truck_model) - 1);
+                    }
+
+                    if (has_v4_coords) {
+                        out_data.pos_x = v4_x;
+                        out_data.pos_y = v4_y;
+                        out_data.pos_z = v4_z;
+                    }
+
+                    // Orientation in turns (0.0 .. 1.0 counter-clockwise or normalized) -> convert to degrees 0..360
+                    // Note: SCS SDK heading is 0.0 North (-Z), 0.25 West (-X), 0.5 South (+Z), 0.75 East (+X) (CCW in turns).
+                    // Standard compass clockwise degrees (0=North -Z, 90=East +X): (1.0 - raw_heading) * 360.0f
+                    float raw_heading = *reinterpret_cast<const float*>(raw + 0x135);
+                    float raw_pitch   = *reinterpret_cast<const float*>(raw + 0x139);
+                    float raw_roll    = *reinterpret_cast<const float*>(raw + 0x13d);
+
+                    if (std::isfinite(raw_heading)) {
+                        float h_deg = (std::abs(raw_heading) <= 1.0001f)
+                            ? ((1.0f - raw_heading) * 360.0f)
+                            : raw_heading;
+                        while (h_deg < 0.0f) h_deg += 360.0f;
+                        while (h_deg >= 360.0f) h_deg -= 360.0f;
+                        out_data.heading = h_deg;
+                    }
+                    if (std::isfinite(raw_pitch)) {
+                        out_data.pitch = (std::abs(raw_pitch) <= 1.0001f) ? (raw_pitch * 360.0f) : raw_pitch;
+                    }
+                    if (std::isfinite(raw_roll)) {
+                        out_data.roll = (std::abs(raw_roll) <= 1.0001f) ? (raw_roll * 360.0f) : raw_roll;
+                    }
+
+                    // Speed (m/s -> km/h), RPM, Gear, Steering
+                    float speed_mps = *reinterpret_cast<const float*>(raw + 0x1bd);
+                    if (std::isfinite(speed_mps) && speed_mps >= -60.0f && speed_mps <= 200.0f) {
+                        out_data.speed_kph = speed_mps * 3.6f;
+                    }
+
+                    float rpm = *reinterpret_cast<const float*>(raw + 0x1c1);
+                    if (std::isfinite(rpm) && rpm >= 0.0f && rpm <= 5000.0f) {
+                        out_data.engine_rpm = rpm;
+                    }
+                    out_data.gear = *reinterpret_cast<const int32_t*>(raw + 0x1c5);
+
+                    float eff_steer = *reinterpret_cast<const float*>(raw + 0x1dd);
+                    float inp_steer = *reinterpret_cast<const float*>(raw + 0x1cd);
+                    float steer_val = (std::isfinite(eff_steer) && std::abs(eff_steer) > 0.0001f) ? eff_steer : inp_steer;
+                    if (std::isfinite(steer_val) && steer_val >= -1.5f && steer_val <= 1.5f) {
+                        out_data.steer_angle = steer_val;
+                    }
+
+                    // Lights & Signals bitmask
+                    uint32_t lights_mask = 0;
+                    if (raw[0x230]) lights_mask |= FLAG_BLINKER_LEFT;
+                    if (raw[0x231]) lights_mask |= FLAG_BLINKER_RIGHT;
+                    if (raw[0x232]) lights_mask |= FLAG_LIGHTS_HAZARD;
+                    if (raw[0x235]) lights_mask |= FLAG_LIGHTS_PARKING;
+                    if (raw[0x236]) lights_mask |= FLAG_LIGHTS_BEAM_LOW;
+                    if (raw[0x237]) lights_mask |= FLAG_LIGHTS_BEAM_HIGH;
+                    if (raw[0x240]) lights_mask |= FLAG_LIGHTS_BEACON;
+                    if (raw[0x241]) lights_mask |= FLAG_LIGHTS_BRAKE;
+                    if (raw[0x242]) lights_mask |= FLAG_LIGHTS_REVERSE;
+                    if (raw[0x243]) lights_mask |= FLAG_WIPERS;
+                    out_data.flags = lights_mask;
+                } else {
+                    // Legacy / fallback shared memory layout
+                    const SCSTelemetryHeader* hdr = reinterpret_cast<const SCSTelemetryHeader*>(raw);
+                    out_data.game_paused = (hdr->game_paused != 0);
+                    out_data.game_time = hdr->simulation_timestamp;
+
+                    float raw_speed_ms = *reinterpret_cast<const float*>(raw + 0x40);
+                    if (std::isfinite(raw_speed_ms) && raw_speed_ms >= -50.0f && raw_speed_ms <= 200.0f) {
+                        out_data.speed_kph = raw_speed_ms * 3.6f;
+                    }
+
+                    double cx = *reinterpret_cast<const double*>(raw + 0x60);
+                    double cy = *reinterpret_cast<const double*>(raw + 0x68);
+                    double cz = *reinterpret_cast<const double*>(raw + 0x70);
+
+                    if (std::isfinite(cx) && std::isfinite(cy) && std::isfinite(cz)) {
+                        out_data.pos_x = cx;
+                        out_data.pos_y = cy;
+                        out_data.pos_z = cz;
+                    }
+
+                    float yaw = *reinterpret_cast<const float*>(raw + 0x78);
+                    float pitch = *reinterpret_cast<const float*>(raw + 0x7C);
+                    float roll = *reinterpret_cast<const float*>(raw + 0x80);
+
+                    if (std::isfinite(yaw) && std::isfinite(pitch) && std::isfinite(roll)) {
+                        out_data.heading = yaw;
+                        out_data.pitch = pitch;
+                        out_data.roll = roll;
+                    }
+
+                    float steer = *reinterpret_cast<const float*>(raw + 0x90);
+                    if (std::isfinite(steer) && steer >= -1.0f && steer <= 1.0f) {
+                        out_data.steer_angle = steer;
+                    }
+
+                    uint32_t raw_flags = *reinterpret_cast<const uint32_t*>(raw + 0xA0);
+                    out_data.flags = raw_flags;
                 }
-
-                // Read coordinates X, Y, Z (world placement)
-                double cx = *reinterpret_cast<const double*>(raw + 0x60);
-                double cy = *reinterpret_cast<const double*>(raw + 0x68);
-                double cz = *reinterpret_cast<const double*>(raw + 0x70);
-
-                if (!std::isnan(cx) && !std::isnan(cy) && !std::isnan(cz)) {
-                    out_data.pos_x = cx;
-                    out_data.pos_y = cy;
-                    out_data.pos_z = cz;
-                }
-
-                // Read orientation heading / pitch / roll
-                float yaw = *reinterpret_cast<const float*>(raw + 0x78);
-                float pitch = *reinterpret_cast<const float*>(raw + 0x7C);
-                float roll = *reinterpret_cast<const float*>(raw + 0x80);
-
-                if (!std::isnan(yaw) && !std::isnan(pitch) && !std::isnan(roll)) {
-                    out_data.heading = yaw;
-                    out_data.pitch = pitch;
-                    out_data.roll = roll;
-                }
-
-                // Read user inputs (steering -1.0 to 1.0)
-                float steer = *reinterpret_cast<const float*>(raw + 0x90);
-                if (steer >= -1.0f && steer <= 1.0f) {
-                    out_data.steer_angle = steer;
-                }
-
-                // Read lights / blinkers bitmask
-                uint32_t raw_flags = *reinterpret_cast<const uint32_t*>(raw + 0xA0);
-                out_data.flags = raw_flags;
 
                 // Read wear / damage metrics if present in telemetry shared buffer
                 float wear_eng = *reinterpret_cast<const float*>(raw + 0x24D);
@@ -219,12 +313,15 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
         }
     }
 
-    // Virtual Fallback: ensures valid coordinates and active multiplayer session
+    // Virtual Fallback: ensures valid coordinates and active multiplayer session using high-precision steady_clock
     if (!has_shared_memory) {
-        uint64_t now_ms = GetTickCount64();
-        double dt = (m_last_virtual_time_ms > 0) ? (static_cast<double>(now_ms - m_last_virtual_time_ms) / 1000.0) : 0.033;
-        if (dt <= 0.0 || dt > 0.5) dt = 0.033;
-        m_last_virtual_time_ms = now_ms;
+        double dt = 0.016;
+        if (m_virtual_time_valid) {
+            dt = std::chrono::duration<double>(now_tp - m_last_virtual_time).count();
+            if (dt <= 0.0 || dt > 0.5) dt = 0.016;
+        }
+        m_last_virtual_time = now_tp;
+        m_virtual_time_valid = true;
 
         // Simulate acceleration and steering from keyboard inputs when driving in fallback mode (Foreground only)
         HWND fg = GetForegroundWindow();
@@ -268,9 +365,10 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
         while (m_virtual_heading >= 360.0f) m_virtual_heading -= 360.0f;
 
         if (std::abs(m_virtual_speed) > 0.01f) {
+            // ETS2 right-handed coordinate convention: 0 deg = North (-Z), 90 deg = East (+X)
             double rad = m_virtual_heading * 3.14159265358979323846 / 180.0;
-            m_virtual_x += (m_virtual_speed / 3.6) * dt * std::cos(rad);
-            m_virtual_z += (m_virtual_speed / 3.6) * dt * std::sin(rad);
+            m_virtual_x += (m_virtual_speed / 3.6) * dt * std::sin(rad);
+            m_virtual_z -= (m_virtual_speed / 3.6) * dt * std::cos(rad);
         }
 
         out_data.pos_x = m_virtual_x;
@@ -285,6 +383,43 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
 
     out_data.connected = true;
     return true;
+}
+
+void TelemetryReader::apply_server_rollback(double x, double y, double z, float heading_deg, float speed_kph, VehicleTelemetryData* out_data) {
+    m_virtual_x = x;
+    m_virtual_y = y;
+    m_virtual_z = z;
+    m_virtual_heading = heading_deg;
+    m_virtual_speed = speed_kph;
+
+    if (out_data) {
+        out_data->pos_x = x;
+        out_data->pos_y = y;
+        out_data->pos_z = z;
+        out_data->heading = heading_deg;
+        out_data->speed_kph = speed_kph;
+    }
+
+    if (m_mapped_view && m_is_writable) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(m_mapped_view, &mbi, sizeof(mbi)) &&
+            (mbi.Protect == PAGE_READWRITE || mbi.Protect == PAGE_WRITECOPY || mbi.Protect == PAGE_EXECUTE_READWRITE)) {
+            uint8_t* wraw = static_cast<uint8_t*>(m_mapped_view);
+            try {
+                if (m_is_v4_layout) {
+                    *reinterpret_cast<double*>(wraw + 0x11d) = x;
+                    *reinterpret_cast<double*>(wraw + 0x125) = y;
+                    *reinterpret_cast<double*>(wraw + 0x12d) = z;
+                    *reinterpret_cast<float*>(wraw + 0x1bd) = speed_kph / 3.6f;
+                } else {
+                    *reinterpret_cast<double*>(wraw + 0x60) = x;
+                    *reinterpret_cast<double*>(wraw + 0x68) = y;
+                    *reinterpret_cast<double*>(wraw + 0x70) = z;
+                    *reinterpret_cast<float*>(wraw + 0x40) = speed_kph / 3.6f;
+                }
+            } catch (...) {}
+        }
+    }
 }
 
 bool TelemetryReader::repair_vehicle(VehicleTelemetryData& telemetry) {
@@ -376,3 +511,4 @@ bool TelemetryReader::repair_vehicle(VehicleTelemetryData& telemetry) {
 }
 
 } // namespace TruckRoad
+

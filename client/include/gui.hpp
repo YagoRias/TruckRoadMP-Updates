@@ -218,6 +218,7 @@ private:
     // Zero-Lag High-FPS Cached Snapshots & Pre-allocated Buffers
     std::vector<RemotePlayer> m_cached_snapshot;
     std::vector<RemotePlayer> m_cached_tab_players;
+    std::vector<RemoteAiVehicle> m_cached_ai_snapshot;
     std::chrono::steady_clock::time_point m_last_snapshot_time;
     bool m_snapshot_initialized = false;
 };

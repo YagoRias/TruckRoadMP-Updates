@@ -613,6 +613,8 @@ impl AntiCheatEngine {
             let a = (v - st.accel_ref_v) / (elapsed_us as f64 * 1e-6);
             let max_accel = cfg.max_accel_mps2;
             if a > max_accel || a < -cfg.max_decel_mps2 {
+                st.accel_ref_v = v;
+                st.accel_ref_client_us = st.client_time_us;
                 return self.penalize(st, Violation::Acceleration, now_us, Reject::Rollback);
             }
             roll_ref = true;
@@ -913,4 +915,35 @@ mod tests {
         assert_eq!(viol, None);
         assert_eq!(e.strikes(1), Some(0)); // Sıfır ceza puanı!
     }
+
+    #[test]
+    fn transient_acceleration_spike_recovers_without_sticky_kick_loop() {
+        let (e, base) = engine();
+        // Normal sürüş 90 km/s (i=0..5 -> t=0..165ms, i=5'te accel_ref_client_us = 165ms güncellenir)
+        for i in 0..6u32 {
+            let t = i * 33;
+            let p = pkt(i + 1, 5000 + t, 25.0 * f64::from(t) / 1000.0, 0.0, 0.0, 90.0);
+            assert!(matches!(e.validate(1, &p, at(base, u64::from(t))), Action::Accept));
+        }
+
+        // Tek seferlik ani çarpışma/duruş (90 -> 0 km/s, t=330ms'de elapsed=165ms >= 150ms):
+        // İlk pakette 1 kez Rollback(Acceleration) almalı, ardından 0 km/s'de durmaya devam ederken
+        // sonraki 33ms paketlerde (t=363ms, 396ms...) sonsuz Rollback/Kick döngüsüne GİRMEMELİ!
+        let stop_x = 25.0 * 5.0 * 33.0 / 1000.0;
+        let p_spike = pkt(7, 5000 + 330, stop_x, 0.0, 0.0, 0.0);
+        let (a_spike, v_spike) = e.validate_verbose(1, &p_spike, at(base, 330));
+        assert!(matches!(a_spike, Action::Rollback(_)));
+        assert_eq!(v_spike, Some(Violation::Acceleration));
+        assert_eq!(e.strikes(1), Some(2));
+
+        // Sonraki paketlerde 0 km/s ile dururken Accept almalı ve asla kicklenmemeli
+        for i in 11..25u32 {
+            let t = i * 33;
+            let p = pkt(i + 1, 5000 + t, stop_x, 0.0, 0.0, 0.0);
+            let a = e.validate(1, &p, at(base, u64::from(t)));
+            assert!(matches!(a, Action::Accept), "Stationary packet {i} after spike should be accepted");
+        }
+        assert_eq!(e.strikes(1), Some(2));
+    }
 }
+

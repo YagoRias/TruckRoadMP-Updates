@@ -184,6 +184,7 @@ void GuiOverlay::initialize() {
     // Pre-allocate Zero-Lag snapshot buffers (eliminate heap reallocations)
     m_cached_snapshot.reserve(128);
     m_cached_tab_players.reserve(128);
+    m_cached_ai_snapshot.reserve(64);
 
     // Seed default admin moderation reports matching reference Image 2
     m_admin_reports.clear();
@@ -288,6 +289,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         m_snapshot_initialized = true;
         m_last_snapshot_time = now_snap;
         net.get_players_snapshot(m_cached_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
+        net.get_ai_traffic_snapshot(m_cached_ai_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
 
         // Pre-filtered & sorted 500m TAB snapshot (reusing capacity, zero heap allocation)
         m_cached_tab_players.clear();
@@ -362,7 +364,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.2.3 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.2.8 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -380,13 +382,39 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::Text("Speed: %.0f km/h", telemetry.speed_kph);
 
-        size_t activeActors = RemoteVehicleManager::get().get_active_count();
-        if (activeActors > 0) {
-            ImGui::SameLine();
-            ImGui::Text("|");
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "Prism3D Actors: %zu", activeActors);
+        // Server-Authoritative Time, Weather & AI Traffic display
+        ClientWorldState ws = net.get_world_state();
+        uint32_t mins = ws.game_time_minutes % 1440;
+        const char* weather_label = "Acik";
+        ImVec4 weather_col(0.95f, 0.85f, 0.35f, 1.0f);
+        if (ws.weather_id == 1) {
+            weather_label = "Bulutlu";
+            weather_col = ImVec4(0.75f, 0.82f, 0.90f, 1.0f);
+        } else if (ws.weather_id == 2) {
+            weather_label = "Yagmurlu";
+            weather_col = ImVec4(0.35f, 0.78f, 1.0f, 1.0f);
+        } else if (ws.weather_id == 3) {
+            weather_label = "Firtina";
+            weather_col = ImVec4(0.65f, 0.55f, 1.0f, 1.0f);
         }
+
+        ImGui::SameLine();
+        ImGui::Text("|");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.90f, 0.95f, 1.0f, 1.0f), "%02u:%02u", mins / 60, mins % 60);
+        ImGui::SameLine();
+        if (ws.rain_intensity > 0.05f) {
+            ImGui::TextColored(weather_col, "%s (%.0f%% | %dC)", weather_label, ws.rain_intensity * 100.0f, static_cast<int>(ws.temperature_c));
+        } else {
+            ImGui::TextColored(weather_col, "%s (%dC)", weather_label, static_cast<int>(ws.temperature_c));
+        }
+
+        size_t activeActors = m_cached_snapshot.size();
+        size_t aiCount = m_cached_ai_snapshot.size();
+        ImGui::SameLine();
+        ImGui::Text("|");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "Oyuncu: %zu | AI Trafik: %zu", activeActors + 1, aiCount);
 
         ImGui::SameLine();
         ImGui::Text("|");
@@ -438,7 +466,10 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         size_t total_count = m_cached_tab_players.size() + 1; // local + nearby drivers strictly within 500m
 
         // 1. TOP HEADER BAR
-        ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.0f), "%s", s_name.c_str());
+        ClientWorldState ws = net.get_world_state();
+        uint32_t mins = ws.game_time_minutes % 1440;
+        const char* w_name = (ws.weather_id == 3) ? "Firtina" : (ws.weather_id == 2) ? "Yagmur" : (ws.weather_id == 1) ? "Bulutlu" : "Acik";
+        ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.0f), "%s [%02u:%02u | %s | AI:%zu]", s_name.c_str(), mins / 60, mins % 60, w_name, m_cached_ai_snapshot.size());
         ImGui::SameLine(ImGui::GetWindowWidth() - 145.0f);
         ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.85f, 1.0f), "ONLINE: %zu", total_count);
         ImGui::SameLine();
@@ -1806,9 +1837,96 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
     ImGui::End();
 }
 
+static void DrawProjectedVehicle3DBox(
+    ImDrawList* draw,
+    float center_x, float center_y, float fov_scale,
+    float screen_w, float screen_h,
+    double rel_dx, double rel_dy, double rel_dz,
+    float local_sin_h, float local_cos_h,
+    float remote_heading_deg,
+    float half_w, float height, float front_len, float rear_len,
+    ImU32 wire_col, ImU32 fill_col,
+    uint32_t lights_mask
+) {
+    // Remote vehicle orientation in ETS2 right-handed world space (0 deg = North -Z, 90 deg = East +X)
+    float r_rad = remote_heading_deg * 3.14159265358979323846f / 180.0f;
+    float r_fwd_x = std::sin(r_rad);
+    float r_fwd_z = -std::cos(r_rad);
+    float r_right_x = std::cos(r_rad);
+    float r_right_z = std::sin(r_rad);
+
+    // 8 corners of the 3D bounding box in world-delta space relative to local truck:
+    // 0: Front-Left-Bottom,  1: Front-Right-Bottom,  2: Rear-Right-Bottom,  3: Rear-Left-Bottom
+    // 4: Front-Left-Top,     5: Front-Right-Top,     6: Rear-Right-Top,     7: Rear-Left-Top
+    const float local_z_offsets[8] = { front_len,  front_len, -rear_len, -rear_len,  front_len,  front_len, -rear_len, -rear_len };
+    const float local_x_offsets[8] = { -half_w,    half_w,     half_w,   -half_w,   -half_w,     half_w,     half_w,   -half_w   };
+    const float local_y_offsets[8] = { -1.4f,     -1.4f,      -1.4f,     -1.4f,     height - 1.4f, height - 1.4f, height - 1.4f, height - 1.4f };
+
+    ImVec2 pts[8];
+    for (int i = 0; i < 8; ++i) {
+        double wx = rel_dx + local_z_offsets[i] * r_fwd_x + local_x_offsets[i] * r_right_x;
+        double wy = rel_dy + local_y_offsets[i];
+        double wz = rel_dz + local_z_offsets[i] * r_fwd_z + local_x_offsets[i] * r_right_z;
+
+        // Transform into local player's camera space (forward = +sin_h * X - cos_h * Z, right = +cos_h * X + sin_h * Z)
+        float cam_fwd = static_cast<float>(wx * local_sin_h - wz * local_cos_h);
+        float cam_right = static_cast<float>(wx * local_cos_h + wz * local_sin_h);
+        float cam_up = static_cast<float>(wy);
+
+        if (cam_fwd < 0.8f) {
+            return; // At least one corner is behind the camera plane; skip 3D box
+        }
+
+        pts[i].x = center_x + (cam_right / cam_fwd) * fov_scale;
+        pts[i].y = center_y - (cam_up / cam_fwd) * fov_scale;
+    }
+
+    // Reject if completely off screen
+    float min_x = pts[0].x, max_x = pts[0].x, min_y = pts[0].y, max_y = pts[0].y;
+    for (int i = 1; i < 8; ++i) {
+        if (pts[i].x < min_x) min_x = pts[i].x;
+        if (pts[i].x > max_x) max_x = pts[i].x;
+        if (pts[i].y < min_y) min_y = pts[i].y;
+        if (pts[i].y > max_y) max_y = pts[i].y;
+    }
+    if (max_x < 0.0f || min_x > screen_w || max_y < 0.0f || min_y > screen_h) {
+        return;
+    }
+
+    // Subtle translucent fill on front, rear, and top faces for solid 3D vehicle presence
+    draw->AddQuadFilled(pts[0], pts[1], pts[5], pts[4], fill_col);
+    draw->AddQuadFilled(pts[3], pts[2], pts[6], pts[7], fill_col);
+    draw->AddQuadFilled(pts[4], pts[5], pts[6], pts[7], fill_col);
+
+    // 12 wireframe edges of the 3D vehicle chassis
+    const int edges[12][2] = {
+        {0,1}, {1,2}, {2,3}, {3,0}, // Bottom rectangle
+        {4,5}, {5,6}, {6,7}, {7,4}, // Top rectangle
+        {0,4}, {1,5}, {2,6}, {3,7}  // Vertical pillars
+    };
+    for (int e = 0; e < 12; ++e) {
+        draw->AddLine(pts[edges[e][0]], pts[edges[e][1]], wire_col, 1.8f);
+    }
+
+    // Render headlights (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH) & brake lights (FLAG_LIGHTS_BRAKE) on the 3D chassis corners
+    if (lights_mask & (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH)) {
+        ImVec2 hl_l((pts[0].x * 0.7f + pts[4].x * 0.3f), (pts[0].y * 0.7f + pts[4].y * 0.3f));
+        ImVec2 hl_r((pts[1].x * 0.7f + pts[5].x * 0.3f), (pts[1].y * 0.7f + pts[5].y * 0.3f));
+        draw->AddCircleFilled(hl_l, 4.0f, IM_COL32(254, 249, 195, 240));
+        draw->AddCircleFilled(hl_r, 4.0f, IM_COL32(254, 249, 195, 240));
+    }
+    if (lights_mask & FLAG_LIGHTS_BRAKE) {
+        ImVec2 bl_l((pts[3].x * 0.7f + pts[7].x * 0.3f), (pts[3].y * 0.7f + pts[7].y * 0.3f));
+        ImVec2 bl_r((pts[2].x * 0.7f + pts[6].x * 0.3f), (pts[2].y * 0.7f + pts[6].y * 0.3f));
+        draw->AddCircleFilled(bl_l, 4.5f, IM_COL32(239, 68, 68, 245));
+        draw->AddCircleFilled(bl_r, 4.5f, IM_COL32(239, 68, 68, 245));
+    }
+}
+
 void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     const auto& players = m_cached_snapshot;
-    if (players.empty()) return;
+    const auto& ai_vehicles = m_cached_ai_snapshot;
+    if (players.empty() && ai_vehicles.empty()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     float screen_w = io.DisplaySize.x;
@@ -1817,30 +1935,121 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 
     float center_x = screen_w * 0.5f;
     float center_y = screen_h * 0.5f;
+    float fov_scale = screen_w * 0.85f;
 
-    // Convert player heading to radians
+    // ETS2 Right-Handed Coordinate System: 0 deg = North (-Z), 90 deg = East (+X), +Y = Up
+    // Forward unit vector: (sin_h, -cos_h), Right unit vector: (cos_h, sin_h)
     float heading_rad = telemetry.heading * 3.14159265358979323846f / 180.0f;
     float cos_h = std::cos(heading_rad);
     float sin_h = std::sin(heading_rad);
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    auto now = std::chrono::steady_clock::now();
+    float max_lod = (std::min)(m_lod_distance, 500.0f);
 
+    // 1. Render Synchronized Server AI Traffic Vehicles (3D Bounding Wireframe + AI Tag)
+    for (const auto& ai : ai_vehicles) {
+        if (ai.distance_m > max_lod) continue;
+
+        float dt_sec = std::chrono::duration<float>(now - ai.last_updated).count();
+        dt_sec = std::clamp(dt_sec, 0.0f, 0.5f);
+        float speed_mps = ai.speed_kph / 3.6f;
+        float ai_rad = ai.heading * 3.14159265358979323846f / 180.0f;
+
+        double ext_x = ai.pos_x + std::sin(ai_rad) * speed_mps * dt_sec;
+        double ext_y = ai.pos_y;
+        double ext_z = ai.pos_z - std::cos(ai_rad) * speed_mps * dt_sec;
+
+        double dx = ext_x - telemetry.pos_x;
+        double dy = ext_y - telemetry.pos_y;
+        double dz = ext_z - telemetry.pos_z;
+
+        float local_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
+        float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
+        float local_up = static_cast<float>(dy) + 2.2f;
+
+        if (local_fwd > 1.2f && ai.distance_m <= 280.0f) {
+            // Vehicle dimensions by AI type (0=Car, 1=Truck, 2=Bus, 3=Van)
+            float half_w = (ai.vehicle_type == 1 || ai.vehicle_type == 2) ? 1.25f : 0.95f;
+            float height = (ai.vehicle_type == 1) ? 3.6f : (ai.vehicle_type == 2) ? 3.2f : (ai.vehicle_type == 3) ? 2.2f : 1.65f;
+            float front_l = (ai.vehicle_type == 1 || ai.vehicle_type == 2) ? 3.5f : 2.2f;
+            float rear_l = (ai.vehicle_type == 1) ? 8.5f : (ai.vehicle_type == 2) ? 6.0f : (ai.vehicle_type == 3) ? 2.8f : 2.3f;
+
+            uint32_t ai_lights = 0;
+            if (ai.flags & 0x01) ai_lights |= FLAG_LIGHTS_BEAM_LOW;
+            if (ai.flags & 0x02) ai_lights |= FLAG_LIGHTS_BRAKE;
+            if (ai.flags & 0x04) ai_lights |= FLAG_BLINKER_LEFT;
+            if (ai.flags & 0x08) ai_lights |= FLAG_BLINKER_RIGHT;
+
+            DrawProjectedVehicle3DBox(
+                draw, center_x, center_y, fov_scale, screen_w, screen_h,
+                dx, dy, dz, sin_h, cos_h, ai.heading,
+                half_w, height, front_l, rear_l,
+                IM_COL32(52, 211, 153, 210), IM_COL32(16, 185, 129, 45),
+                ai_lights
+            );
+
+            if (ai.distance_m <= 160.0f) {
+                float proj_x = center_x + (local_right / local_fwd) * fov_scale;
+                float proj_y = center_y - (local_up / local_fwd) * fov_scale;
+                if (proj_x >= 30.0f && proj_x <= screen_w - 30.0f &&
+                    proj_y >= 25.0f && proj_y <= screen_h - 30.0f) {
+                    const char* vtype = (ai.vehicle_type == 1) ? "AI TIR"
+                                      : (ai.vehicle_type == 2) ? "AI OTOBUS"
+                                      : (ai.vehicle_type == 3) ? "AI PANELVAN" : "AI ARAC";
+                    char ai_buf[96];
+                    snprintf(ai_buf, sizeof(ai_buf), "[%s #%u] %.0fm | %.0f km/h",
+                             vtype, ai.ai_id % 1000, ai.distance_m, ai.speed_kph);
+                    ImVec2 sz = ImGui::CalcTextSize(ai_buf);
+                    ImVec2 b_min(proj_x - sz.x * 0.5f - 5.0f, proj_y - sz.y * 0.5f - 4.0f);
+                    ImVec2 b_max(proj_x + sz.x * 0.5f + 5.0f, proj_y + sz.y * 0.5f + 4.0f);
+                    draw->AddRectFilled(b_min, b_max, IM_COL32(6, 40, 30, 200), 4.0f);
+                    draw->AddRect(b_min, b_max, IM_COL32(52, 211, 153, 190), 4.0f, 0, 1.2f);
+                    draw->AddText(ImVec2(proj_x - sz.x * 0.5f, proj_y - sz.y * 0.5f), IM_COL32(209, 250, 229, 245), ai_buf);
+                }
+            }
+        }
+    }
+
+    // 2. Render Remote Players (3D Truck/Trailer Bounding Box + Nametag + Proximity Radar Arrow)
     for (const auto& p : players) {
-        float max_lod = (std::min)(m_lod_distance, 500.0f);
         if (p.distance_m > max_lod) continue;
 
-        double dx = p.last_sync.pos_x - telemetry.pos_x;
-        double dy = p.last_sync.pos_y - telemetry.pos_y;
-        double dz = p.last_sync.pos_z - telemetry.pos_z;
+        float dt_sec = std::chrono::duration<float>(now - p.last_updated).count();
+        dt_sec = std::clamp(dt_sec, 0.0f, 0.5f);
+        float speed_mps = p.last_sync.speed_kph / 3.6f;
+        float p_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
 
-        // Transform into vehicle local space
-        float local_fwd = static_cast<float>(dx * cos_h + dz * sin_h);
-        float local_right = static_cast<float>(-dx * sin_h + dz * cos_h);
-        float local_up = static_cast<float>(dy) + 1.2f; // Elevated over truck cabin
+        double ext_x = p.last_sync.pos_x + std::sin(p_rad) * speed_mps * dt_sec;
+        double ext_y = p.last_sync.pos_y;
+        double ext_z = p.last_sync.pos_z - std::cos(p_rad) * speed_mps * dt_sec;
+
+        double dx = ext_x - telemetry.pos_x;
+        double dy = ext_y - telemetry.pos_y;
+        double dz = ext_z - telemetry.pos_z;
+
+        // Transform into local player's right-handed camera space (-Z is North, +X is East)
+        float local_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
+        float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
+        float local_up = static_cast<float>(dy) + 2.6f; // Elevated above truck roof
+
+        // Draw 3D Truck Chassis Wireframe Box in world space so players clearly see the remote truck
+        if (local_fwd > 1.0f && p.distance_m <= 350.0f) {
+            bool is_ghost = (p.last_sync.flags & (FLAG_IN_NCZ | FLAG_GHOST_MODE)) != 0;
+            ImU32 wire_col = is_ghost ? IM_COL32(148, 163, 184, 180) : IM_COL32(56, 189, 248, 235);
+            ImU32 fill_col = is_ghost ? IM_COL32(100, 116, 139, 40)  : IM_COL32(14, 165, 233, 55);
+            float rear_len = (p.last_sync.flags & FLAG_TRAILER_ATTACHED) ? 13.5f : 4.2f;
+
+            DrawProjectedVehicle3DBox(
+                draw, center_x, center_y, fov_scale, screen_w, screen_h,
+                dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
+                1.28f, 3.8f, 3.4f, rear_len,
+                wire_col, fill_col, p.last_sync.flags
+            );
+        }
 
         // 1. In-front projection (Pinhole 3D nametag)
         if (local_fwd > 0.8f) {
-            float fov_scale = screen_w * 0.85f;
             float proj_x = center_x + (local_right / local_fwd) * fov_scale;
             float proj_y = center_y - (local_up / local_fwd) * fov_scale;
             if (proj_y < 35.0f) proj_y = 35.0f; // Keep on-screen at close range
@@ -1885,8 +2094,8 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             }
         }
 
-        // 2. Proximity Radar Arrow: If nearby (<120m) and behind or off-screen, show directional edge indicator
-        if (p.distance_m <= 120.0f) {
+        // 2. Proximity Radar Arrow: If nearby (<250m) and behind or off-screen, show directional edge indicator
+        if (p.distance_m <= 250.0f) {
             float ang = std::atan2(local_right, (local_fwd > 0.1f ? local_fwd : -std::abs(local_fwd) - 1.0f));
             float margin = 55.0f;
             float edge_x = center_x + std::sin(ang) * (center_x - margin);
@@ -1916,7 +2125,8 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     if (!m_show_gps_player_dots) return;
 
     const auto& players = m_cached_snapshot;
-    if (players.empty()) return;
+    const auto& ai_vehicles = m_cached_ai_snapshot;
+    if (players.empty() && ai_vehicles.empty()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     float screen_w = io.DisplaySize.x;
@@ -1950,7 +2160,7 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     // STRICT CLIPPING: Ensure player dots only appear inside the GPS Route Advisor window!
     draw->PushClipRect(gps_min, gps_max, true);
 
-    // Local truck heading in radians for Head-Up rotation
+    // Local truck heading in radians for Head-Up rotation (-Z North, +X East)
     float heading_rad = telemetry.heading * 3.14159265358979323846f / 180.0f;
     float cos_h = std::cos(heading_rad);
     float sin_h = std::sin(heading_rad);
@@ -1958,6 +2168,36 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     auto now = std::chrono::steady_clock::now();
     ImVec2 mouse_pos = io.MousePos;
     bool has_cursor = m_cursor_mode || m_show_tab || m_show_chat;
+
+    // Render AI Traffic dots on GPS first (emerald green squares/dots)
+    for (const auto& ai : ai_vehicles) {
+        if (ai.distance_m > max_range) continue;
+
+        float dt_sec = std::chrono::duration<float>(now - ai.last_updated).count();
+        dt_sec = std::clamp(dt_sec, 0.0f, 0.8f);
+        float speed_mps = ai.speed_kph / 3.6f;
+        float ai_rad = ai.heading * 3.14159265358979323846f / 180.0f;
+
+        double ext_x = ai.pos_x + std::sin(ai_rad) * speed_mps * dt_sec;
+        double ext_z = ai.pos_z - std::cos(ai_rad) * speed_mps * dt_sec;
+
+        double dx = ext_x - telemetry.pos_x;
+        double dz = ext_z - telemetry.pos_z;
+
+        float rel_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
+        float rel_right = static_cast<float>(dx * cos_h + dz * sin_h);
+
+        ImVec2 dot_pos(gps_center.x + rel_right * pixels_per_meter,
+                       gps_center.y - rel_fwd * pixels_per_meter);
+
+        if (dot_pos.x < gps_min.x - 4.0f || dot_pos.x > gps_max.x + 4.0f ||
+            dot_pos.y < gps_min.y - 4.0f || dot_pos.y > gps_max.y + 4.0f) {
+            continue;
+        }
+
+        draw->AddCircleFilled(dot_pos, 3.8f, IM_COL32(11, 19, 36, 200), 12);
+        draw->AddCircleFilled(dot_pos, 2.8f, IM_COL32(52, 211, 153, 235), 12);
+    }
 
     for (const auto& p : players) {
         if (p.distance_m > max_range) continue;
@@ -1971,17 +2211,17 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
         float speed_mps = (p.last_sync.speed_kph / 3.6f);
         float p_heading_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
 
-        // Remote player extrapolated world position
-        double ext_x = p.last_sync.pos_x + std::cos(p_heading_rad) * speed_mps * dt_sec;
-        double ext_z = p.last_sync.pos_z + std::sin(p_heading_rad) * speed_mps * dt_sec;
+        // Remote player extrapolated world position (-Z is North, +X is East)
+        double ext_x = p.last_sync.pos_x + std::sin(p_heading_rad) * speed_mps * dt_sec;
+        double ext_z = p.last_sync.pos_z - std::cos(p_heading_rad) * speed_mps * dt_sec;
 
         // Relative distance to local truck
         double dx = ext_x - telemetry.pos_x;
         double dz = ext_z - telemetry.pos_z;
 
         // Transform into vehicle Head-Up orientation (facing forward)
-        float rel_fwd = static_cast<float>(dx * cos_h + dz * sin_h);
-        float rel_right = static_cast<float>(-dx * sin_h + dz * cos_h);
+        float rel_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
+        float rel_right = static_cast<float>(dx * cos_h + dz * sin_h);
 
         // Convert to GPS map screen coordinates
         ImVec2 dot_pos(gps_center.x + rel_right * pixels_per_meter,

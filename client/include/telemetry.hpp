@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <chrono>
 #include <winsock2.h>
 #include <windows.h>
 
@@ -21,7 +22,7 @@ struct VehicleTelemetryData {
     double pos_x = 0.0;
     double pos_y = 0.0;
     double pos_z = 0.0;
-    float heading = 0.0f; // Yaw
+    float heading = 0.0f; // Yaw (degrees 0..360)
     float pitch = 0.0f;
     float roll = 0.0f;
 
@@ -57,12 +58,15 @@ public:
     void shutdown();
     bool update(VehicleTelemetryData& out_data);
     bool repair_vehicle(VehicleTelemetryData& telemetry);
+    void apply_server_rollback(double x, double y, double z, float heading_deg, float speed_kph, VehicleTelemetryData* out_data = nullptr);
 
 private:
     HANDLE m_file_mapping = nullptr;
     void* m_mapped_view = nullptr;
     std::string m_map_name;
     bool m_is_writable = false;
+    bool m_is_v4_layout = false;
+    std::chrono::steady_clock::time_point m_last_init_retry{};
 
     // Baseline offsets for vehicle wear (allows 0% damage even when underlying buffer is read-only)
     float m_baseline_wear_engine = 0.0f;
@@ -78,8 +82,10 @@ private:
     double m_virtual_z = -38900.0;
     float m_virtual_heading = 45.0f;
     float m_virtual_speed = 0.0f;
-    uint64_t m_last_virtual_time_ms = 0;
+    std::chrono::steady_clock::time_point m_last_virtual_time{};
+    bool m_virtual_time_valid = false;
     bool m_virtual_initialized = false;
 };
 
 } // namespace TruckRoad
+

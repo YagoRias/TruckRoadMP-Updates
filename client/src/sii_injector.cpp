@@ -258,4 +258,64 @@ bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobCo
     return false;
 }
 
+void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
+                                         float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled) {
+    uint32_t hours = (game_time_minutes / 60) % 24;
+    uint32_t mins = game_time_minutes % 60;
+
+    // 1. Write to Local\TruckRoad_WorldEnvironment shared memory for instant zero-lag access
+    static HANDLE hWorldMap = nullptr;
+    if (!hWorldMap) {
+        hWorldMap = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedMemoryWorldData), "Local\\TruckRoad_WorldEnvironment");
+        if (!hWorldMap) {
+            hWorldMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\TruckRoad_WorldEnvironment");
+        }
+    }
+    if (hWorldMap) {
+        auto* wdata = reinterpret_cast<SharedMemoryWorldData*>(MapViewOfFile(hWorldMap, FILE_MAP_WRITE, 0, 0, sizeof(SharedMemoryWorldData)));
+        if (wdata) {
+            wdata->magic = 0x54525753; // "TRWS"
+            wdata->version = 1;
+            wdata->game_time_minutes = game_time_minutes;
+            wdata->time_scale = time_scale;
+            wdata->weather_id = weather_id;
+            wdata->rain_intensity = rain_intensity;
+            wdata->fog_intensity = fog_intensity;
+            wdata->temperature_c = temperature_c;
+            wdata->ai_traffic_enabled = ai_traffic_enabled ? 1 : 0;
+
+            int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
+            snprintf(wdata->cvar_commands, sizeof(wdata->cvar_commands),
+                     "g_set_time %u %u; g_set_weather %d f; uset g_rain_prob \"%.2f\"; uset g_traffic \"0\";",
+                     hours, mins, prism_weather, rain_intensity);
+            UnmapViewOfFile(wdata);
+        }
+    }
+
+    // 2. Only write to disk when weather_id or hour changes to avoid any disk I/O overhead
+    if (weather_id == m_last_synced_weather_id && hours == m_last_synced_hour) {
+        return;
+    }
+    m_last_synced_weather_id = weather_id;
+    m_last_synced_hour = hours;
+
+    char user_profile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) > 0) {
+        std::string ets2_dir = std::string(user_profile) + "\\Documents\\Euro Truck Simulator 2";
+        if (std::filesystem::exists(ets2_dir)) {
+            int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
+            std::string env_cfg = ets2_dir + "\\truckroad_env_sync.cfg";
+            std::ofstream ofs(env_cfg, std::ios::trunc);
+            if (ofs.is_open()) {
+                ofs << "# TruckRoadMP Server-Authoritative Environment & AI Traffic Sync\n"
+                    << "uset g_rain_prob \"" << rain_intensity << "\"\n"
+                    << "uset g_traffic \"0\"\n"
+                    << "g_set_time " << hours << " " << mins << "\n"
+                    << "g_set_weather " << prism_weather << " f\n";
+            }
+        }
+    }
+}
+
 } // namespace TruckRoad
+

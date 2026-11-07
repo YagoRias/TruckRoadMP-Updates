@@ -34,6 +34,19 @@ struct SharedMemoryJobData {
     char trailer_model[48];
     uint32_t active;
 };
+
+struct SharedMemoryWorldData {
+    uint32_t magic;             // 0x54525753 ("TRWS" - TruckRoad World State)
+    uint32_t version;           // 1
+    uint32_t game_time_minutes; // 0..1439
+    float    time_scale;
+    uint8_t  weather_id;        // 0=Clear, 1=Cloudy, 2=Rain, 3=Storm
+    float    rain_intensity;    // 0.0 .. 1.0
+    float    fog_intensity;     // 0.0 .. 1.0
+    int8_t   temperature_c;
+    uint8_t  ai_traffic_enabled;
+    char     cvar_commands[256];// Ready-to-exec Prism3D console commands (g_set_time, g_set_weather, g_rain_prob, g_traffic)
+};
 #pragma pack(pop)
 
 class SiiInjector {
@@ -52,6 +65,10 @@ public:
     // Cancel / clear active contract
     void clear_job();
 
+    // Synchronize server-authoritative Game Time, Weather/Rain, and AI Traffic state to shared memory & profile config
+    void sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
+                                float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled);
+
 private:
     SiiInjector() = default;
     ~SiiInjector() = default;
@@ -62,6 +79,9 @@ private:
 
     JobContract m_active_job{};
     bool m_has_active_job = false;
+    uint8_t m_last_synced_weather_id = 255;
+    uint32_t m_last_synced_hour = 99;
 };
 
 } // namespace TruckRoad
+

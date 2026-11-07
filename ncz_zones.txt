@@ -1,0 +1,10 @@
+# TruckRoadMP - No-Collision Zone (NCZ) tanimlari
+# Bicim:  tur  ad  x  z  yaricap_m        (tur: service | loading | custom)
+# - service : F7+Enter ile servise isinlanma hile korumasina karsi mesru sayilir (20 sn cooldown)
+# - loading : yukleme sahasi; icinde arac-arac cakismasi kapali
+# - custom  : etkinlik alani vb.
+# Koordinatlari oyunda servis/depo ortasinda durup HUD'daki X/Z degerlerinden (sunucu logundaki
+# [TELEMETRY] satirlari) alabilirsin. Ornek:
+#
+# service  Berlin_Servis   1234.5   -987.0   60
+# loading  Hamburg_Depo    5000.0    200.0  120

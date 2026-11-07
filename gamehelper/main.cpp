@@ -462,6 +462,14 @@ bool LaunchSuspendedAndInject(const LaunchConfig& cfg) {
 bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
     HelperLog(L"[Launcher] Attaching to running ETS2 process (PID: " + std::to_wstring(pid) + L")...");
 
+    if (!cfg.gameExe.empty()) {
+        wchar_t gameDir[MAX_PATH];
+        wcscpy_s(gameDir, cfg.gameExe.c_str());
+        PathRemoveFileSpecW(gameDir);
+        EnsureSteamAppId(gameDir, 227300);
+        DeployTelemetryPlugins(gameDir);
+    }
+
     HANDLE hProcess = OpenProcess(
         PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
         FALSE,
@@ -471,6 +479,17 @@ bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
     if (!hProcess) {
         HelperLog(L"[Launcher Error] OpenProcess failed. Error: " + std::to_wstring(GetLastError()));
         return false;
+    }
+
+    // If cfg.gameExe was not known beforehand, query running process path and deploy plugins there too
+    if (cfg.gameExe.empty()) {
+        wchar_t procPath[MAX_PATH] = { 0 };
+        DWORD sz = MAX_PATH;
+        if (QueryFullProcessImageNameW(hProcess, 0, procPath, &sz) && procPath[0] != L'\0') {
+            PathRemoveFileSpecW(procPath);
+            EnsureSteamAppId(procPath, 227300);
+            DeployTelemetryPlugins(procPath);
+        }
     }
 
     bool ok = InjectDllIntoProcess(hProcess, cfg.dllPath);

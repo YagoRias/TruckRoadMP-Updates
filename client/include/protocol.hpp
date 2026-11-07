@@ -38,6 +38,8 @@ enum class PacketType : uint8_t {
     Disconnect        = 0x09,
     VoiceData         = 0x0A,
     AdminCommand      = 0x0B,
+    WorldStateSync    = 0x0C,
+    AiTrafficSync     = 0x0D,
     Unknown           = 0xFF
 };
 
@@ -150,6 +152,41 @@ struct AdminCommandPacket {
     char     reason[64];
 };
 
+struct WorldStateSyncPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x0C (WorldStateSync)
+    uint32_t server_tick;
+    uint32_t game_time_minutes; // Minutes since midnight (0..1439)
+    float    time_scale;        // Time progression multiplier
+    uint8_t  weather_id;        // 0=Clear, 1=Cloudy, 2=Rain, 3=Storm
+    float    rain_intensity;    // 0.0f .. 1.0f
+    float    fog_intensity;     // 0.0f .. 1.0f
+    int8_t   temperature_c;     // Celsius
+    uint8_t  ai_traffic_enabled;// 1=Active, 0=Disabled
+};
+
+constexpr size_t MAX_AI_TRAFFIC_PER_PACKET = 16;
+
+struct AiTrafficVehicleEntry {
+    uint32_t ai_id;             // 900000 + index
+    uint8_t  vehicle_type;      // 0=Car, 1=Truck, 2=Bus, 3=Van
+    uint8_t  flags;             // Bit 0: headlights, Bit 1: brake, Bit 2: blinker_l, Bit 3: blinker_r
+    double   pos_x;
+    double   pos_y;
+    double   pos_z;
+    float    heading;           // Degrees 0..360
+    float    speed_kph;         // km/h
+};
+
+struct AiTrafficSyncPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x0D (AiTrafficSync)
+    uint32_t server_tick;
+    uint8_t  count;             // 0..16
+    AiTrafficVehicleEntry vehicles[MAX_AI_TRAFFIC_PER_PACKET];
+};
+
 #pragma pack(pop)
 
 } // namespace TruckRoad
+

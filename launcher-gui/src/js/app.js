@@ -914,7 +914,7 @@ function showLauncherUpdateModal(info) {
     if (!modal) return;
     const metaEl = document.getElementById('launcherUpdateMeta');
     if (metaEl && info) {
-        metaEl.innerHTML = `Mevcut Sürüm: <strong>${info.currentVersion || 'v0.2.7'}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${info.latestVersion || 'v0.2.7'}</strong>`;
+        metaEl.innerHTML = `Mevcut Sürüm: <strong>${info.currentVersion || 'v0.2.8'}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${info.latestVersion || 'v0.2.8'}</strong>`;
     }
     activeUpdateDownloadUrl = (info && info.downloadUrl) ? info.downloadUrl : '';
     modal.classList.add('active');

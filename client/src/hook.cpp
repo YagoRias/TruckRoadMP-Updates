@@ -402,8 +402,15 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         CreateRenderTarget(pSwapChain);
     }
 
-    // 1. Read game telemetry & position
+    // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
+    PlayerSyncPacket rb_pkt{};
+    if (g_net_client.consume_pending_rollback(rb_pkt)) {
+        g_telemetry_reader.apply_server_rollback(
+            rb_pkt.pos_x, rb_pkt.pos_y, rb_pkt.pos_z,
+            rb_pkt.heading, rb_pkt.speed_kph, &g_telemetry_data
+        );
+    }
     UpdateSessionDistance(g_telemetry_data);
 
     // 2. Transmit sync packet at 60 Hz (dynamic based on server tick rate, 16.6ms at 60Hz)
