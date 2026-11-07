@@ -8,6 +8,7 @@ mod server;
 mod updater;
 mod mods;
 mod game;
+mod discord_rpc;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,9 @@ fn main() {
 
     let root_dir = find_root_dir();
     let asset_root = find_asset_root(&root_dir);
+
+    // Initialize Discord Rich Presence IPC daemon
+    discord_rpc::start_discord_rpc_worker();
 
     let window = WindowBuilder::new()
         .with_title("TruckRoadMP Launcher")
@@ -763,6 +767,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 }));
             }
         }
+        "get-discord-status" => {
+            let connected = discord_rpc::is_discord_connected();
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "connected": connected,
+                "clientId": discord_rpc::DEFAULT_DISCORD_CLIENT_ID
+            }));
+        }
         "steam-detect-local" => {
             let res = steam::detect_steam(None);
             resolve_ipc(&proxy, id, serde_json::to_value(res).unwrap_or_default());
@@ -1279,6 +1290,7 @@ fn get_preload_script() -> &'static str {
             openLogsFolder: () => invoke('open-logs-folder'),
             selectEts2Folder: () => invoke('select-ets2-folder'),
             selectAtsFolder: () => invoke('select-ats-folder'),
+            getDiscordStatus: () => invoke('get-discord-status'),
 
             authLogin: (credentials) => invoke('auth-login', credentials),
             authRegister: (userData) => invoke('auth-register', userData),
