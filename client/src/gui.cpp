@@ -12,6 +12,7 @@
 #include <cmath>
 #include <sstream>
 #include <iomanip>
+#include <fstream>
 
 namespace TruckRoad {
 
@@ -251,7 +252,10 @@ bool GuiOverlay::trigger_repair(NetworkClient& net, VehicleTelemetryData* teleme
         // wear_trailer remains untouched
     }
 
-    net.add_local_system_chat("[TruckRoad] Tırınız eksiksiz tamir edildi! (%0 Hasar - Dorse hasarı korunur)");
+    net.add_local_system_chat(loc(
+        "[TruckRoad] Tırınız eksiksiz tamir edildi! (%0 Hasar - Dorse hasarı korunur)",
+        "[TruckRoad] Your truck has been fully repaired! (0% Damage - Trailer wear preserved)"
+    ));
     return true;
 }
 
@@ -299,7 +303,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     bool show_disconnect_toast = (cur_tick < m_disconnect_alert_until_tick) || (!net.is_connected() && net.is_reconnecting());
     if (show_disconnect_toast) {
         std::string alert_msg = !net.is_connected()
-            ? (net.get_last_disconnect_reason() + " (Otomatik yeniden baglanilacak: " + std::to_string(net.get_reconnect_countdown()) + "s)")
+            ? (net.get_last_disconnect_reason() + loc(" (Otomatik yeniden baglanilacak: ", " (Auto-reconnecting in: ") + std::to_string(net.get_reconnect_countdown()) + "s)")
             : m_disconnect_alert_text;
 
         ImDrawList* draw = ImGui::GetBackgroundDrawList();
@@ -410,31 +414,31 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
 
         if (net.is_connected()) {
-            ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.2f, 1.0f), "Connected");
+            ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.2f, 1.0f), "%s", loc("Baglandi", "Connected"));
             ImGui::SameLine();
             ImGui::Text("(%u ms)", net.get_ping_ms());
         } else {
-            ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.3f, 1.0f), "Disconnected");
+            ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.3f, 1.0f), "%s", loc("Baglanti Kesildi", "Disconnected"));
         }
 
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
-        ImGui::Text("Speed: %.0f km/h", telemetry.speed_kph);
+        ImGui::Text("%s: %.0f %s", loc("Hiz", "Speed"), telemetry.speed_kph, loc("km/s", "km/h"));
 
         // Server-Authoritative Time, Weather & AI Traffic display
         ClientWorldState ws = net.get_world_state();
         uint32_t mins = ws.game_time_minutes % 1440;
-        const char* weather_label = "Acik";
+        const char* weather_label = loc("Acik", "Clear");
         ImVec4 weather_col(0.95f, 0.85f, 0.35f, 1.0f);
         if (ws.weather_id == 1) {
-            weather_label = "Bulutlu";
+            weather_label = loc("Bulutlu", "Cloudy");
             weather_col = ImVec4(0.75f, 0.82f, 0.90f, 1.0f);
         } else if (ws.weather_id == 2) {
-            weather_label = "Yagmurlu";
+            weather_label = loc("Yagmurlu", "Rainy");
             weather_col = ImVec4(0.35f, 0.78f, 1.0f, 1.0f);
         } else if (ws.weather_id == 3) {
-            weather_label = "Firtina";
+            weather_label = loc("Firtina", "Thunderstorm");
             weather_col = ImVec4(0.65f, 0.55f, 1.0f, 1.0f);
         }
 
@@ -454,7 +458,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "Oyuncu: %zu | AI Trafik: %zu", activeActors + 1, aiCount);
+        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s: %zu | %s: %zu", loc("Oyuncu", "Players"), activeActors + 1, loc("AI Trafik", "AI Traffic"), aiCount);
 
         ImGui::SameLine();
         ImGui::Text("|");
@@ -463,7 +467,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         if (repair_cd > 0) {
             uint64_t now_tick = GetTickCount64();
             if (m_last_repair_tick > 0 && (now_tick - m_last_repair_tick) < 4000) {
-                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "[TAMIR EDILDI] (%0 Hasar)");
+                ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "%s", loc("[TAMIR EDILDI] (%0 Hasar)", "[REPAIRED] (0% Damage)"));
             } else {
                 ImGui::TextDisabled("[/fix : %us]", repair_cd);
             }
@@ -476,7 +480,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
-        ImGui::TextDisabled("[TAB: Oyuncular & Menu | T: Sohbet | X: Telsiz | F12: Yayinci]");
+        ImGui::TextDisabled("%s", loc("[TAB: Oyuncular & Menu | T: Sohbet | X: Telsiz | F12: Yayinci]", "[TAB: Players & Menu | T: Chat | X: Radio | F12: Streamer]"));
     }
     ImGui::End();
 
@@ -492,15 +496,15 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         bool blink = std::fmod(cur_time, 1.0f) < 0.5f;
 
         if (net.is_connected()) {
-            snprintf(badge_text, sizeof(badge_text), "CANLI | %u ms | %uHz", net.get_ping_ms(), net.get_tick_rate());
+            snprintf(badge_text, sizeof(badge_text), "%s | %u ms | %uHz", loc("CANLI", "LIVE"), net.get_ping_ms(), net.get_tick_rate());
             badge_dot_col = IM_COL32(34, 197, 94, 255);
             badge_border_col = IM_COL32(34, 197, 94, 160);
         } else if (net.is_reconnecting()) {
-            snprintf(badge_text, sizeof(badge_text), "YENIDEN BAGLANILIYOR (%us)...", net.get_reconnect_countdown());
+            snprintf(badge_text, sizeof(badge_text), "%s (%us)...", loc("YENIDEN BAGLANILIYOR", "RECONNECTING"), net.get_reconnect_countdown());
             badge_dot_col = blink ? IM_COL32(245, 158, 11, 255) : IM_COL32(180, 110, 10, 200);
             badge_border_col = IM_COL32(245, 158, 11, 180);
         } else {
-            snprintf(badge_text, sizeof(badge_text), "CEVRIMDISI (OFFLINE)");
+            snprintf(badge_text, sizeof(badge_text), "%s", loc("CEVRIMDISI (OFFLINE)", "OFFLINE"));
             badge_dot_col = IM_COL32(239, 68, 68, 255);
             badge_border_col = IM_COL32(239, 68, 68, 180);
         }
@@ -550,10 +554,10 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         // 1. TOP HEADER BAR
         ClientWorldState ws = net.get_world_state();
         uint32_t mins = ws.game_time_minutes % 1440;
-        const char* w_name = (ws.weather_id == 3) ? "Firtina" : (ws.weather_id == 2) ? "Yagmur" : (ws.weather_id == 1) ? "Bulutlu" : "Acik";
+        const char* w_name = (ws.weather_id == 3) ? loc("Firtina", "Thunderstorm") : (ws.weather_id == 2) ? loc("Yagmur", "Rain") : (ws.weather_id == 1) ? loc("Bulutlu", "Cloudy") : loc("Acik", "Clear");
         ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.0f), "%s [%02u:%02u | %s | AI:%zu]", s_name.c_str(), mins / 60, mins % 60, w_name, m_cached_ai_snapshot.size());
         ImGui::SameLine(ImGui::GetWindowWidth() - 145.0f);
-        ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.85f, 1.0f), "ONLINE: %zu", total_count);
+        ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.85f, 1.0f), "%s: %zu", loc("CEVRIMICI", "ONLINE"), total_count);
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.15f, 0.15f, 0.85f));
         if (ImGui::Button("X", ImVec2(22.0f, 20.0f))) {
@@ -562,13 +566,13 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
             m_cursor_mode = false;
         }
         ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menuyu Kapat (TAB veya ESC)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Menuyu Kapat (TAB veya ESC)", "Close Menu (TAB or ESC)"));
 
         ImGui::Spacing();
 
         // 2. SEARCH & HEADER ACTIONS ROW
         ImGui::PushItemWidth(170.0f);
-        if (ImGui::InputTextWithHint("##SearchDrivers", "Filtrele...", m_search_filter, sizeof(m_search_filter))) {
+        if (ImGui::InputTextWithHint("##SearchDrivers", loc("Filtrele...", "Filter..."), m_search_filter, sizeof(m_search_filter))) {
             m_last_snapshot_time = {};
         }
         ImGui::PopItemWidth();
@@ -579,10 +583,14 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.60f, 0.12f, 0.12f, 1.0f));
 
         if (ImGui::Button(" ! ", ImVec2(24.0f, 24.0f))) {
-            net.add_local_system_chat("[Kurallar] 1) Hiz Limiti: 130 km/s 2) Ters yon ve kasitli carpma yasaktir. 3) Telsiz Kanal 19 (500m) aktiftir.");
+            net.add_local_system_chat(loc(
+                "[Kurallar] 1) Hiz Limiti: 130 km/s 2) Ters yon ve kasitli carpma yasaktir. 3) Telsiz Kanal 19 (500m) aktiftir.",
+                "[Rules] 1) Speed Limit: 130 km/h 2) Wrong way & ramming prohibited. 3) CB Radio Channel 19 (500m) active."
+            ));
         }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Kurallari Goster", "Show Rules"));
         ImGui::SameLine();
-        if (ImGui::Button("History", ImVec2(60.0f, 24.0f))) {
+        if (ImGui::Button(loc("Gecmis", "History"), ImVec2(60.0f, 24.0f))) {
             m_show_history_modal = !m_show_history_modal;
         }
         ImGui::PopStyleColor(3);
@@ -592,19 +600,19 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         if (bot_on) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.65f, 0.32f, 0.95f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.78f, 0.40f, 1.0f));
-            if (ImGui::Button("[BOT: ACIK]", ImVec2(92.0f, 24.0f))) {
+            if (ImGui::Button(loc("[BOT: ACIK]", "[BOT: ON]"), ImVec2(92.0f, 24.0f))) {
                 net.toggle_test_bot();
             }
             ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test Botunu Kapat");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Test Botunu Kapat", "Disable Test Bot"));
         } else {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.30f, 0.48f, 0.95f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.42f, 0.65f, 1.0f));
-            if (ImGui::Button("[TEST BOT]", ImVec2(92.0f, 24.0f))) {
+            if (ImGui::Button(loc("[TEST BOT]", "[TEST BOT]"), ImVec2(92.0f, 24.0f))) {
                 net.toggle_test_bot();
             }
             ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tek basina 2 kisi gibi test et (3D Tir, Isimlik, GPS, Telsiz)");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Tek basina 2 kisi gibi test et (3D Tir, Isimlik, GPS, Telsiz)", "Test solo as 2 players (3D Truck, Nametag, GPS, Radio)"));
         }
 
         ImGui::Spacing();
@@ -615,10 +623,10 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         float table_h = tab_h - 135.0f;
         if (ImGui::BeginTable("##TabTable", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody, ImVec2(0, table_h))) {
             ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 45.0f);
-            ImGui::TableSetupColumn("Driver", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(loc("Surucu", "Driver"), ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("##Icons", ImGuiTableColumnFlags_WidthFixed, 50.0f);
             ImGui::TableSetupColumn("Ping", ImGuiTableColumnFlags_WidthFixed, 55.0f);
-            ImGui::TableSetupColumn("Distance", ImGuiTableColumnFlags_WidthFixed, 65.0f);
+            ImGui::TableSetupColumn(loc("Mesafe", "Distance"), ImGuiTableColumnFlags_WidthFixed, 65.0f);
 
             ImGui::TableHeadersRow();
 
@@ -667,7 +675,7 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
             ImGui::TextDisabled("%u ms", net.get_ping_ms());
 
             ImGui::TableSetColumnIndex(4);
-            ImGui::TextDisabled("local");
+            ImGui::TextDisabled("%s", loc("yerel", "local"));
 
             // Row B: Nearby Remote Players (pre-sorted in 50ms snapshot cache)
             for (const auto& p : nearby_players) {
@@ -747,39 +755,39 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
         ImVec2 btn_sz(62.0f, 26.0f);
 
         // 1. Settings (Ayarlar) - Replaces F11 completely
-        if (ImGui::Button("AYARLAR", btn_sz)) {
+        if (ImGui::Button(loc("AYARLAR", "SETTINGS"), btn_sz)) {
             toggle_settings();
             m_cursor_mode = true;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Oyun & İletişim Ayarları (Ses, Telsiz, Grafik LOD, GPS, Sunucu)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Oyun & Iletisim Ayarlari (Ses, Telsiz, Grafik LOD, GPS, Sunucu)", "Game & Comms Settings (Audio, Radio, Graphics LOD, GPS, Server)"));
 
         ImGui::SameLine(0.0f, 6.0f);
         // 2. Reports & History (Raporlar & Geçmiş)
-        if (ImGui::Button("RAPOR", btn_sz)) {
+        if (ImGui::Button(loc("RAPOR", "REPORT"), btn_sz)) {
             m_show_history_modal = !m_show_history_modal;
             if (m_show_history_modal) m_cursor_mode = true;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Olay Raporları ve Sürücü Geçmişi");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Olay Raporlari ve Surucu Gecmisi", "Incident Reports & Driver History"));
 
         ImGui::SameLine(0.0f, 6.0f);
         // 3. Freight Job Dispatcher (Yük Alma)
-        if (ImGui::Button("YUK AL", btn_sz)) {
+        if (ImGui::Button(loc("YUK AL", "DISPATCH"), btn_sz)) {
             m_show_dispatcher_modal = !m_show_dispatcher_modal;
             if (m_show_dispatcher_modal) m_cursor_mode = true;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lojistik Dağıtıcı & Şirket Yük Alma Merkezi");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Lojistik Dagitici & Sirket Yuk Alma Merkezi", "Freight Dispatcher & Job Cargo Hub"));
 
         ImGui::SameLine(0.0f, 6.0f);
         // 4. Admin View (Admin & Moderasyon Paneli)
-        if (ImGui::Button("ADMIN", btn_sz)) {
+        if (ImGui::Button(loc("ADMIN", "ADMIN"), btn_sz)) {
             toggle_admin();
             if (m_show_admin_modal) m_cursor_mode = true;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Admin & Moderasyon Paneli (Raporlar, Demo Replay, Ceza Sistemi)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Admin & Moderasyon Paneli (Raporlar, Demo Replay, Ceza Sistemi)", "Admin & Moderation Panel (Reports, Demo Replay, Punishments)"));
 
         ImGui::SameLine(0.0f, 6.0f);
         // 5. Profile / Actions
-        if (ImGui::Button("PROFIL", btn_sz)) {
+        if (ImGui::Button(loc("PROFIL", "PROFILE"), btn_sz)) {
             m_selected_server_id = net.get_local_player_id();
             m_selected_steam_id = net.get_steam_id();
             m_selected_truckroad_id = net.get_local_truckroad_id();
@@ -789,18 +797,18 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
             m_show_context_popup = true;
             m_cursor_mode = true;
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sürücü Profili & Takograf İstatistikleri");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Surucu Profili & Takograf Istatistikleri", "Driver Profile & Tachograph Statistics"));
 
         ImGui::PopStyleColor(3);
 
         ImGui::Spacing();
         if (m_cursor_mode) {
-            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "[Fare Serbest] Sag Tik (RMB): Direksiyon / Kameraya Don");
+            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "%s", loc("[Fare Serbest] Sag Tik (RMB): Direksiyon / Kameraya Don", "[Cursor Free] Right Click (RMB): Return to Steering / Camera"));
         } else {
-            ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "[Kamera Aktif] Sag Tik (RMB): Fare Imlecini Serbest Birak");
+            ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "%s", loc("[Kamera Aktif] Sag Tik (RMB): Fare Imlecini Serbest Birak", "[Camera Active] Right Click (RMB): Unlock Mouse Cursor"));
         }
         ImGui::SameLine();
-        ImGui::TextDisabled(" | TAB / ESC: Kapat");
+        ImGui::TextDisabled("%s", loc(" | TAB / ESC: Kapat", " | TAB / ESC: Close"));
 
         if (!m_cursor_mode && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             m_cursor_mode = true;
@@ -822,13 +830,13 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize;
 
-    if (ImGui::Begin("Oyuncu Eylemleri & Bilgi", &m_show_context_popup, flags)) {
-        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "Surucu: %s", m_selected_player_name.c_str());
-        ImGui::TextDisabled("Sunucu Oturum ID: #%u  |  Mesafe: %.0f metre", m_selected_server_id, m_selected_player_distance);
+    if (ImGui::Begin(loc("Oyuncu Eylemleri & Bilgi", "Player Actions & Info"), &m_show_context_popup, flags)) {
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s: %s", loc("Surucu", "Driver"), m_selected_player_name.c_str());
+        ImGui::TextDisabled("%s: #%u  |  %s: %.0f %s", loc("Sunucu Oturum ID", "Session ID"), m_selected_server_id, loc("Mesafe", "Distance"), m_selected_player_distance, loc("metre", "meters"));
 
         ImGui::Spacing();
-        ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "Kalici TruckRoad ID: #%u", m_selected_truckroad_id);
-        ImGui::TextDisabled("(Bu kimlik hesabiniza ozeldir ve sitede hic degismez)");
+        ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "%s: #%u", loc("Kalici TruckRoad ID", "Permanent TruckRoad ID"), m_selected_truckroad_id);
+        ImGui::TextDisabled("%s", loc("(Bu kimlik hesabiniza ozeldir ve sitede hic degismez)", "(This permanent ID is unique to your account and never changes)"));
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -837,7 +845,7 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
         // 1. Raporla
         if (!m_selected_is_local) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.20f, 0.20f, 0.85f));
-            if (ImGui::Button("[RAPORLA] Bu Surucuyu Yetkililere Bildir", ImVec2(-1, 28))) {
+            if (ImGui::Button(loc("[RAPORLA] Bu Surucuyu Yetkililere Bildir", "[REPORT] Report This Driver"), ImVec2(-1, 28))) {
                 m_show_report_modal = true;
                 m_show_context_popup = false;
             }
@@ -845,7 +853,7 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
 
             // Admin Paneli Eylemi
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 0.85f));
-            if (ImGui::Button("[ADMIN] Bu Surucuyu Yonet (Admin View)", ImVec2(-1, 28))) {
+            if (ImGui::Button(loc("[ADMIN] Bu Surucuyu Yonet (Admin View)", "[ADMIN] Moderate Driver (Admin View)"), ImVec2(-1, 28))) {
                 m_admin_active_player = m_selected_player_name;
                 m_admin_active_steam_id = m_selected_steam_id;
                 strncpy_s(m_admin_reason_input, "Kural Ihlali", sizeof(m_admin_reason_input) - 1);
@@ -857,20 +865,23 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
         }
 
         // 2. TruckRoad ID Kopyala
-        if (ImGui::Button("[KOPYALA] Kalici TruckRoad ID (Web Sikayet Icin)", ImVec2(-1, 28))) {
+        if (ImGui::Button(loc("[KOPYALA] Kalici TruckRoad ID (Web Sikayet Icin)", "[COPY] Permanent TruckRoad ID (For Web Report)"), ImVec2(-1, 28))) {
             std::string id_str = std::to_string(m_selected_truckroad_id);
             CopyTextToWindowsClipboard(id_str);
-            net.add_local_system_chat("[TruckRoad] Oyuncu '" + m_selected_player_name + "' kalici TruckRoad ID (" + id_str + ") panoya kopyalandi! (Web sitemizden rapor olustururken bu ID'yi kullanabilirsiniz)");
+            net.add_local_system_chat(loc(
+                "[TruckRoad] Oyuncu '" + m_selected_player_name + "' kalici TruckRoad ID (" + id_str + ") panoya kopyalandi! (Web sitemizden rapor olustururken bu ID'yi kullanabilirsiniz)",
+                "[TruckRoad] Player '" + m_selected_player_name + "' permanent TruckRoad ID (" + id_str + ") copied to clipboard!"
+            ));
             m_show_context_popup = false;
             if (!m_show_tab) m_cursor_mode = false;
         }
 
         // 3. Steam Profilini Aç
         if (m_selected_steam_id != 0) {
-            if (ImGui::Button("[STEAM] Resmi Topluluk Profilini Ac", ImVec2(-1, 28))) {
+            if (ImGui::Button(loc("[STEAM] Resmi Topluluk Profilini Ac", "[STEAM] Open Steam Community Profile"), ImVec2(-1, 28))) {
                 std::string steam_url = "https://steamcommunity.com/profiles/" + std::to_string(m_selected_steam_id);
                 ShellExecuteA(NULL, "open", steam_url.c_str(), NULL, NULL, SW_SHOWNORMAL);
-                net.add_local_system_chat("[TruckRoad] Steam profili aciliyor...");
+                net.add_local_system_chat(loc("[TruckRoad] Steam profili aciliyor...", "[TruckRoad] Opening Steam profile..."));
                 m_show_context_popup = false;
                 if (!m_show_tab) m_cursor_mode = false;
             }
@@ -879,28 +890,32 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
         // 4. Per-player volume slider & Mute / Unmute
         if (!m_selected_is_local) {
             float p_vol = VoiceEngine::get().get_player_volume(m_selected_server_id) * 100.0f;
-            if (ImGui::SliderFloat("Sürücü Ses Seviyesi", &p_vol, 0.0f, 200.0f, "%.0f%%")) {
+            if (ImGui::SliderFloat(loc("Surucu Ses Seviyesi", "Driver Voice Volume"), &p_vol, 0.0f, 200.0f, "%.0f%%")) {
                 VoiceEngine::get().set_player_volume(m_selected_server_id, p_vol / 100.0f);
             }
             ImGui::Spacing();
 
             bool currently_muted = net.is_player_muted(m_selected_server_id) || VoiceEngine::get().is_player_muted(m_selected_server_id);
-            char mute_label[64];
-            snprintf(mute_label, sizeof(mute_label), currently_muted ? "[SESI AC] Telsiz ve Sohbet Susturmasini Kaldir" : "[SUSTUR] Bu Surucunun Ses ve Sohbetini Kapat");
+            char mute_label[128];
+            snprintf(mute_label, sizeof(mute_label), "%s", currently_muted
+                ? loc("[SESI AC] Telsiz ve Sohbet Susturmasini Kaldir", "[UNMUTE] Unmute Voice and Chat")
+                : loc("[SUSTUR] Bu Surucunun Ses ve Sohbetini Kapat", "[MUTE] Mute Voice and Chat"));
             if (ImGui::Button(mute_label, ImVec2(-1, 28))) {
                 bool next_state = !currently_muted;
                 net.set_player_muted(m_selected_server_id, next_state);
                 VoiceEngine::get().set_player_muted(m_selected_server_id, next_state);
                 net.add_local_system_chat(next_state ?
-                    ("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturuldu (Telsiz ve chat sesleri kapatildi).") :
-                    ("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturmasi kaldirildi."));
+                    loc("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturuldu (Telsiz ve chat sesleri kapatildi).",
+                        "[TruckRoad] Player '" + m_selected_player_name + "' muted (Radio and chat silenced).") :
+                    loc("[TruckRoad] Oyuncu '" + m_selected_player_name + "' susturmasi kaldirildi.",
+                        "[TruckRoad] Player '" + m_selected_player_name + "' unmuted."));
                 m_show_context_popup = false;
                 if (!m_show_tab) m_cursor_mode = false;
             }
         }
 
         ImGui::Spacing();
-        if (ImGui::Button("Kapat", ImVec2(-1, 24))) {
+        if (ImGui::Button(loc("Kapat", "Close"), ImVec2(-1, 24))) {
             m_show_context_popup = false;
             if (!m_show_tab) m_cursor_mode = false;
         }
@@ -915,17 +930,17 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize;
 
-    if (ImGui::Begin("TruckRoadMP - Surucu Denetim & Ihlal Bildirimi", &m_show_report_modal, flags)) {
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Sikayet Edilen: %s (Sunucu ID: #%u)", m_selected_player_name.c_str(), m_selected_server_id);
-        ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "Kalici TruckRoad ID: #%u", m_selected_truckroad_id);
-        ImGui::TextDisabled("Bu sikayet kalici kimlik uzerinden kaydedilir ve sunucu admin paneline iletilir.");
+    if (ImGui::Begin(loc("TruckRoadMP - Surucu Denetim & Ihlal Bildirimi", "TruckRoadMP - Driver Report & Violation Notice"), &m_show_report_modal, flags)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s: %s (%s: #%u)", loc("Sikayet Edilen", "Reported Player"), m_selected_player_name.c_str(), loc("Sunucu ID", "Server ID"), m_selected_server_id);
+        ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "%s: #%u", loc("Kalici TruckRoad ID", "Permanent TruckRoad ID"), m_selected_truckroad_id);
+        ImGui::TextDisabled("%s", loc("Bu sikayet kalici kimlik uzerinden kaydedilir ve sunucu admin paneline iletilir.", "This report is registered with permanent identity and forwarded to admins."));
 
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        ImGui::Text("Ihlal Nedeni Seciniz:");
-        const char* reasons[] = {
+        ImGui::Text("%s", loc("Ihlal Nedeni Seciniz:", "Select Violation Reason:"));
+        const char* reasons_tr[] = {
             "[KASITLI CARPMA] Ramming (Tir veya dorseye bilerek carpma)",
             "[YOLU KAPATMA] Blocking (Trafigi kasitli engelleme)",
             "[HATALI SURUS] Reckless Driving (Tehlikeli ve kural disi surus)",
@@ -933,13 +948,22 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
             "[HAKARET] CB Radio & Chat Abuse (Telsizde kudur veya taciz)",
             "[UYGUNSUZ TAG] Inappropriate Name / Clan Tag"
         };
+        const char* reasons_en[] = {
+            "[RAMMING] Intentional collision / Ramming",
+            "[BLOCKING] Blocking roads and intentional traffic jam",
+            "[RECKLESS] Dangerous & reckless driving",
+            "[WRONG WAY] Wrong way driving on highway",
+            "[ABUSE] CB Radio & Chat verbal abuse",
+            "[INAPPROPRIATE] Inappropriate Nickname / Clan Tag"
+        };
+        const char** reasons = is_english() ? reasons_en : reasons_tr;
 
         for (int i = 0; i < 6; ++i) {
             ImGui::RadioButton(reasons[i], &m_report_reason_idx, i);
         }
 
         ImGui::Spacing();
-        ImGui::Text("Ek Aciklama & Kanit Notu (Opsiyonel):");
+        ImGui::Text("%s", loc("Ek Aciklama & Kanit Notu (Opsiyonel):", "Additional Notes & Evidence (Optional):"));
         ImGui::InputText("##ReportNotes", m_report_notes, sizeof(m_report_notes));
 
         ImGui::Spacing();
@@ -947,7 +971,7 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
         ImGui::Spacing();
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.20f, 0.20f, 0.95f));
-        if (ImGui::Button("[GONDER] Raporu Yetkililere Ilet", ImVec2(230.0f, 32.0f))) {
+        if (ImGui::Button(loc("[GONDER] Raporu Yetkililere Ilet", "[SUBMIT] Send Report to Admins"), ImVec2(230.0f, 32.0f))) {
             uint32_t rep_id = m_next_report_number++;
             PlayerReportEntry entry;
             entry.report_id = rep_id;
@@ -956,7 +980,7 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
             entry.target_truckroad_id = m_selected_truckroad_id;
             entry.reason = reasons[m_report_reason_idx];
             entry.notes = m_report_notes;
-            entry.status = "Inceleniyor (Aktif)";
+            entry.status = loc("Inceleniyor (Aktif)", "Pending Review");
 
             time_t now = time(nullptr);
             tm tm_buf;
@@ -968,8 +992,10 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
             m_report_history.push_back(entry);
 
             char notif[256];
-            snprintf(notif, sizeof(notif), "[TruckRoad Rapor] Oyuncu '%s' (TruckRoad ID: %u) hakkinda raporunuz kaydedildi! Takip No: #TR-%04d",
-                     m_selected_player_name.c_str(), m_selected_truckroad_id, rep_id);
+            snprintf(notif, sizeof(notif), loc(
+                "[TruckRoad Rapor] Oyuncu '%s' (TruckRoad ID: %u) hakkinda raporunuz kaydedildi! Takip No: #TR-%04d",
+                "[TruckRoad Report] Report against '%s' (TruckRoad ID: %u) recorded! Ticket: #TR-%04d"
+            ), m_selected_player_name.c_str(), m_selected_truckroad_id, rep_id);
             net.add_local_system_chat(notif);
 
             m_report_notes[0] = '\0';
@@ -978,7 +1004,7 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
         ImGui::PopStyleColor();
 
         ImGui::SameLine();
-        if (ImGui::Button("[IPTAL] Vazgec", ImVec2(100.0f, 32.0f))) {
+        if (ImGui::Button(loc("[IPTAL] Vazgec", "[CANCEL] Cancel"), ImVec2(100.0f, 32.0f))) {
             m_show_report_modal = false;
         }
     }
@@ -997,7 +1023,7 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.10f, 0.14f, 0.95f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.24f, 0.33f, 0.65f));
 
-    if (ImGui::Begin("Job Dispatcher", &m_show_dispatcher_modal, flags)) {
+    if (ImGui::Begin(loc("Lojistik Dagitici & Yuk Alma (Job Dispatcher)", "Job Dispatcher"), &m_show_dispatcher_modal, flags)) {
         static const char* cities_src[] = {
             "Calais", "Duisburg", "Rotterdam", "Berlin", "Paris", "Milan", "Istanbul",
             "Amsterdam", "Hamburg", "Brussels", "Frankfurt", "Lyon", "Munich", "Praha",
@@ -1007,51 +1033,85 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
             "Stokes", "EuroGoodies", "Tradeaux", "LKWLog", "Posped", "Trameri",
             "NBFC", "Sanbuilders", "Tree-ET", "TransiNet", "FCP", "ITCC", "WGCC", "Kaarfor", "Scout"
         };
-        static const char* cities_dst[] = {
+        static const char* cities_dst_tr[] = {
+            "Varis sehri seciniz...",
+            "Calais", "Duisburg", "Rotterdam", "Berlin", "Paris", "Milan", "Istanbul",
+            "Amsterdam", "Hamburg", "Brussels", "Frankfurt", "Lyon", "Munich", "Praha",
+            "Warsaw", "Vienna", "Zurich", "Poznan", "Dusseldorf", "Bratislava"
+        };
+        static const char* cities_dst_en[] = {
             "Select a destination city...",
             "Calais", "Duisburg", "Rotterdam", "Berlin", "Paris", "Milan", "Istanbul",
             "Amsterdam", "Hamburg", "Brussels", "Frankfurt", "Lyon", "Munich", "Praha",
             "Warsaw", "Vienna", "Zurich", "Poznan", "Dusseldorf", "Bratislava"
         };
-        static const char* companies_dst[] = {
+        const char** cities_dst = is_english() ? cities_dst_en : cities_dst_tr;
+
+        static const char* companies_dst_tr[] = {
+            "Varis sirketi seciniz...",
+            "Stokes", "EuroGoodies", "Tradeaux", "LKWLog", "Posped", "Trameri",
+            "NBFC", "Sanbuilders", "Tree-ET", "TransiNet", "FCP", "ITCC", "WGCC", "Kaarfor", "Scout"
+        };
+        static const char* companies_dst_en[] = {
             "Select a destination company...",
             "Stokes", "EuroGoodies", "Tradeaux", "LKWLog", "Posped", "Trameri",
             "NBFC", "Sanbuilders", "Tree-ET", "TransiNet", "FCP", "ITCC", "WGCC", "Kaarfor", "Scout"
         };
+        const char** companies_dst = is_english() ? companies_dst_en : companies_dst_tr;
 
         struct CargoItem {
             const char* label;
             const char* clean_name;
             float weight_tons;
         };
-        static const CargoItem cargos[] = {
+        static const CargoItem cargos_tr[] = {
+            { "Kargo seciniz...", "", 0.0f },
+            { "Elma (18 t)", "Apples", 18.0f },
+            { "Elektronik / Donanim (12 t)", "Electronics", 12.0f },
+            { "Agir Is Makinesi (28 t)", "Heavy Machinery", 28.0f },
+            { "Luks Araclar (15 t)", "Luxury Cars", 15.0f },
+            { "Kimyasal Madde (ADR 3) (24 t)", "Chemicals (ADR 3)", 24.0f },
+            { "Celik Borular (22 t)", "Steel Pipes", 22.0f },
+            { "Tibbi Cihaz & Ilac (8 t)", "Medical Supplies", 8.0f },
+            { "Akaryakit (ADR 1) (26 t)", "Fuel (ADR 1)", 26.0f },
+            { "Bugday & Tahil (22 t)", "Grain", 22.0f },
+            { "Ruzgar Turbini Parcalari (32 t)", "Wind Turbine Parts", 32.0f },
+            { "Insaat Kumu (25 t)", "Construction Sand", 25.0f },
+            { "Dondurulmus Gida (19 t)", "Frozen Food", 19.0f }
+        };
+        static const CargoItem cargos_en[] = {
             { "Select a cargo...", "", 0.0f },
             { "Apples (18 t)", "Apples", 18.0f },
-            { "Electronics / Donanim (12 t)", "Electronics", 12.0f },
-            { "Heavy Machinery / Is Makinesi (28 t)", "Heavy Machinery", 28.0f },
-            { "Luxury Cars / Luks Arac (15 t)", "Luxury Cars", 15.0f },
-            { "Chemicals / Kimyasal (ADR 3) (24 t)", "Chemicals (ADR 3)", 24.0f },
-            { "Steel Pipes / Celik Boru (22 t)", "Steel Pipes", 22.0f },
-            { "Medical Supplies / Tibbi Cihaz (8 t)", "Medical Supplies", 8.0f },
-            { "Fuel / Akaryakit (ADR 1) (26 t)", "Fuel (ADR 1)", 26.0f },
-            { "Grain / Bugday & Tahil (22 t)", "Grain", 22.0f },
+            { "Electronics / Hardware (12 t)", "Electronics", 12.0f },
+            { "Heavy Machinery (28 t)", "Heavy Machinery", 28.0f },
+            { "Luxury Cars (15 t)", "Luxury Cars", 15.0f },
+            { "Chemicals (ADR 3) (24 t)", "Chemicals (ADR 3)", 24.0f },
+            { "Steel Pipes (22 t)", "Steel Pipes", 22.0f },
+            { "Medical Supplies (8 t)", "Medical Supplies", 8.0f },
+            { "Fuel (ADR 1) (26 t)", "Fuel (ADR 1)", 26.0f },
+            { "Grain (22 t)", "Grain", 22.0f },
             { "Wind Turbine Parts (32 t)", "Wind Turbine Parts", 32.0f },
-            { "Construction Sand / Kum (25 t)", "Construction Sand", 25.0f },
-            { "Frozen Food / Dondurulmus Gida (19 t)", "Frozen Food", 19.0f }
+            { "Construction Sand (25 t)", "Construction Sand", 25.0f },
+            { "Frozen Food (19 t)", "Frozen Food", 19.0f }
         };
+        const CargoItem* cargos = is_english() ? cargos_en : cargos_tr;
 
-        static const char* cargo_labels[] = {
-            cargos[0].label, cargos[1].label, cargos[2].label, cargos[3].label,
-            cargos[4].label, cargos[5].label, cargos[6].label, cargos[7].label,
-            cargos[8].label, cargos[9].label, cargos[10].label, cargos[11].label,
-            cargos[12].label
+        const char* cargo_labels[13];
+        for (int i = 0; i < 13; ++i) {
+            cargo_labels[i] = cargos[i].label;
+        }
+
+        static const char* priorities_tr[] = {
+            "Standart",
+            "Onemli / Hizli",
+            "Acil Lojistik"
         };
-
-        static const char* priorities[] = {
+        static const char* priorities_en[] = {
             "Standard",
-            "Important / Hizli",
-            "Urgent / Acil Lojistik"
+            "Important / Express",
+            "Urgent Logistics"
         };
+        const char** priorities = is_english() ? priorities_en : priorities_tr;
 
         float half_w = (ImGui::GetWindowWidth() - 40.0f) * 0.5f;
 
@@ -1060,14 +1120,14 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         {
             // Left Column: Source
             ImGui::BeginChild("##SourceCol", ImVec2(half_w, 135.0f), false);
-            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "Source");
+            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", loc("Cikis Noktasi (Source)", "Source"));
             ImGui::Spacing();
-            ImGui::TextDisabled("City");
+            ImGui::TextDisabled("%s", loc("Sehir", "City"));
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::Combo("##SourceCity", &m_disp_source_city_idx, cities_src, IM_ARRAYSIZE(cities_src));
 
             ImGui::Spacing();
-            ImGui::TextDisabled("Company");
+            ImGui::TextDisabled("%s", loc("Sirket", "Company"));
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::Combo("##SourceComp", &m_disp_source_comp_idx, companies_src, IM_ARRAYSIZE(companies_src));
             ImGui::EndChild();
@@ -1080,23 +1140,23 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         {
             // Right Column: Destination
             ImGui::BeginChild("##DestCol", ImVec2(half_w, 135.0f), false);
-            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "Destination");
+            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", loc("Varis Noktasi (Destination)", "Destination"));
             ImGui::Spacing();
-            ImGui::TextDisabled("City");
+            ImGui::TextDisabled("%s", loc("Sehir", "City"));
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::Combo("##DestCity", &m_disp_dest_city_idx, cities_dst, IM_ARRAYSIZE(cities_dst));
+            ImGui::Combo("##DestCity", &m_disp_dest_city_idx, cities_dst, 21);
 
             ImGui::Spacing();
-            ImGui::TextDisabled("Company");
+            ImGui::TextDisabled("%s", loc("Sirket", "Company"));
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::Combo("##DestComp", &m_disp_dest_comp_idx, companies_dst, IM_ARRAYSIZE(companies_dst));
+            ImGui::Combo("##DestComp", &m_disp_dest_comp_idx, companies_dst, 16);
             ImGui::EndChild();
         }
         ImGui::EndGroup();
 
         ImGui::Spacing();
 
-        // Action Pill Buttons Row under Source/Destination (matching Image 1 pill shapes)
+        // Action Pill Buttons Row under Source/Destination
         {
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
             if (m_disp_legal_countries_only) {
@@ -1104,7 +1164,7 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
             } else {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.16f, 0.22f, 0.80f));
             }
-            if (ImGui::Button("Only show countries my trailer is legal in##Toggle", ImVec2(295.0f, 26.0f))) {
+            if (ImGui::Button(loc("Sadece dorsemin yasal oldugu ulkeler##Toggle", "Only show countries my trailer is legal in##Toggle"), ImVec2(295.0f, 26.0f))) {
                 m_disp_legal_countries_only = !m_disp_legal_countries_only;
             }
             ImGui::PopStyleColor();
@@ -1116,7 +1176,7 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
             } else {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.16f, 0.22f, 0.80f));
             }
-            if (ImGui::Button("Teleport to loading bay##Toggle", ImVec2(240.0f, 26.0f))) {
+            if (ImGui::Button(loc("Sirket rampasina isinla##Toggle", "Teleport to loading bay##Toggle"), ImVec2(240.0f, 26.0f))) {
                 m_disp_teleport_loading_bay = !m_disp_teleport_loading_bay;
             }
             ImGui::PopStyleColor();
@@ -1131,11 +1191,11 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         ImGui::BeginGroup();
         {
             ImGui::BeginChild("##CargoCol", ImVec2(half_w, 85.0f), false);
-            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "Cargo");
+            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", loc("Kargo / Yuk", "Cargo"));
             ImGui::Spacing();
-            ImGui::TextDisabled("Cargo");
+            ImGui::TextDisabled("%s", loc("Kargo", "Cargo"));
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::Combo("##CargoSelect", &m_disp_cargo_idx, cargo_labels, IM_ARRAYSIZE(cargo_labels));
+            ImGui::Combo("##CargoSelect", &m_disp_cargo_idx, cargo_labels, 13);
             ImGui::EndChild();
         }
         ImGui::EndGroup();
@@ -1145,9 +1205,9 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         ImGui::BeginGroup();
         {
             ImGui::BeginChild("##LoadCol", ImVec2(half_w, 85.0f), false);
-            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "Load");
+            ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", loc("Agirlik", "Load"));
             ImGui::Spacing();
-            ImGui::TextDisabled("Units");
+            ImGui::TextDisabled("%s", loc("Birim", "Units"));
             char unit_str[64];
             if (m_disp_cargo_idx == 0) {
                 strcpy_s(unit_str, "0 / 0");
@@ -1165,21 +1225,21 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         ImGui::Spacing();
 
         // ROW 3: Urgency & Priority
-        ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "Urgency");
+        ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", loc("Aciliyet & Oncelik", "Urgency"));
         ImGui::Spacing();
-        ImGui::TextDisabled("Priority");
+        ImGui::TextDisabled("%s", loc("Oncelik", "Priority"));
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::Combo("##PrioritySelect", &m_disp_priority_idx, priorities, IM_ARRAYSIZE(priorities));
+        ImGui::Combo("##PrioritySelect", &m_disp_priority_idx, priorities, 3);
 
         ImGui::Spacing();
         ImGui::Spacing();
 
-        // Bottom Action Buttons: Close and Start Job (matching Image 1)
+        // Bottom Action Buttons: Close and Start Job
         float btn_w = 115.0f;
         float align_x = ImGui::GetWindowWidth() - (btn_w * 2.0f + 25.0f);
         ImGui::SetCursorPosX(align_x);
 
-        if (ImGui::Button("Close", ImVec2(btn_w, 32.0f))) {
+        if (ImGui::Button(loc("Kapat", "Close"), ImVec2(btn_w, 32.0f))) {
             m_show_dispatcher_modal = false;
         }
 
@@ -1194,7 +1254,7 @@ void GuiOverlay::render_dispatcher_modal(NetworkClient& net, const VehicleTeleme
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.58f, 0.98f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.14f, 0.38f, 0.75f, 1.0f));
 
-        if (ImGui::Button("Start Job", ImVec2(btn_w, 32.0f))) {
+        if (ImGui::Button(loc("Yuku Baslat", "Start Job"), ImVec2(btn_w, 32.0f))) {
             m_active_freight_id = 200 + m_disp_cargo_idx;
             m_active_freight_title = std::string(cargos[m_disp_cargo_idx].clean_name) + " (" + cities_src[m_disp_source_city_idx] + " -> " + cities_dst[m_disp_dest_city_idx] + ")";
 
@@ -1289,7 +1349,7 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
         // -------------------------------------------------------------
         ImGui::BeginChild("##AdminColLeft", ImVec2(col1_w, 480.0f), true);
         {
-            ImGui::TextColored(ImVec4(0.90f, 0.92f, 0.96f, 1.0f), "Reports: %zu", m_admin_reports.size());
+            ImGui::TextColored(ImVec4(0.90f, 0.92f, 0.96f, 1.0f), "%s: %zu", loc("Raporlar", "Reports"), m_admin_reports.size());
             ImGui::Separator();
             ImGui::Spacing();
 
@@ -1317,10 +1377,13 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             ImGui::EndChild();
 
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 0.85f));
-            if (ImGui::Button("Claim Selected", ImVec2(-1.0f, 28.0f))) {
+            if (ImGui::Button(loc("Secileni Al", "Claim Selected"), ImVec2(-1.0f, 28.0f))) {
                 cur_rep.claimed = true;
                 cur_rep.status_str = "Claimed by " + std::string(m_driver_name) + " · 0.8 MB";
-                net.add_local_system_chat("[Admin] Rapor #" + cur_rep.report_id_str + " (" + cur_rep.reported_name + ") üzerinize alındı.");
+                net.add_local_system_chat(loc(
+                    "[Admin] Rapor #" + cur_rep.report_id_str + " (" + cur_rep.reported_name + ") uzerinize alindi.",
+                    "[Admin] Report #" + cur_rep.report_id_str + " (" + cur_rep.reported_name + ") claimed by you."
+                ));
             }
             ImGui::PopStyleColor();
         }
@@ -1336,7 +1399,7 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             // Top Wide Blue Button: Claim Next Report
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.58f, 0.98f, 1.0f));
-            if (ImGui::Button("Claim Next Report", ImVec2(-1.0f, 32.0f))) {
+            if (ImGui::Button(loc("Siradaki Raporu Al", "Claim Next Report"), ImVec2(-1.0f, 32.0f))) {
                 bool found = false;
                 for (size_t i = 0; i < m_admin_reports.size(); ++i) {
                     if (!m_admin_reports[i].claimed) {
@@ -1346,13 +1409,16 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
                         m_admin_active_player = m_admin_reports[i].reported_name;
                         m_admin_active_steam_id = m_admin_reports[i].steam_id;
                         strncpy_s(m_admin_reason_input, m_admin_reports[i].reason.c_str(), sizeof(m_admin_reason_input) - 1);
-                        net.add_local_system_chat("[Admin] Sıradaki rapor #" + m_admin_reports[i].report_id_str + " (" + m_admin_reports[i].reported_name + ") üzerinize alındı.");
+                        net.add_local_system_chat(loc(
+                            "[Admin] Siradaki rapor #" + m_admin_reports[i].report_id_str + " (" + m_admin_reports[i].reported_name + ") uzerinize alindi.",
+                            "[Admin] Next report #" + m_admin_reports[i].report_id_str + " (" + m_admin_reports[i].reported_name + ") claimed."
+                        ));
                         found = true;
                         break;
                     }
                 }
                 if (!found) {
-                    net.add_local_system_chat("[Admin] İncelenmeyi bekleyen başka rapor bulunamadı.");
+                    net.add_local_system_chat(loc("[Admin] Incelenmeyi bekleyen baska rapor bulunamadi.", "[Admin] No pending reports to claim."));
                 }
             }
             ImGui::PopStyleColor(2);
@@ -1362,27 +1428,27 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             // Report Details Box (Card)
             ImGui::BeginChild("##DetailsCard", ImVec2(0, 160.0f), true);
             {
-                ImGui::TextDisabled("Reason");
+                ImGui::TextDisabled("%s", loc("Neden", "Reason"));
                 ImGui::SameLine(90.0f);
                 ImGui::Text("%s", cur_rep.reason.c_str());
 
-                ImGui::TextDisabled("Report id");
+                ImGui::TextDisabled("%s", loc("Rapor ID", "Report id"));
                 ImGui::SameLine(90.0f);
                 ImGui::Text("%s", cur_rep.report_id_str == "00000004" ? "1" : cur_rep.report_id_str.c_str());
 
-                ImGui::TextDisabled("Reported");
+                ImGui::TextDisabled("%s", loc("Sikayet Edilen", "Reported"));
                 ImGui::SameLine(90.0f);
                 ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.98f, 1.0f), "%s", cur_rep.reported_name.c_str());
 
-                ImGui::TextDisabled("Reporter");
+                ImGui::TextDisabled("%s", loc("Sikayet Eden", "Reporter"));
                 ImGui::SameLine(90.0f);
                 ImGui::Text("%s", cur_rep.reporter_name.c_str());
 
-                ImGui::TextDisabled("Date");
+                ImGui::TextDisabled("%s", loc("Tarih", "Date"));
                 ImGui::SameLine(90.0f);
                 ImGui::TextDisabled("%s", cur_rep.date_str.c_str());
 
-                ImGui::TextDisabled("Status");
+                ImGui::TextDisabled("%s", loc("Durum", "Status"));
                 ImGui::SameLine(90.0f);
                 ImVec4 stat_col = cur_rep.claimed ? ImVec4(0.85f, 0.90f, 0.98f, 1.0f) : ImVec4(0.95f, 0.80f, 0.25f, 1.0f);
                 ImGui::TextColored(stat_col, "%s", cur_rep.status_str.c_str());
@@ -1393,29 +1459,29 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
 
             // 4 Action Buttons row: Go Live, Download, Close, Delete
             float act_btn_w = (col2_w - 42.0f) / 4.0f;
-            if (ImGui::Button("Go Live", ImVec2(act_btn_w, 28.0f))) {
-                net.add_local_system_chat("[Admin] Canlı yayına geçildi (Go Live): " + cur_rep.reported_name);
+            if (ImGui::Button(loc("Canli Izle", "Go Live"), ImVec2(act_btn_w, 28.0f))) {
+                net.add_local_system_chat(loc("[Admin] Canli yayina gecildi (Go Live): ", "[Admin] Switched to live view (Go Live): ") + cur_rep.reported_name);
             }
             ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::Button("Download", ImVec2(act_btn_w, 28.0f))) {
-                net.add_local_system_chat("[Admin] Demo kaydı indirildi: demo_" + cur_rep.report_id_str + ".trrec (0.8 MB)");
+            if (ImGui::Button(loc("Indir", "Download"), ImVec2(act_btn_w, 28.0f))) {
+                net.add_local_system_chat(loc("[Admin] Demo kaydi indirildi: demo_", "[Admin] Demo recording downloaded: demo_") + cur_rep.report_id_str + ".trrec (0.8 MB)");
             }
             ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::Button("Close##RepClose", ImVec2(act_btn_w, 28.0f))) {
+            if (ImGui::Button(loc("Kapat##RepClose", "Close##RepClose"), ImVec2(act_btn_w, 28.0f))) {
                 cur_rep.status_str = "Closed / Resolved";
-                net.add_local_system_chat("[Admin] Rapor #" + cur_rep.report_id_str + " kapatıldı ve çözüldü olarak işaretlendi.");
+                net.add_local_system_chat(loc("[Admin] Rapor #" + cur_rep.report_id_str + " kapatildi ve cozuldu olarak isaretlendi.", "[Admin] Report #" + cur_rep.report_id_str + " closed and resolved."));
             }
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.75f, 0.25f, 0.25f, 0.85f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
-            if (ImGui::Button("Delete##RepDel", ImVec2(act_btn_w, 28.0f))) {
+            if (ImGui::Button(loc("Sil##RepDel", "Delete##RepDel"), ImVec2(act_btn_w, 28.0f))) {
                 std::string del_id = cur_rep.report_id_str;
                 m_admin_reports.erase(m_admin_reports.begin() + m_admin_selected_report_idx);
                 if (m_admin_selected_report_idx >= static_cast<int>(m_admin_reports.size())) {
                     m_admin_selected_report_idx = (std::max)(0, static_cast<int>(m_admin_reports.size()) - 1);
                 }
-                net.add_local_system_chat("[Admin] Rapor #" + del_id + " silindi.");
+                net.add_local_system_chat(loc("[Admin] Rapor #" + del_id + " silindi.", "[Admin] Report #" + del_id + " deleted."));
             }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
@@ -1518,8 +1584,8 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
         // -------------------------------------------------------------
         ImGui::BeginChild("##AdminColRight", ImVec2(col3_w, 480.0f), true);
         {
-            ImGui::TextDisabled("Selected Player:");
-            std::string disp_p = m_admin_active_player.empty() ? "Click a vehicle in the demo" : m_admin_active_player;
+            ImGui::TextDisabled("%s", loc("Secili Surucu:", "Selected Player:"));
+            std::string disp_p = m_admin_active_player.empty() ? loc("Demodaki bir araca tiklayin", "Click a vehicle in the demo") : m_admin_active_player;
             ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", disp_p.c_str());
 
             ImGui::Spacing();
@@ -1528,12 +1594,12 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
 
             // Row 1: Spectate & Chat History
             float half_r = (col3_w - 24.0f) * 0.5f;
-            if (ImGui::Button("Spectate", ImVec2(half_r, 26.0f))) {
-                net.add_local_system_chat("[Admin] '" + disp_p + "' canlı izleme moduna geçildi (Spectate).");
+            if (ImGui::Button(loc("Canli Izle", "Spectate"), ImVec2(half_r, 26.0f))) {
+                net.add_local_system_chat(loc("[Admin] '" + disp_p + "' canli izleme moduna gecildi (Spectate).", "[Admin] Spectating '" + disp_p + "'."));
             }
             ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::Button("Chat History", ImVec2(half_r, 26.0f))) {
-                net.add_local_system_chat("[Admin] '" + disp_p + "' sohbet geçmişi dökümü yapıldı (Kanal 19 & Global).");
+            if (ImGui::Button(loc("Sohbet Gecmisi", "Chat History"), ImVec2(half_r, 26.0f))) {
+                net.add_local_system_chat(loc("[Admin] '" + disp_p + "' sohbet gecmisi dokumu yapildi (Kanal 19 & Global).", "[Admin] Chat history dumped for '" + disp_p + "'."));
             }
 
             ImGui::Spacing();
@@ -1551,7 +1617,7 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             std::string target_p = !m_admin_active_player.empty() ? m_admin_active_player : cur_rep.reported_name;
             uint64_t target_steam = (m_admin_active_steam_id != 0) ? m_admin_active_steam_id : cur_rep.steam_id;
             uint32_t target_id = 0;
-            const char* reason_p = (m_admin_reason_input[0] != '\0') ? m_admin_reason_input : "Kural ihlali";
+            const char* reason_p = (m_admin_reason_input[0] != '\0') ? m_admin_reason_input : loc("Kural ihlali", "Rule violation");
 
             for (const auto& pl : m_cached_snapshot) {
                 if ((target_steam != 0 && pl.steam_id == target_steam) || (!target_p.empty() && pl.name == target_p)) {
@@ -1563,19 +1629,19 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
 
             // Row 3: Kick, TPR, TPRK
             float act3_w = (col3_w - 28.0f) / 3.0f;
-            if (ImGui::Button("Kick", ImVec2(act3_w, 26.0f))) {
+            if (ImGui::Button(loc("At (Kick)", "Kick"), ImVec2(act3_w, 26.0f))) {
                 net.send_admin_command(static_cast<uint8_t>(AdminAction::Kick), target_steam, target_id, 0, reason_p);
-                net.add_local_system_chat("[Admin] Sunucuya Kick komutu iletildi: '" + target_p + "' (Sebep: " + reason_p + ")");
+                net.add_local_system_chat(loc("[Admin] Sunucuya Kick komutu iletildi: '" + target_p + "'", "[Admin] Sent Kick command for: '" + target_p + "'"));
             }
             ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::Button("TPR", ImVec2(act3_w, 26.0f))) {
+            if (ImGui::Button(loc("TPR", "TPR"), ImVec2(act3_w, 26.0f))) {
                 net.send_admin_command(static_cast<uint8_t>(AdminAction::TPR), target_steam, target_id, 0, reason_p);
-                net.add_local_system_chat("[Admin] Sunucuya TPR (Servise Işınlama) komutu iletildi: '" + target_p + "'");
+                net.add_local_system_chat(loc("[Admin] Sunucuya TPR (Servise Isinlama) komutu iletildi: '" + target_p + "'", "[Admin] Sent TPR command for: '" + target_p + "'"));
             }
             ImGui::SameLine(0.0f, 6.0f);
-            if (ImGui::Button("TPRK", ImVec2(act3_w, 26.0f))) {
+            if (ImGui::Button(loc("TPRK", "TPRK"), ImVec2(act3_w, 26.0f))) {
                 net.send_admin_command(static_cast<uint8_t>(AdminAction::TPRK), target_steam, target_id, 0, reason_p);
-                net.add_local_system_chat("[Admin] Sunucuya TPRK (Servise Işınla + Kick) komutu iletildi: '" + target_p + "'");
+                net.add_local_system_chat(loc("[Admin] Sunucuya TPRK (Servis + Kick) komutu iletildi: '" + target_p + "'", "[Admin] Sent TPRK command for: '" + target_p + "'"));
             }
 
             ImGui::Spacing();
@@ -1584,13 +1650,14 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.75f, 0.25f, 0.25f, 0.85f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
-            if (ImGui::Button("Ban##FullBan", ImVec2(-1.0f, 32.0f))) {
+            if (ImGui::Button(loc("Yasakla (Ban)##FullBan", "Ban##FullBan"), ImVec2(-1.0f, 32.0f))) {
                 uint32_t duration_sec = static_cast<uint32_t>((m_admin_ban_months * 30 * 86400) + (m_admin_ban_weeks * 7 * 86400) + (m_admin_ban_days * 86400));
                 net.send_admin_command(static_cast<uint8_t>(AdminAction::Ban), target_steam, target_id, duration_sec, reason_p);
                 char bmsg[384];
-                snprintf(bmsg, sizeof(bmsg), "[Admin] Sunucuya Ban komutu iletildi: '%s' | Süre: %d Ay %d Hafta %d Gün | Sebep: %s",
-                         target_p.c_str(), m_admin_ban_months, m_admin_ban_weeks, m_admin_ban_days,
-                         reason_p);
+                snprintf(bmsg, sizeof(bmsg), loc(
+                    "[Admin] Sunucuya Ban komutu iletildi: '%s' | Sure: %d Ay %d Hafta %d Gun | Sebep: %s",
+                    "[Admin] Sent Ban command for: '%s' | Duration: %dM %dW %dD | Reason: %s"
+                ), target_p.c_str(), m_admin_ban_months, m_admin_ban_weeks, m_admin_ban_days, reason_p);
                 net.add_local_system_chat(bmsg);
             }
             ImGui::PopStyleVar();
@@ -1648,10 +1715,10 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             if (recently_copied) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.70f, 0.35f, 1.0f));
             }
-            if (ImGui::Button(recently_copied ? "STEAM ID KOPYALANDI!" : "Copy Steam ID", ImVec2(-1.0f, 32.0f))) {
+            if (ImGui::Button(recently_copied ? loc("STEAM ID KOPYALANDI!", "STEAM ID COPIED!") : loc("Steam ID Kopyala", "Copy Steam ID"), ImVec2(-1.0f, 32.0f))) {
                 CopyTextToWindowsClipboard(std::to_string(target_steam));
                 m_admin_copy_feedback_tick = now_ms;
-                net.add_local_system_chat("[Admin] Steam ID panoya kopyalandı: " + std::to_string(target_steam));
+                net.add_local_system_chat(loc("[Admin] Steam ID panoya kopyalandi: ", "[Admin] Steam ID copied to clipboard: ") + std::to_string(target_steam));
             }
             if (recently_copied) {
                 ImGui::PopStyleColor();
@@ -1672,19 +1739,19 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
 
-    if (ImGui::Begin("TruckRoadMP - Surucu Kayitlari & Olay Raporlari", &m_show_history_modal, flags)) {
+    if (ImGui::Begin(loc("TruckRoadMP - Surucu Kayitlari & Olay Raporlari", "TruckRoadMP - Driver Records & Incident Reports"), &m_show_history_modal, flags)) {
         if (ImGui::BeginTabBar("##HistoryTabs")) {
-            if (ImGui::BeginTabItem("Gonderilen Raporlar")) {
+            if (ImGui::BeginTabItem(loc("Gonderilen Raporlar", "Submitted Reports"))) {
                 if (m_report_history.empty()) {
                     ImGui::Spacing();
-                    ImGui::TextDisabled("Henuz sunucuya iletilmis bir oyuncu sikayet kaydi bulunmuyor.");
+                    ImGui::TextDisabled("%s", loc("Henuz sunucuya iletilmis bir oyuncu sikayet kaydi bulunmuyor.", "No player reports submitted to server yet."));
                 } else {
                     if (ImGui::BeginTable("##ReportHistTable", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY, ImVec2(0, 240.0f))) {
-                        ImGui::TableSetupColumn("Takip No", ImGuiTableColumnFlags_WidthFixed, 70.0f);
-                        ImGui::TableSetupColumn("Saat", ImGuiTableColumnFlags_WidthFixed, 60.0f);
-                        ImGui::TableSetupColumn("Supheli & TruckRoad ID", ImGuiTableColumnFlags_WidthStretch);
-                        ImGui::TableSetupColumn("Neden", ImGuiTableColumnFlags_WidthStretch);
-                        ImGui::TableSetupColumn("Durum", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+                        ImGui::TableSetupColumn(loc("Takip No", "Report #"), ImGuiTableColumnFlags_WidthFixed, 70.0f);
+                        ImGui::TableSetupColumn(loc("Saat", "Time"), ImGuiTableColumnFlags_WidthFixed, 60.0f);
+                        ImGui::TableSetupColumn(loc("Supheli & TruckRoad ID", "Suspect & TruckRoad ID"), ImGuiTableColumnFlags_WidthStretch);
+                        ImGui::TableSetupColumn(loc("Neden", "Reason"), ImGuiTableColumnFlags_WidthStretch);
+                        ImGui::TableSetupColumn(loc("Durum", "Status"), ImGuiTableColumnFlags_WidthFixed, 90.0f);
                         ImGui::TableHeadersRow();
 
                         for (const auto& rep : m_report_history) {
@@ -1710,18 +1777,18 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
                 ImGui::EndTabItem();
             }
 
-            if (ImGui::BeginTabItem("Yakindaki Suruculer")) {
+            if (ImGui::BeginTabItem(loc("Yakindaki Suruculer", "Nearby Drivers"))) {
                 ImGui::Spacing();
-                ImGui::Text("Son 500m menzilinizdeki suruculer ile hizli eylemler:");
+                ImGui::Text("%s", loc("Son 500m menzilinizdeki suruculer ile hizli eylemler:", "Quick actions with drivers within your 500m range:"));
                 ImGui::Spacing();
 
                 const auto& players = m_cached_snapshot;
 
                 if (ImGui::BeginTable("##RecentPlayers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY, ImVec2(0, 220.0f))) {
                     ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 45.0f);
-                    ImGui::TableSetupColumn("Surucu & Kalici ID", ImGuiTableColumnFlags_WidthStretch);
-                    ImGui::TableSetupColumn("Mesafe", ImGuiTableColumnFlags_WidthFixed, 75.0f);
-                    ImGui::TableSetupColumn("Islem", ImGuiTableColumnFlags_WidthFixed, 140.0f);
+                    ImGui::TableSetupColumn(loc("Surucu & Kalici ID", "Driver & Permanent ID"), ImGuiTableColumnFlags_WidthStretch);
+                    ImGui::TableSetupColumn(loc("Mesafe", "Distance"), ImGuiTableColumnFlags_WidthFixed, 75.0f);
+                    ImGui::TableSetupColumn(loc("Islem", "Action"), ImGuiTableColumnFlags_WidthFixed, 140.0f);
                     ImGui::TableHeadersRow();
 
                     for (const auto& p : players) {
@@ -1741,7 +1808,7 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
 
                         ImGui::TableSetColumnIndex(3);
                         char r_btn[32];
-                        snprintf(r_btn, sizeof(r_btn), "Bildir##%u", p.id);
+                        snprintf(r_btn, sizeof(r_btn), "%s##%u", loc("Bildir", "Report"), p.id);
                         if (ImGui::SmallButton(r_btn)) {
                             m_selected_server_id = p.id;
                             m_selected_steam_id = p.steam_id;
@@ -1753,10 +1820,13 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
                         }
                         ImGui::SameLine();
                         char c_btn[32];
-                        snprintf(c_btn, sizeof(c_btn), "ID Kopyala##%u", p.id);
+                        snprintf(c_btn, sizeof(c_btn), "%s##%u", loc("ID Kopyala", "Copy ID"), p.id);
                         if (ImGui::SmallButton(c_btn)) {
                             CopyTextToWindowsClipboard(std::to_string(tr_id));
-                            net.add_local_system_chat("[TruckRoad] Oyuncu '" + p.name + "' kalici TruckRoad ID (" + std::to_string(tr_id) + ") panoya kopyalandi!");
+                            net.add_local_system_chat(loc(
+                                "[TruckRoad] Oyuncu '" + p.name + "' kalici TruckRoad ID (" + std::to_string(tr_id) + ") panoya kopyalandi!",
+                                "[TruckRoad] Player '" + p.name + "' permanent TruckRoad ID (" + std::to_string(tr_id) + ") copied to clipboard!"
+                            ));
                         }
                     }
                     ImGui::EndTable();
@@ -1768,7 +1838,7 @@ void GuiOverlay::render_history_modal(NetworkClient& net) {
         }
 
         ImGui::Spacing();
-        if (ImGui::Button("Kapat", ImVec2(100.0f, 26.0f))) {
+        if (ImGui::Button(loc("Kapat", "Close"), ImVec2(100.0f, 26.0f))) {
             m_show_history_modal = false;
         }
     }
@@ -1785,11 +1855,11 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
         ImGui::SetNextWindowSize(ImVec2(chat_w, chat_h), ImGuiCond_FirstUseEver);
 
         ImGuiWindowFlags chat_flags = ImGuiWindowFlags_NoCollapse;
-        if (ImGui::Begin("Multiplayer Chat (T/Y)", &m_show_chat, chat_flags)) {
+        if (ImGui::Begin(loc("Cok Oyunculu Sohbet (T/Y)", "Multiplayer Chat (T/Y)"), &m_show_chat, chat_flags)) {
             // Channel Radio Buttons
-            ImGui::RadioButton("Global (T)", &m_current_channel, 0);
+            ImGui::RadioButton(loc("Global (T)", "Global (T)"), &m_current_channel, 0);
             ImGui::SameLine();
-            ImGui::RadioButton("Yakın Mesafe / Kanal 19 (Y)", &m_current_channel, 1);
+            ImGui::RadioButton(loc("Yakin Mesafe / Kanal 19 (Y)", "Local / Channel 19 (Y)"), &m_current_channel, 1);
             ImGui::Separator();
 
             // Message History Window
@@ -1805,14 +1875,14 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                     ImGui::SameLine();
                     ImGui::TextWrapped("%s", msg.text.c_str());
                 } else if (msg.channel == 1) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "[Kanal 19 / 500m]");
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", loc("[Kanal 19 / 500m]", "[Channel 19 / 500m]"));
                     ImGui::SameLine();
                     ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
                     ImGui::SameLine();
                     ImGui::TextWrapped("%s", msg.text.c_str());
                 } else {
                     // System Notification (Channel 2)
-                    bool is_cooldown = (msg.text.find("beklemeniz gerekiyor") != std::string::npos);
+                    bool is_cooldown = (msg.text.find("beklemeniz gerekiyor") != std::string::npos || msg.text.find("please wait") != std::string::npos);
                     if (is_cooldown) {
                         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", msg.text.c_str());
                     } else {
@@ -1837,7 +1907,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
             ImGui::PopItemWidth();
             ImGui::SameLine();
 
-            bool send_clicked = ImGui::Button("Gönder", ImVec2(65.0f, 0.0f));
+            bool send_clicked = ImGui::Button(loc("Gonder", "Send"), ImVec2(65.0f, 0.0f));
             bool window_enter = (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Enter));
 
             if (enter_pressed || send_clicked || window_enter) {
@@ -1935,45 +2005,45 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
 void GuiOverlay::render_settings_window(NetworkClient& net) {
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(540.0f, 430.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 450.0f), ImGuiCond_FirstUseEver);
 
-    if (ImGui::Begin("TruckRoadMP - Oyun İçi Ayarlar (TAB Overlay)", &m_show_settings)) {
+    if (ImGui::Begin(loc("TruckRoadMP - Oyun Ici Ayarlar (TAB Overlay)", "TruckRoadMP - In-Game Settings (TAB Overlay)"), &m_show_settings)) {
         if (ImGui::BeginTabBar("InGameSettingsTabBar")) {
             // Tab 1: Ses & CB Telsiz
-            if (ImGui::BeginTabItem("Ses & Telsiz")) {
+            if (ImGui::BeginTabItem(loc("Ses & Telsiz", "Audio & CB Radio"))) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Canlı CB Telsiz & Ses Denetimi");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Canli CB Telsiz & Ses Denetimi", "Live CB Radio & Audio Controls"));
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                if (ImGui::SliderFloat("CB Telsiz Çıkış Ses Seviyesi (Voice Chat)", &m_voice_volume, 0.0f, 200.0f, "%.0f%%")) {
+                if (ImGui::SliderFloat(loc("CB Telsiz Cikis Ses Seviyesi (Voice Chat)", "CB Radio Output Volume (Voice Chat)"), &m_voice_volume, 0.0f, 200.0f, "%.0f%%")) {
                     VoiceEngine::get().set_voice_volume(m_voice_volume);
                 }
-                if (ImGui::SliderFloat("Mikrofon Giriş Kazancı / Boost (Mic Gain)", &m_mic_gain, 0.0f, 200.0f, "%.0f%%")) {
+                if (ImGui::SliderFloat(loc("Mikrofon Giris Kazanci / Boost (Mic Gain)", "Microphone Input Gain / Boost (Mic Gain)"), &m_mic_gain, 0.0f, 200.0f, "%.0f%%")) {
                     VoiceEngine::get().set_mic_gain(m_mic_gain);
                 }
-                if (ImGui::SliderFloat("Genel Oyun Ses Seviyesi (Master)", &m_master_volume, 0.0f, 100.0f, "%.0f%%")) {
+                if (ImGui::SliderFloat(loc("Genel Oyun Ses Seviyesi (Master)", "Master Game Audio Volume"), &m_master_volume, 0.0f, 100.0f, "%.0f%%")) {
                     VoiceEngine::get().set_master_volume(m_master_volume);
                 }
 
                 ImGui::Spacing();
-                if (ImGui::Checkbox("Mikrofonu Sustur (Mute Mic)", &m_mic_muted)) {
+                if (ImGui::Checkbox(loc("Mikrofonu Sustur (Mute Mic)", "Mute Microphone"), &m_mic_muted)) {
                     VoiceEngine::get().set_mic_muted(m_mic_muted);
                 }
                 ImGui::SameLine(260.0f);
-                if (ImGui::Checkbox("Gelen Telsizi Sustur (Mute Voice)", &m_voice_muted)) {
+                if (ImGui::Checkbox(loc("Gelen Telsizi Sustur (Mute Voice)", "Mute Incoming Radio"), &m_voice_muted)) {
                     VoiceEngine::get().set_voice_muted(m_voice_muted);
                 }
 
-                if (ImGui::SliderInt("CB Telsiz Kanalı (1 - 40)", &m_cb_channel, 1, 40, "Kanal %d")) {
+                if (ImGui::SliderInt(loc("CB Telsiz Kanali (1 - 40)", "CB Radio Channel (1 - 40)"), &m_cb_channel, 1, 40, loc("Kanal %d", "Channel %d"))) {
                     VoiceEngine::get().set_cb_channel(static_cast<uint8_t>(m_cb_channel));
                 }
                 if (m_cb_channel == 19) {
                     ImGui::SameLine();
-                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "(Uluslararası Telsiz)");
+                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", loc("(Uluslararasi Telsiz)", "(International Calling Channel)"));
                 }
 
-                if (ImGui::Checkbox("Telsiz Mandallama Bip Sesi (Roger Beep)", &m_roger_beep)) {
+                if (ImGui::Checkbox(loc("Telsiz Mandallama Bip Sesi (Roger Beep)", "CB Radio Roger Beep"), &m_roger_beep)) {
                     VoiceEngine::get().set_roger_beep(m_roger_beep);
                 }
 
@@ -1982,19 +2052,19 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Spacing();
 
                 // Live Windows Recording / Microphone Device Selector
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Mikrofon Giriş Aygıtı (Kayıt Cihazı)");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Mikrofon Giris Aygiti (Kayit Cihazi)", "Microphone Input Device (Recording Device)"));
                 if (!m_audio_devices_scanned) {
                     refresh_audio_devices();
                 }
 
                 std::string current_mic_label = m_audio_input_devices.empty()
-                    ? "Varsayilan Mikrofon (Default)"
+                    ? loc("Varsayilan Mikrofon (Default)", "Default Microphone")
                     : (m_selected_audio_device_idx >= 0 && m_selected_audio_device_idx < static_cast<int>(m_audio_input_devices.size())
                         ? m_audio_input_devices[m_selected_audio_device_idx].name
-                        : "Varsayilan Mikrofon");
+                        : loc("Varsayilan Mikrofon", "Default Microphone"));
 
                 ImGui::PushItemWidth(350.0f);
-                if (ImGui::BeginCombo("Mikrofon##MicSelect", current_mic_label.c_str())) {
+                if (ImGui::BeginCombo("##MicSelect", current_mic_label.c_str())) {
                     for (int i = 0; i < static_cast<int>(m_audio_input_devices.size()); ++i) {
                         bool is_sel = (m_selected_audio_device_idx == i);
                         if (ImGui::Selectable(m_audio_input_devices[i].name.c_str(), is_sel)) {
@@ -2009,23 +2079,23 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 }
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                if (ImGui::Button("Yenile##RefreshMics", ImVec2(70.0f, 0.0f))) {
+                if (ImGui::Button(loc("Yenile##RefreshMics", "Refresh##RefreshMics"), ImVec2(70.0f, 0.0f))) {
                     refresh_audio_devices();
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mikrofon ve ses karti giris aygitlarini yeniden tara");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Mikrofon ve ses karti giris aygitlarini yeniden tara", "Rescan microphone and recording devices"));
 
                 ImGui::Spacing();
 
                 // Live Mic Test & VU Meter
-                if (ImGui::Checkbox("Canlı Mikrofon Test Modu (Mic Test)", &m_mic_test)) {
+                if (ImGui::Checkbox(loc("Canli Mikrofon Test Modu (Mic Test)", "Live Mic Test Mode (Mic Test)"), &m_mic_test)) {
                     VoiceEngine::get().set_mic_test(m_mic_test);
                 }
                 ImGui::SameLine();
-                ImGui::TextDisabled("Bas-Konuş: [ X ] veya [ V ]");
+                ImGui::TextDisabled("%s", loc("Bas-Konus: [ X ] veya [ V ]", "Push-to-Talk: [ X ] or [ V ]"));
 
                 float mic_level = VoiceEngine::get().get_transmit_level();
-                char overlay_buf[32];
-                snprintf(overlay_buf, sizeof(overlay_buf), "Giriş Seviyesi: %.0f%%", mic_level * 100.0f);
+                char overlay_buf[64];
+                snprintf(overlay_buf, sizeof(overlay_buf), "%s: %.0f%%", loc("Giris Seviyesi", "Input Level"), mic_level * 100.0f);
                 ImVec4 bar_color = (mic_level > 0.8f) ? ImVec4(0.95f, 0.25f, 0.25f, 1.0f)
                                  : (mic_level > 0.45f) ? ImVec4(0.95f, 0.85f, 0.25f, 1.0f)
                                                        : ImVec4(0.25f, 0.90f, 0.45f, 1.0f);
@@ -2037,39 +2107,72 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
             }
 
             // Tab 2: Grafik & LOD (FPS)
-            if (ImGui::BeginTabItem("Grafik & LOD")) {
+            if (ImGui::BeginTabItem(loc("Grafik & LOD", "Graphics & LOD"))) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Çizim Mesafesi & FPS Optimizasyonu");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Cizim Mesafesi & FPS Optimizasyonu", "Draw Distance & FPS Optimization"));
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                ImGui::SliderFloat("Diğer Tırların Çizim Mesafesi (Player LOD)", &m_lod_distance, 100.0f, 500.0f, "%.0f metre");
-                const char* lod_items[] = { "Düşük (Maksimum FPS)", "Dengeli (Önerilen)", "Yüksek (Net Görüş)" };
-                ImGui::Combo("Far ve Tepe Lambaları Kalitesi", &m_headlights_lod, lod_items, IM_ARRAYSIZE(lod_items));
-                ImGui::Checkbox("Kabin İçi Aksesuarları Renderla (Bayrak, Işık vb.)", &m_render_cabin_accessories);
-                ImGui::Checkbox("Uzak Araçlarda Basitleştirilmiş Fizik Modeli", &m_simplified_physics);
-                ImGui::TextDisabled("Yoğun yollarda (Duisburg-Calais) FPS artışı için LOD mesafesini 350-450m tutun.");
+                ImGui::SliderFloat(loc("Diger Tirlarin Cizim Mesafesi (Player LOD)", "Other Trucks Draw Distance (Player LOD)"), &m_lod_distance, 100.0f, 500.0f, "%.0f m");
+                const char* lod_items_tr[] = { "Dusuk (Maksimum FPS)", "Dengeli (Onerilen)", "Yuksek (Net Gorus)" };
+                const char* lod_items_en[] = { "Low (Maximum FPS)", "Balanced (Recommended)", "High (Clear View)" };
+                const char** lod_items = is_english() ? lod_items_en : lod_items_tr;
+                ImGui::Combo(loc("Far ve Tepe Lambalari Kalitesi", "Headlights & Beacons Quality"), &m_headlights_lod, lod_items, 3);
+                ImGui::Checkbox(loc("Kabin Ici Aksesuarlari Renderla (Bayrak, Isik vb.)", "Render Cabin Accessories (Flags, Lights etc.)"), &m_render_cabin_accessories);
+                ImGui::Checkbox(loc("Uzak Araclar Icin Basitlestirilmis Fizik Modeli", "Simplified Physics for Distant Vehicles"), &m_simplified_physics);
+                ImGui::TextDisabled("%s", loc("Yogun yollarda (Duisburg-Calais) FPS artisi icin LOD mesafesini 350-450m tutun.", "Keep LOD distance at 350-450m for higher FPS on busy roads (Duisburg-Calais)."));
 
                 ImGui::EndTabItem();
             }
 
             // Tab 3: TAB & Radar HUD
-            if (ImGui::BeginTabItem("TAB & Arayüz")) {
+            if (ImGui::BeginTabItem(loc("TAB & Arayuz", "TAB & Interface"))) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Oyun İçi TAB Menüsü & Ekran Göstergeleri");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Oyun Ici TAB Menusu & Ekran Gostergeleri", "In-Game TAB Menu & Interface Overlays"));
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                ImGui::SliderFloat("TAB Menüsü Opaklığı (Şeffaflık)", &m_tab_opacity, 20.0f, 100.0f, "%.0f%%");
-                ImGui::Checkbox("Oyuncu Pingi (ms) ve Sürat (km/s) Bilgisini Göster", &m_show_ping_speed);
-                ImGui::Checkbox("GPS Navigasyonunda Diğer Oyuncuları Göster (TruckersMP Stili)", &m_show_gps_player_dots);
+                // In-Game Language Selector (TR / EN)
+                const char* lang_options[] = { "Turkce (TR)", "English (EN)" };
+                int cur_lang_idx = is_english() ? 1 : 0;
+                ImGui::SetNextItemWidth(220.0f);
+                if (ImGui::Combo(loc("Arayuz Dili / Language", "Interface Language / Dil"), &cur_lang_idx, lang_options, 2)) {
+                    std::string new_lang = (cur_lang_idx == 1) ? "en" : "tr";
+                    set_language(new_lang);
+                    // Persist to %APPDATA%\truckroad-launcher\truckroad_config.json
+                    char appData[MAX_PATH] = { 0 };
+                    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+                        std::string cfgPath = std::string(appData) + "\\truckroad-launcher\\truckroad_config.json";
+                        std::ifstream ifs(cfgPath);
+                        if (ifs.is_open()) {
+                            std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+                            ifs.close();
+                            size_t pos = content.find("\"language\"");
+                            if (pos != std::string::npos) {
+                                size_t colon = content.find(':', pos);
+                                size_t firstQuote = content.find('"', colon);
+                                size_t secondQuote = content.find('"', firstQuote + 1);
+                                if (firstQuote != std::string::npos && secondQuote != std::string::npos) {
+                                    content.replace(firstQuote + 1, secondQuote - firstQuote - 1, new_lang);
+                                    std::ofstream ofs(cfgPath, std::ios::trunc);
+                                    if (ofs.is_open()) ofs << content;
+                                }
+                            }
+                        }
+                    }
+                }
+                ImGui::Spacing();
+
+                ImGui::SliderFloat(loc("TAB Menusu Opakligi (Seffaflik)", "TAB Menu Opacity (Transparency)"), &m_tab_opacity, 20.0f, 100.0f, "%.0f%%");
+                ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
+                ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
                 if (m_show_gps_player_dots) {
-                    ImGui::Checkbox("F3 Route Advisor Kapalıyken Noktaları Otomatik Gizle", &m_gps_auto_hide_on_f3);
-                    ImGui::SliderFloat("GPS Tarama ve Görünüm Menzili", &m_gps_range_m, 100.0f, 500.0f, "%.0f metre");
-                    ImGui::SliderFloat("GPS Harita Zoom Ölçeği (Hassas Kalibrasyon)", &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
-                    ImGui::Text("F3 Route Advisor Durumu: %s", m_f3_nav_visible ? "Açık (Mini Harita Aktif)" : "Kapalı / Gizli");
+                    ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Dots When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
+                    ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 500.0f, "%.0f m");
+                    ImGui::SliderFloat(loc("GPS Harita Zoom Olcegi (Hassas Kalibrasyon)", "GPS Map Zoom Scale (Precision Calibration)"), &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
+                    ImGui::Text("%s: %s", loc("F3 Route Advisor Durumu", "F3 Route Advisor Status"), m_f3_nav_visible ? loc("Acik (Mini Harita Aktif)", "Active (Mini-Map Active)") : loc("Kapali / Gizli", "Closed / Hidden"));
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("F3 Durumunu Değiştir")) {
+                    if (ImGui::SmallButton(loc("F3 Durumunu Degistir", "Toggle F3 Status"))) {
                         m_f3_nav_visible = !m_f3_nav_visible;
                     }
                 }
@@ -2078,30 +2181,30 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
             }
 
             // Tab 4: Sunucu & Lisans Doğrulama
-            if (ImGui::BeginTabItem("Sunucu & Lisans")) {
+            if (ImGui::BeginTabItem(loc("Sunucu & Lisans", "Server & License"))) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Ağ & Resmi Steam Lisans Durumu");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Ag & Resmi Steam Lisans Durumu", "Network & Official Steam License Status"));
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.4f, 1.0f), "Lisans: Resmi Steam & Valve Anti-Cheat (VAC) Korumalı");
-                ImGui::TextDisabled("Tüm yetkisiz ve korsan kopyalar hukuki standartlar ile sunucu güvenliği gereğince engellenmiştir.");
+                ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.4f, 1.0f), "%s", loc("Lisans: Resmi Steam & Valve Anti-Cheat (VAC) Korumali", "License: Official Steam & Valve Anti-Cheat (VAC) Protected"));
+                ImGui::TextDisabled("%s", loc("Tum yetkisiz ve korsan kopyalar hukuki standartlar ile sunucu guvenligi geregince engellenmistir.", "All unauthorized and pirated copies are blocked under strict anti-cheat and security policies."));
                 ImGui::Spacing();
 
-                ImGui::InputText("Sunucu Adresi", m_server_ip, sizeof(m_server_ip));
-                ImGui::InputInt("UDP Port", &m_server_port);
-                ImGui::InputText("Şoför Telsiz Kodu", m_driver_name, sizeof(m_driver_name));
+                ImGui::InputText(loc("Sunucu Adresi", "Server Address"), m_server_ip, sizeof(m_server_ip));
+                ImGui::InputInt(loc("UDP Port", "UDP Port"), &m_server_port);
+                ImGui::InputText(loc("Sofor Telsiz Kodu", "Driver Call Sign"), m_driver_name, sizeof(m_driver_name));
 
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
 
                 if (net.is_connected()) {
-                    if (ImGui::Button("Sunucu Bağlantısını Kes", ImVec2(-1, 35))) {
+                    if (ImGui::Button(loc("Sunucu Baglantisini Kes", "Disconnect from Server"), ImVec2(-1, 35))) {
                         net.stop();
                     }
                 } else {
-                    if (ImGui::Button("TruckRoad Sunucusuna Bağlan", ImVec2(-1, 35))) {
+                    if (ImGui::Button(loc("TruckRoad Sunucusuna Baglan", "Connect to TruckRoad Server"), ImVec2(-1, 35))) {
                         net.start(m_server_ip, static_cast<uint16_t>(m_server_port), m_driver_name);
                     }
                 }
@@ -2110,51 +2213,62 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
             }
 
             // Tab 5: Test Bot & Solo 2-Player Testing
-            if (ImGui::BeginTabItem("Test Bot (2. Oyuncu)")) {
+            if (ImGui::BeginTabItem(loc("Test Bot (2. Oyuncu)", "Test Bot (2nd Player)"))) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "Solo 2 Kişilik Çok Oyunculu Test Modu");
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Solo 2 Kisilik Cok Oyunculu Test Modu", "Solo 2-Player Multiplayer Test Mode"));
                 ImGui::Separator();
                 ImGui::Spacing();
 
                 bool bot_enabled = net.is_test_bot_enabled();
-                if (ImGui::Checkbox("Test Botunu Aktif Et (TEST_ARKADAS [BOT])", &bot_enabled)) {
+                if (ImGui::Checkbox(loc("Test Botunu Aktif Et (TEST_ARKADAS [BOT])", "Enable Test Bot (TEST_ARKADAS [BOT])"), &bot_enabled)) {
                     net.set_test_bot_enabled(bot_enabled);
                 }
 
                 ImGui::Spacing();
                 int current_formation = net.get_test_bot_formation();
-                const char* formations[] = {
-                    "Önde Öncü Tır (18m İleride)",
-                    "Sağ Şeritte Yan Yana (20m İleride, Sağ Şerit)",
+                const char* formations_tr[] = {
+                    "Onde Oncu Tir (18m Ileride)",
+                    "Sag Seritte Yan Yana (20m Ileride, Sag Serit)",
                     "Arkada Takip (22m Geride)",
-                    "Daire Çizerek Devriye (25m Orbit / 360 Dönüş)"
+                    "Daire Cizerek Devriye (25m Orbit / 360 Donus)"
                 };
-                if (ImGui::Combo("Konvoy Formasyonu & Konum", &current_formation, formations, IM_ARRAYSIZE(formations))) {
+                const char* formations_en[] = {
+                    "Lead Truck Ahead (18m Forward)",
+                    "Side by Side (20m Forward, Right Lane)",
+                    "Follow from Behind (22m Rear)",
+                    "Circling Patrol (25m Orbit / 360 Turn)"
+                };
+                const char** formations = is_english() ? formations_en : formations_tr;
+                if (ImGui::Combo(loc("Konvoy Formasyonu & Konum", "Convoy Formation & Position"), &current_formation, formations, 4)) {
                     net.set_test_bot_formation(current_formation);
                 }
 
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.25f, 1.0f), "Test Botu Etkileşim & Simülasyon Araçları:");
+                ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.25f, 1.0f), "%s", loc("Test Botu Etkilesim & Simulasyon Araclari:", "Test Bot Interaction & Simulation Tools:"));
                 ImGui::Spacing();
 
-                if (ImGui::Button("Telsiz Sesi Test Et (CB Radio Pulse Test)", ImVec2(270.0f, 28.0f))) {
+                if (ImGui::Button(loc("Telsiz Sesi Test Et (CB Radio Pulse Test)", "Test Radio Voice (CB Radio Pulse Test)"), ImVec2(270.0f, 28.0f))) {
                     net.trigger_test_bot_voice();
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test botunun telsizden konuşmasını simüle eder (Sol üst Telsiz HUD, Amber isimlik ve Roger Beep test edilir)");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Test botunun telsizden konusmasini simule eder (Sol ust Telsiz HUD, Amber isimlik ve Roger Beep test edilir)", "Simulates test bot speaking on radio (Voice HUD, Amber nametag, and Roger Beep are tested)"));
 
                 ImGui::SameLine();
-                if (ImGui::Button("Sohbet Mesajı Gönder (Chat Test)", ImVec2(210.0f, 28.0f))) {
+                if (ImGui::Button(loc("Sohbet Mesaji Gonder (Chat Test)", "Send Chat Message (Chat Test)"), ImVec2(210.0f, 28.0f))) {
                     net.trigger_test_bot_chat();
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Test botu Kanal 19 telsiz sohbetine selam ve mesaj gönderir");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Test botu Kanal 19 telsiz sohbetine selam ve mesaj gonderir", "Test bot sends a greeting to Channel 19 chat"));
 
                 ImGui::Spacing();
-                ImGui::TextDisabled("Bu mod tek başınızayken diğer oyuncu rendering, 3D tır/dorse kabin kutusu,\n"
-                                    "GPS yuvarlak adam ikonu, isimlik, CB telsiz ve sohbet özelliklerini\n"
-                                    "gerçek bir arkadaşınız yanınızdaymış gibi test etmenizi sağlar.\n"
-                                    "Hızlı aç/kapat sohbet komutu: /testbot veya /bot");
+                ImGui::TextDisabled("%s", loc("Bu mod tek basinizayken diger oyuncu rendering, 3D tir/dorse kabin kutusu,\n"
+                                              "GPS yuvarlak adam ikonu, isimlik, CB telsiz ve sohbet ozelliklerini\n"
+                                              "gercek bir arkadasiniz yaninizdaymis gibi test etmenizi saglar.\n"
+                                              "Hizli ac/kapat sohbet komutu: /testbot veya /bot",
+                                              "This mode allows you to test remote vehicle rendering, 3D truck box,\n"
+                                              "GPS player blip icon, nametag, CB radio and chat features\n"
+                                              "as if a friend were driving with you.\n"
+                                              "Quick toggle chat command: /testbot or /bot"));
 
                 ImGui::EndTabItem();
             }
@@ -2830,9 +2944,9 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
             float mouse_dist = std::hypot(mouse_pos.x - dot_pos.x, mouse_pos.y - dot_pos.y);
             if (mouse_dist <= 10.0f) {
                 char tip_buf[160];
-                snprintf(tip_buf, sizeof(tip_buf), "%s (#%u)\n%.0f km/h | %.0f m%s",
-                         p.name.c_str(), p.id, p.last_sync.speed_kph, p.distance_m,
-                         is_talking ? "\n[CB Telsiz: Yayinda]" : "");
+                snprintf(tip_buf, sizeof(tip_buf), "%s (#%u)\n%.0f %s | %.0f m%s",
+                         p.name.c_str(), p.id, p.last_sync.speed_kph, loc("km/s", "km/h"), p.distance_m,
+                         is_talking ? loc("\n[CB Telsiz: Yayinda]", "\n[CB Radio: Transmitting]") : "");
                 ImVec2 tsz = ImGui::CalcTextSize(tip_buf);
                 ImVec2 tb_min(dot_pos.x + 12.0f, dot_pos.y - tsz.y * 0.5f - 4.0f);
                 ImVec2 tb_max(tb_min.x + tsz.x + 10.0f, tb_min.y + tsz.y + 8.0f);
@@ -2869,7 +2983,7 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     // 1. Local Transmit Badge when holding X (Speaking on CB Radio)
     if (VoiceEngine::get().is_transmitting()) {
         char tx_buf[64];
-        snprintf(tx_buf, sizeof(tx_buf), "TELSIZ YAYINDA (CH %d)", m_cb_channel);
+        snprintf(tx_buf, sizeof(tx_buf), "%s (CH %d)", loc("TELSIZ YAYINDA", "RADIO TRANSMITTING"), m_cb_channel);
         ImVec2 text_sz = ImGui::CalcTextSize(tx_buf);
 
         float pad_x = 12.0f;
@@ -2922,7 +3036,7 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     // 2. Remote Speaker Badges in compact bottom-right vertical stack
     if (VoiceEngine::get().is_receiving()) {
         uint32_t spk_id = VoiceEngine::get().get_active_speaker_id();
-        std::string spk_name = "Surucu #" + std::to_string(spk_id);
+        std::string spk_name = loc("Surucu #", "Driver #") + std::to_string(spk_id);
         float dist_m = 0.0f;
         bool has_speaker = false;
 

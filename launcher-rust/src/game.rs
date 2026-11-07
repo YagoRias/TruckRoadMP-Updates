@@ -211,6 +211,7 @@ where
         cmd.env("TRMP_AUTH_TICKET", &launch_ticket);
         cmd.env("TRMP_SERVER_HOST", &config.server_host);
         cmd.env("TRMP_SERVER_PORT", config.server_port.to_string());
+        cmd.env("TRMP_LANG", &config.language);
 
         if let Ok(_child) = cmd.spawn() {
             launched = true;

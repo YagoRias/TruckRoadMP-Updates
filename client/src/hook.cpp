@@ -530,7 +530,34 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 if (GetEnvironmentVariableA("TRMP_AUTH_TICKET", buf, sizeof(buf)) > 0) sessionTicket = buf;
             }
 
-            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort) + ", Ticket=" + (sessionTicket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
+            // Read language preference from environment or launcher config
+            std::string lang = "tr";
+            char langBuf[32] = { 0 };
+            if (GetEnvironmentVariableA("TRMP_LANG", langBuf, sizeof(langBuf)) > 0 && langBuf[0] != '\0') {
+                lang = langBuf;
+            } else {
+                char appData[MAX_PATH] = { 0 };
+                if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+                    std::string cfgPath = std::string(appData) + "\\truckroad-launcher\\truckroad_config.json";
+                    std::ifstream ifs(cfgPath);
+                    if (ifs.is_open()) {
+                        std::string line;
+                        while (std::getline(ifs, line)) {
+                            if (line.find("\"language\"") != std::string::npos) {
+                                if (line.find("\"en\"") != std::string::npos) {
+                                    lang = "en";
+                                } else if (line.find("\"tr\"") != std::string::npos) {
+                                    lang = "tr";
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            g_gui.set_language(lang);
+
+            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort) + ", Language=" + lang + ", Ticket=" + (sessionTicket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
             g_gui.set_driver_name(playerName);
             g_gui.set_server_target(serverHost, serverPort);
             g_gui.set_telemetry_reader(&g_telemetry_reader);

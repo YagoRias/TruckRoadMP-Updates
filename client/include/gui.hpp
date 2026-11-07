@@ -90,14 +90,27 @@ public:
         return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal;
     }
 
+    // Language & Localization (TR / EN)
+    void set_language(const std::string& lang) {
+        m_language = (lang == "en" || lang == "EN") ? "en" : "tr";
+    }
+    const std::string& get_language() const { return m_language; }
+    bool is_english() const { return m_language == "en"; }
+    inline const char* loc(const char* tr_text, const char* en_text) const {
+        return (m_language == "en") ? en_text : tr_text;
+    }
+    inline std::string loc(const std::string& tr_text, const std::string& en_text) const {
+        return (m_language == "en") ? en_text : tr_text;
+    }
+
     // F12 Streamer / Cinematic Mode
     bool is_streamer_mode() const { return m_streamer_mode; }
     void toggle_streamer_mode() {
         m_streamer_mode = !m_streamer_mode;
         m_streamer_toast_until_tick = GetTickCount64() + 2500;
         m_streamer_toast_text = m_streamer_mode 
-            ? "[YAYINCI MODU: AKTIF (Arayuz Gizlendi - F12)]"
-            : "[YAYINCI MODU: DEVRE DISI (Arayuz Gorunur - F12)]";
+            ? loc("[YAYINCI MODU: AKTIF (Arayuz Gizlendi - F12)]", "[STREAMER MODE: ACTIVE (UI Hidden - F12)]")
+            : loc("[YAYINCI MODU: DEVRE DISI (Arayuz Gorunur - F12)]", "[STREAMER MODE: DISABLED (UI Visible - F12)]");
     }
 
     // F3 Route Advisor / Mini-Map Tracking
@@ -299,6 +312,9 @@ private:
     // Disconnect / Kick Alert Toast State
     std::string m_disconnect_alert_text;
     uint64_t m_disconnect_alert_until_tick = 0;
+
+    // Localization
+    std::string m_language = "tr";
 };
 
 } // namespace TruckRoad
