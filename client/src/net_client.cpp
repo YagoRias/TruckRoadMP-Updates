@@ -2,6 +2,7 @@
 #include "vehicle_manager.hpp"
 #include "voice_chat.hpp"
 #include "sii_injector.hpp"
+#include "actor_injector.hpp"
 #include <cmath>
 #include <ctime>
 #include <iomanip>
@@ -297,6 +298,32 @@ void NetworkClient::send_admin_command(uint8_t action, uint64_t target_steam_id,
     pkt.target_player_id = target_player_id;
     pkt.duration_seconds = duration_sec;
     strncpy_s(pkt.reason, reason.c_str(), sizeof(pkt.reason) - 1);
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+}
+
+void NetworkClient::send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_t r, uint8_t g, uint8_t b,
+                                const std::vector<uint32_t>& accessories, const std::string& brand) {
+    if (!m_connected.load()) return;
+
+    PlayerTuningPacket pkt{};
+    pkt.magic = MAGIC_HEADER;
+    pkt.packet_type = static_cast<uint8_t>(PacketType::PlayerTuning);
+    pkt.player_id = m_local_player_id.load();
+    pkt.chassis_type = chassis_type;
+    pkt.cabin_type = cabin_type;
+    pkt.color_r = r;
+    pkt.color_g = g;
+    pkt.color_b = b;
+
+    uint8_t count = (std::min)(static_cast<uint8_t>(accessories.size()), static_cast<uint8_t>(MAX_TUNING_ACCESSORIES));
+    pkt.accessory_count = count;
+    for (uint8_t i = 0; i < count; ++i) {
+        pkt.accessory_ids[i] = accessories[i];
+    }
+    strncpy_s(pkt.truck_brand, brand.c_str(), sizeof(pkt.truck_brand) - 1);
 
     std::lock_guard<std::mutex> lock(m_send_mutex);
     sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
@@ -624,6 +651,9 @@ void NetworkClient::network_thread_func() {
                             }
                         }
                     }
+                } else if (type == static_cast<uint8_t>(PacketType::PlayerTuning) && bytes >= static_cast<int>(sizeof(PlayerTuningPacket))) {
+                    const auto* tuning = reinterpret_cast<const PlayerTuningPacket*>(buffer);
+                    ActorInjector::get().apply_tuning(*tuning);
                 }
             }
             from_len = sizeof(from);

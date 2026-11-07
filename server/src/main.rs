@@ -21,7 +21,7 @@ use spatial::SpatialGrid;
 use truckroad_shared::{
     AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
     HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
-    VoicePacket, MAGIC_HEADER, PROTOCOL_VERSION,
+    PlayerTuningPacket, VoicePacket, MAGIC_HEADER, PROTOCOL_VERSION,
 };
 use world::ServerWorld;
 
@@ -91,6 +91,8 @@ fn main() -> io::Result<()> {
     let tick_interval = Duration::from_micros(1_000_000 / config.tick_rate_hz as u64);
     let mut last_tick = Instant::now();
     let mut last_prune = Instant::now();
+    let mut last_status_write = Instant::now();
+    let server_start_time = Instant::now();
 
     while running.load(Ordering::SeqCst) {
         // 1. Drain incoming UDP packets with per-IP rate limiting
@@ -304,6 +306,12 @@ fn main() -> io::Result<()> {
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
                 db.prune_expired(now_unix);
+            }
+
+            // Periodic Status JSON dump every 2 seconds for Discord bot, Launcher & external monitors
+            if now.duration_since(last_status_write).as_secs() >= 2 {
+                last_status_write = now;
+                write_server_status_json(&config, &sessions, &accounts, &db, server_start_time.elapsed().as_secs());
             }
         }
 
@@ -815,6 +823,40 @@ fn handle_packet(
             }
         }
 
+        PacketType::PlayerTuning => {
+            if let Some(mut tuning) = PlayerTuningPacket::from_bytes(data) {
+                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                    tuning.player_id = player_id; // Guarantee authoritative ID
+
+                    // Anti-Crash Sanitization: clamp accessories to MAX_TUNING_ACCESSORIES (32)
+                    if tuning.accessory_count as usize > truckroad_shared::MAX_TUNING_ACCESSORIES {
+                        tuning.accessory_count = truckroad_shared::MAX_TUNING_ACCESSORIES as u8;
+                    }
+
+                    // Relay tuning to all other players in the sender's AOI bubble
+                    if let Some(player) = sessions.get_by_id(player_id) {
+                        let tuning_bytes = tuning.to_bytes();
+                        let aoi_sq = (config.aoi_radius_m as f64) * (config.aoi_radius_m as f64);
+                        let player_sync = player.last_sync;
+                        for other in sessions.iter() {
+                            if other.id != player_id {
+                                if let (Some(ps), Some(os)) = (player_sync, other.last_sync) {
+                                    let dx = os.pos_x - ps.pos_x;
+                                    let dy = os.pos_y - ps.pos_y;
+                                    let dz = os.pos_z - ps.pos_z;
+                                    if (dx * dx + dy * dy + dz * dz) <= aoi_sq {
+                                        let _ = socket.send_to(&tuning_bytes, other.addr);
+                                    }
+                                } else {
+                                    let _ = socket.send_to(&tuning_bytes, other.addr);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         _ => {}
     }
 }
@@ -901,5 +943,65 @@ mod ctrlc {
             let _ = f;
             Ok(())
         }
+    }
+}
+
+fn write_server_status_json(
+    config: &ServerConfig,
+    sessions: &SessionManager,
+    accounts: &AccountDatabase,
+    db: &BanDatabase,
+    uptime_sec: u64,
+) {
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let mut out = String::with_capacity(2048);
+    out.push_str("{\n");
+    out.push_str("  \"status\": \"online\",\n");
+    out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
+    out.push_str("  \"version\": \"v0.3.2\",\n");
+    out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
+    out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
+    out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));
+    out.push_str(&format!("  \"active_players_count\": {},\n", sessions.active_count()));
+    out.push_str(&format!("  \"max_players\": {},\n", config.max_players));
+    out.push_str(&format!("  \"registered_accounts_count\": {},\n", accounts.accounts.len()));
+    out.push_str(&format!("  \"active_bans_count\": {},\n", db.bans.len()));
+    out.push_str(&format!("  \"updated_at_unix\": {},\n", now_unix));
+    out.push_str("  \"active_players\": [\n");
+
+    let players: Vec<_> = sessions.iter().collect();
+    for (i, p) in players.iter().enumerate() {
+        let (speed_kph, pos_x, pos_y, pos_z, heading, truck_clean) = if let Some(ref s) = p.last_sync {
+            let truck_str = String::from_utf8_lossy(&s.truck_model_id);
+            (s.speed_kph, s.pos_x, s.pos_y, s.pos_z, s.heading, truck_str.trim_matches('\0').trim().to_string())
+        } else {
+            (0.0, 0.0, 0.0, 0.0, 0.0, "scania_s".to_string())
+        };
+
+        out.push_str("    {\n");
+        out.push_str(&format!("      \"id\": {},\n", p.id));
+        out.push_str(&format!("      \"name\": \"{}\",\n", p.name.replace('"', "\\\"")));
+        out.push_str(&format!("      \"steam_id\": {},\n", p.steam_id));
+        out.push_str(&format!("      \"speed_kph\": {:.1},\n", speed_kph));
+        out.push_str(&format!("      \"pos_x\": {:.2},\n", pos_x));
+        out.push_str(&format!("      \"pos_y\": {:.2},\n", pos_y));
+        out.push_str(&format!("      \"pos_z\": {:.2},\n", pos_z));
+        out.push_str(&format!("      \"heading\": {:.1},\n", heading));
+        out.push_str(&format!("      \"truck_model\": \"{}\"\n", truck_clean));
+        out.push_str("    }");
+        if i + 1 < players.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out.push_str("  ]\n}\n");
+
+    let _ = std::fs::write("server_status.json", &out);
+    if std::path::Path::new("server-deploy-vds").exists() {
+        let _ = std::fs::write("server-deploy-vds/server_status.json", &out);
     }
 }

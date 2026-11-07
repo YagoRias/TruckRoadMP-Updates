@@ -37,6 +37,7 @@ pub enum PacketType {
     AdminCommand      = 0x0B,
     WorldStateSync    = 0x0C,
     AiTrafficSync     = 0x0D,
+    PlayerTuning      = 0x0E,
     Unknown           = 0xFF,
 }
 
@@ -56,6 +57,7 @@ impl From<u8> for PacketType {
             0x0B => PacketType::AdminCommand,
             0x0C => PacketType::WorldStateSync,
             0x0D => PacketType::AiTrafficSync,
+            0x0E => PacketType::PlayerTuning,
             _ => PacketType::Unknown,
         }
     }
@@ -715,6 +717,62 @@ impl AiTrafficSyncPacket {
     }
 }
 
+// --------------------------------------------------------------------------
+// Player Tuning Packet (0x0E - Prism3D Chassis, Cabin, Paint, Accessories)
+// --------------------------------------------------------------------------
+pub const MAX_TUNING_ACCESSORIES: usize = 32;
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerTuningPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x0E (PlayerTuning)
+    pub player_id: u32,
+    pub chassis_type: u8,       // 0=4x2, 1=6x2, 2=6x4, 3=8x4
+    pub cabin_type: u8,         // 0=Normal/Day, 1=Highline/Sleeper, 2=Topline/XXL
+    pub color_r: u8,            // RGB Paint tint
+    pub color_g: u8,
+    pub color_b: u8,
+    pub accessory_count: u8,    // Clamped <= 32 for Anti-Crash safety
+    pub accessory_ids: [u32; MAX_TUNING_ACCESSORIES],
+    pub truck_brand: [u8; 16],  // e.g. "scania", "volvo", "mercedes"
+}
+
+impl PlayerTuningPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+        let packet_type = data[4];
+        if magic != MAGIC_HEADER || packet_type != (PacketType::PlayerTuning as u8) {
+            return None;
+        }
+
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            let dst = &mut pkt as *mut Self as *mut u8;
+            std::ptr::copy_nonoverlapping(data.as_ptr(), dst, Self::SIZE);
+        }
+        // Anti-Crash sanitization: clamp accessory count to MAX_TUNING_ACCESSORIES
+        if pkt.accessory_count as usize > MAX_TUNING_ACCESSORIES {
+            pkt.accessory_count = MAX_TUNING_ACCESSORIES as u8;
+        }
+        Some(pkt)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -916,6 +974,58 @@ mod tests {
         assert_eq!(legacy_parsed.player_name, "YAGOME");
         assert_eq!(legacy_parsed.steam_id, 76561198888313060);
         assert_eq!(legacy_parsed.session_ticket, "");
+    }
+
+    #[test]
+    fn test_player_tuning_packet_roundtrip_and_anticrash() {
+        assert_eq!(PacketType::PlayerTuning as u8, 0x0E);
+        assert_eq!(PacketType::from(0x0E), PacketType::PlayerTuning);
+        assert_eq!(PlayerTuningPacket::SIZE, 159);
+
+        let mut brand = [0u8; 16];
+        brand[..6].copy_from_slice(b"scania");
+
+        let mut accs = [0u32; MAX_TUNING_ACCESSORIES];
+        accs[0] = 101; // Bullbar
+        accs[1] = 205; // Roof Light Bar
+
+        let pkt = PlayerTuningPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::PlayerTuning as u8,
+            player_id: 42,
+            chassis_type: 2, // 6x4
+            cabin_type: 1,   // Highline
+            color_r: 220,
+            color_g: 38,
+            color_b: 38,
+            accessory_count: 2,
+            accessory_ids: accs,
+            truck_brand: brand,
+        };
+
+        let bytes = pkt.to_bytes();
+        let parsed = PlayerTuningPacket::from_bytes(&bytes).expect("Should deserialize tuning packet");
+        let pid = parsed.player_id;
+        let ctype = parsed.chassis_type;
+        let cabtype = parsed.cabin_type;
+        let r = parsed.color_r;
+        let g = parsed.color_g;
+        let b = parsed.color_b;
+        let acount = parsed.accessory_count;
+        let a0 = parsed.accessory_ids[0];
+        let a1 = parsed.accessory_ids[1];
+        let brand_slice = parsed.truck_brand;
+
+        assert_eq!(pid, 42);
+        assert_eq!(ctype, 2);
+        assert_eq!(cabtype, 1);
+        assert_eq!(r, 220);
+        assert_eq!(g, 38);
+        assert_eq!(b, 38);
+        assert_eq!(acount, 2);
+        assert_eq!(a0, 101);
+        assert_eq!(a1, 205);
+        assert_eq!(&brand_slice[..6], b"scania");
     }
 }
 

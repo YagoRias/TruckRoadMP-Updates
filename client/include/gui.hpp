@@ -100,6 +100,16 @@ public:
             : "[YAYINCI MODU: DEVRE DISI (Arayuz Gorunur - F12)]";
     }
 
+    // F3 Route Advisor / Mini-Map Tracking
+    bool is_f3_nav_visible() const { return m_f3_nav_visible; }
+    void cycle_f3_state() {
+        // Cycle: 0 (Nav map active) -> 1 (Trip/Job info) -> 2 (Minimap small) -> 3 (Advisor hidden)
+        m_f3_advisor_step = (m_f3_advisor_step + 1) % 4;
+        m_f3_nav_visible = (m_f3_advisor_step == 0 || m_f3_advisor_step == 2);
+    }
+    void set_f3_nav_visible(bool v) { m_f3_nav_visible = v; }
+    bool is_gps_auto_hide_enabled() const { return m_gps_auto_hide_on_f3; }
+
     // Disconnect / Kick Alert Toast
     void show_disconnect_alert(const std::string& reason) {
         m_disconnect_alert_text = reason;
@@ -262,7 +272,11 @@ private:
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;
     bool m_show_gps_player_dots = true;
+    bool m_f3_nav_visible = true;
+    bool m_gps_auto_hide_on_f3 = true;
+    int  m_f3_advisor_step = 0;
     float m_gps_range_m = 500.0f;
+    float m_gps_zoom_scale = 1.0f;
 
     // Zero-Lag High-FPS Cached Snapshots & Pre-allocated Buffers
     std::vector<RemotePlayer> m_cached_snapshot;

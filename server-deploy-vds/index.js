@@ -35,6 +35,13 @@ console.log(`============================================================`);
 console.log(`[VDS RUNNER] Starting TruckRoad Dedicated Server on port ${port}...`);
 console.log(`============================================================`);
 
+// Initialize Discord Bot & Automated Hourly Snapshot Backups in background
+try {
+  require('./bot.js');
+} catch (e) {
+  console.log('[VDS RUNNER] Bot init notice:', e.message);
+}
+
 const server = spawn(binPath, ['--port', port], {
   stdio: 'inherit',
   env: process.env

@@ -112,6 +112,7 @@ public:
     void send_chat(uint8_t channel, const std::string& message);
     void send_voice(const uint8_t* audio_payload, uint16_t length);
     void send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason);
+    void send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_t r, uint8_t g, uint8_t b, const std::vector<uint32_t>& accessories, const std::string& brand);
     void add_local_system_chat(const std::string& message);
 
     std::vector<RemotePlayer> get_players_snapshot(double local_x, double local_y, double local_z, float local_heading = 0.0f, float local_speed_kph = 0.0f);

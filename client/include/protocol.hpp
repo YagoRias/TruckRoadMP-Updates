@@ -40,6 +40,7 @@ enum class PacketType : uint8_t {
     AdminCommand      = 0x0B,
     WorldStateSync    = 0x0C,
     AiTrafficSync     = 0x0D,
+    PlayerTuning      = 0x0E,
     Unknown           = 0xFF
 };
 
@@ -188,6 +189,22 @@ struct AiTrafficSyncPacket {
     uint32_t server_tick;
     uint8_t  count;             // 0..16
     AiTrafficVehicleEntry vehicles[MAX_AI_TRAFFIC_PER_PACKET];
+};
+
+constexpr size_t MAX_TUNING_ACCESSORIES = 32;
+
+struct PlayerTuningPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x0E (PlayerTuning)
+    uint32_t player_id;
+    uint8_t  chassis_type;      // 0=4x2, 1=6x2, 2=6x4, 3=8x4
+    uint8_t  cabin_type;        // 0=Normal/Day, 1=Highline/Sleeper, 2=Topline/XXL
+    uint8_t  color_r;           // RGB Paint Tint
+    uint8_t  color_g;
+    uint8_t  color_b;
+    uint8_t  accessory_count;   // Anti-crash clamped <= 32
+    uint32_t accessory_ids[MAX_TUNING_ACCESSORIES]; // Accessory IDs
+    char     truck_brand[16];   // e.g. "scania", "volvo", "mercedes", "man", "daf"
 };
 
 #pragma pack(pop)

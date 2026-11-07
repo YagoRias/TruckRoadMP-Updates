@@ -288,6 +288,11 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     g_gui.toggle_streamer_mode();
                     return true;
                 }
+            } else if (wParam == VK_F3) {
+                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+                    g_gui.cycle_f3_state();
+                }
+                // Do not swallow; allow ETS2 to natively toggle its Route Advisor
             }
         } else if (uMsg == WM_KEYUP) {
             if (wParam == VK_TAB) {

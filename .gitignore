@@ -43,3 +43,7 @@ Desktop.ini
 accounts.json
 bin/accounts.json
 bans_and_roles.json
+server_status.json
+**/server_status.json
+backups/
+**/backups/

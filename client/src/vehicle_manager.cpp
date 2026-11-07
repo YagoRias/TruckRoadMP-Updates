@@ -1,4 +1,5 @@
 #include "vehicle_manager.hpp"
+#include "actor_injector.hpp"
 #include <cmath>
 #include <unordered_set>
 
@@ -9,11 +10,13 @@ void RemoteVehicleManager::initialize() {
     m_vehicles.clear();
     m_vehicles.reserve(256); // Zero-Lag: Pre-allocate actor pool to eliminate heap reallocations on 500m bubble entry
     m_next_slot_id = 100;
+    ActorInjector::get().initialize();
 }
 
 void RemoteVehicleManager::shutdown() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_vehicles.clear();
+    ActorInjector::get().shutdown();
 }
 
 void RemoteVehicleManager::spawn_vehicle(uint32_t player_id, uint64_t steam_id, const std::string& name,
@@ -35,7 +38,8 @@ void RemoteVehicleManager::spawn_vehicle(uint32_t player_id, uint64_t steam_id, 
     v.player_id = player_id;
     v.steam_id = steam_id;
     v.player_name = name.empty() ? ("Driver #" + std::to_string(player_id)) : name;
-    v.truck_model = truck_model.empty() ? "scania.s_2016" : truck_model;
+    std::string safe_model = ActorInjector::get().resolve_safe_model(truck_model);
+    v.truck_model = safe_model;
     v.is_ai_traffic = false;
     v.pos_x = x;
     v.pos_y = y;
@@ -148,6 +152,7 @@ void RemoteVehicleManager::despawn_vehicle(uint32_t player_id) {
     if (it != m_vehicles.end()) {
         m_vehicles.erase(it);
     }
+    ActorInjector::get().remove_tuning(player_id);
 }
 
 std::vector<RemoteVehicleState> RemoteVehicleManager::get_active_vehicles() {

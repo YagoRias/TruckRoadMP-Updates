@@ -2,6 +2,7 @@
 #include "vehicle_manager.hpp"
 #include "voice_chat.hpp"
 #include "sii_injector.hpp"
+#include "actor_injector.hpp"
 #include "imgui.h"
 
 #include <windows.h>
@@ -2063,7 +2064,14 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Checkbox("Oyuncu Pingi (ms) ve Sürat (km/s) Bilgisini Göster", &m_show_ping_speed);
                 ImGui::Checkbox("GPS Navigasyonunda Diğer Oyuncuları Göster (TruckersMP Stili)", &m_show_gps_player_dots);
                 if (m_show_gps_player_dots) {
+                    ImGui::Checkbox("F3 Route Advisor Kapalıyken Noktaları Otomatik Gizle", &m_gps_auto_hide_on_f3);
                     ImGui::SliderFloat("GPS Tarama ve Görünüm Menzili", &m_gps_range_m, 100.0f, 500.0f, "%.0f metre");
+                    ImGui::SliderFloat("GPS Harita Zoom Ölçeği (Hassas Kalibrasyon)", &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
+                    ImGui::Text("F3 Route Advisor Durumu: %s", m_f3_nav_visible ? "Açık (Mini Harita Aktif)" : "Kapalı / Gizli");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("F3 Durumunu Değiştir")) {
+                        m_f3_nav_visible = !m_f3_nav_visible;
+                    }
                 }
 
                 ImGui::EndTabItem();
@@ -2530,11 +2538,26 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             ImU32 wire_col = is_ghost ? IM_COL32(148, 163, 184, 180) : IM_COL32(56, 189, 248, 235);
             ImU32 fill_col = is_ghost ? IM_COL32(100, 116, 139, 40)  : IM_COL32(14, 165, 233, 55);
             float rear_len = (p.last_sync.flags & FLAG_TRAILER_ATTACHED) ? 13.5f : 4.2f;
+            float cab_height = 3.8f;
+
+            // Apply synchronized tuning if available
+            VehicleTuningData tuning;
+            if (ActorInjector::get().get_tuning(p.id, tuning)) {
+                if (!is_ghost) {
+                    wire_col = IM_COL32(tuning.color_r, tuning.color_g, tuning.color_b, 240);
+                    fill_col = IM_COL32(tuning.color_r, tuning.color_g, tuning.color_b, 55);
+                }
+                if (tuning.cabin_type == 2) cab_height = 4.05f; // Topline
+                else if (tuning.cabin_type == 0) cab_height = 3.45f; // Day/Normal
+                if (tuning.chassis_type >= 2 && !(p.last_sync.flags & FLAG_TRAILER_ATTACHED)) {
+                    rear_len = 5.2f; // Extended 6x4 / 8x4 long chassis
+                }
+            }
 
             DrawProjectedVehicle3DBox(
                 draw, center_x, center_y, fov_scale, screen_w, screen_h,
                 dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
-                1.28f, 3.8f, 3.4f, rear_len,
+                1.28f, cab_height, 3.4f, rear_len,
                 wire_col, fill_col, p.last_sync.flags
             );
         }
@@ -2614,6 +2637,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 
 void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (!m_show_gps_player_dots) return;
+    if (m_gps_auto_hide_on_f3 && !m_f3_nav_visible) return;
 
     const auto& players = m_cached_snapshot;
     const auto& ai_vehicles = m_cached_ai_snapshot;
@@ -2643,8 +2667,9 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     ImVec2 gps_center(gps_min.x + map_w * 0.5f, gps_min.y + map_h * 0.60f);
 
     float max_range = (m_gps_range_m > 50.0f) ? (std::min)(m_gps_range_m, 500.0f) : 500.0f;
-    // Map scaling: meters to pixels
-    float pixels_per_meter = (map_w * 0.46f) / max_range;
+    // Map scaling: meters to pixels (multiplied by user calibrated zoom scale)
+    float zoom_scale = (m_gps_zoom_scale > 0.1f) ? m_gps_zoom_scale : 1.0f;
+    float pixels_per_meter = ((map_w * 0.46f) / max_range) * zoom_scale;
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
 

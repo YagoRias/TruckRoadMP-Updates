@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "description": "TruckRoadMP DLC Proxy and LOD Fallback Manifest for zero-crash cross-player visibility",
+  "proxies": [
+    {
+      "dlc_id": "dlc_mighty_griffin",
+      "name": "Mighty Griffin Tuning Pack",
+      "fallback_mesh": "scania.s_2016",
+      "slots": ["bullbar", "roofgrill", "bottomgrill", "exhaust", "rear_bumper", "mudflaps"]
+    },
+    {
+      "dlc_id": "dlc_krone",
+      "name": "Krone Trailer Pack",
+      "fallback_mesh": "trailer.curtain_45",
+      "slots": ["chassis", "sideskirts", "wheels", "rear_bumper"]
+    },
+    {
+      "dlc_id": "dlc_schwarzmuller",
+      "name": "Schwarzmüller Trailer Pack",
+      "fallback_mesh": "trailer.curtain_45",
+      "slots": ["chassis", "sideskirts", "wheels", "cooling_unit"]
+    },
+    {
+      "dlc_id": "dlc_feldbinder",
+      "name": "Feldbinder Trailer Pack",
+      "fallback_mesh": "trailer.cistern",
+      "slots": ["tank", "chassis", "valves", "sideskirts"]
+    },
+    {
+      "dlc_id": "dlc_actros_tuning",
+      "name": "Actros Tuning Pack",
+      "fallback_mesh": "mercedes.actros_2014",
+      "slots": ["bullbar", "roofgrill", "sunshield", "exhaust"]
+    },
+    {
+      "dlc_id": "dlc_daf_tuning",
+      "name": "DAF Tuning Pack",
+      "fallback_mesh": "daf.xf_euro6",
+      "slots": ["bullbar", "roofgrill", "sideskirts", "rear_fenders"]
+    },
+    {
+      "dlc_id": "dlc_volvo_tuning",
+      "name": "FH Tuning Pack",
+      "fallback_mesh": "volvo.fh16_2012",
+      "slots": ["bullbar", "roofgrill", "lightbar", "exhaust"]
+    },
+    {
+      "dlc_id": "mod_external_cars",
+      "name": "External Passenger Cars (BMW, Skoda, Passat, Tofas)",
+      "fallback_mesh": "car.scout.sedan",
+      "slots": ["chassis", "body", "wheels", "interior"]
+    }
+  ]
+}
