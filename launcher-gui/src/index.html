@@ -626,12 +626,12 @@
       <!-- Login Form -->
       <form id="formLogin" onsubmit="handleLoginSubmit(event)" class="auth-form-body">
         <div class="auth-field-group">
-          <label>Kullanıcı Adı veya E-posta</label>
-          <input type="text" id="loginUsername" required autocomplete="username">
+          <label>Kullanıcı Adı veya E-posta <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+          <input type="text" id="loginUsername" required autocomplete="username" placeholder="Kullanıcı adınız veya kayıtlı e-postanız">
         </div>
         <div class="auth-field-group">
-          <label>Şifre</label>
-          <input type="password" id="loginPassword" required autocomplete="current-password">
+          <label>Şifre <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Şifreniz">
         </div>
         <div class="auth-form-options">
           <label class="remember-label">
@@ -657,19 +657,21 @@
 
         <div id="regFieldsGroup" class="reg-fields-group locked">
           <div class="auth-field-group">
-            <label>Sürücü Adı (Kullanıcı Adı)</label>
-            <input type="text" id="regUsername" required placeholder="Örn: YAGOME">
+            <label>Kullanıcı Adı <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="text" id="regUsername" required minlength="3" maxlength="20" placeholder="Örn: YAGOME (3-20 karakter)">
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Oyundaki resmi sürücü adınız olacaktır. (3-20 karakter, harf, rakam, alt çizgi, tire, nokta)</small>
           </div>
           <div class="auth-field-group">
-            <label>E-posta Adresi</label>
-            <input type="email" id="regEmail" required placeholder="ornek@mail.com">
+            <label>E-Posta Adresi <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
+            <input type="email" id="regEmail" required placeholder="ornek@domain.com">
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Hesap güvenliği ve kurtarma için geçerli e-posta adresi zorunludur.</small>
           </div>
           <div class="auth-field-group">
-            <label>Şifre Belirleyin</label>
+            <label>Şifre Belirleyin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
             <input type="password" id="regPassword" required minlength="6" placeholder="En az 6 karakter">
           </div>
           <div class="auth-field-group">
-            <label>Şifreyi Tekrar Girin</label>
+            <label>Şifreyi Tekrar Girin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
             <input type="password" id="regPasswordConfirm" required minlength="6" placeholder="Şifrenizi doğrulayın">
           </div>
           <button type="submit" class="btn-auth-submit" id="btnRegSubmit" disabled>

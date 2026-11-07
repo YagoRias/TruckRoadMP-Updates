@@ -1,0 +1,11 @@
+[package]
+name = "truckroad-core"
+version = "0.3.1"
+edition = "2021"
+
+[[bin]]
+name = "truckroad-auth"
+path = "src/main.rs"
+
+[dependencies]
+truckroad-shared = { path = "../shared" }

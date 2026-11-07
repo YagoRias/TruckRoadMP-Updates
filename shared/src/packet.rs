@@ -69,11 +69,12 @@ pub struct HandshakeRequest {
     pub protocol_version: u16,
     pub player_name: String, // Max 32 chars
     pub steam_id: u64,
+    pub session_ticket: String, // Max 128 chars (cryptographically signed)
 }
 
 impl HandshakeRequest {
     pub fn serialize(&self) -> Vec<u8> {
-        let mut buf = Vec::with_capacity(64);
+        let mut buf = Vec::with_capacity(175);
         buf.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
         buf.push(PacketType::HandshakeRequest as u8);
         buf.extend_from_slice(&self.protocol_version.to_le_bytes());
@@ -84,6 +85,13 @@ impl HandshakeRequest {
         let len = bytes.len().min(31);
         name_bytes[..len].copy_from_slice(&bytes[..len]);
         buf.extend_from_slice(&name_bytes);
+
+        let mut ticket_bytes = [0u8; 128];
+        let t_bytes = self.session_ticket.as_bytes();
+        let t_len = t_bytes.len().min(127);
+        ticket_bytes[..t_len].copy_from_slice(&t_bytes[..t_len]);
+        buf.extend_from_slice(&ticket_bytes);
+
         buf
     }
 
@@ -106,10 +114,23 @@ impl HandshakeRequest {
         let null_pos = name_slice.iter().position(|&c| c == 0).unwrap_or(32);
         let player_name = String::from_utf8_lossy(&name_slice[..null_pos]).trim().to_string();
 
+        let session_ticket = if data.len() > 47 {
+            let ticket_slice = if data.len() >= 47 + 128 {
+                &data[47..175]
+            } else {
+                &data[47..]
+            };
+            let null_t = ticket_slice.iter().position(|&c| c == 0).unwrap_or(ticket_slice.len());
+            String::from_utf8_lossy(&ticket_slice[..null_t]).trim().to_string()
+        } else {
+            String::new()
+        };
+
         Some(Self {
             protocol_version,
             player_name,
             steam_id,
+            session_ticket,
         })
     }
 }
@@ -125,6 +146,9 @@ pub enum HandshakeStatus {
     ServerFull = 2,
     Banned = 3,
     InvalidName = 4,
+    InvalidTicket = 5,
+    SteamMismatch = 6,
+    AccountHijackBlocked = 7,
 }
 
 #[derive(Debug, Clone)]
@@ -865,6 +889,33 @@ mod tests {
         let ax = ai_parsed.vehicles[0].pos_x;
         assert_eq!(aid, 900_001);
         assert!((ax - 12500.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_handshake_request_roundtrip_and_compat() {
+        let req = HandshakeRequest {
+            protocol_version: 1,
+            player_name: "YAGOME".to_string(),
+            steam_id: 76561198888313060,
+            session_ticket: "TRMP-V3-RUST-TICKET-TEST-12345".to_string(),
+        };
+
+        let bytes = req.serialize();
+        assert_eq!(bytes.len(), 175);
+
+        let parsed = HandshakeRequest::deserialize(&bytes).expect("Should deserialize full handshake request");
+        assert_eq!(parsed.protocol_version, 1);
+        assert_eq!(parsed.player_name, "YAGOME");
+        assert_eq!(parsed.steam_id, 76561198888313060);
+        assert_eq!(parsed.session_ticket, "TRMP-V3-RUST-TICKET-TEST-12345");
+
+        // Backward compatibility with legacy 47-byte handshake (bots/tests)
+        let legacy_bytes = &bytes[..47];
+        let legacy_parsed = HandshakeRequest::deserialize(legacy_bytes).expect("Should deserialize legacy 47-byte handshake");
+        assert_eq!(legacy_parsed.protocol_version, 1);
+        assert_eq!(legacy_parsed.player_name, "YAGOME");
+        assert_eq!(legacy_parsed.steam_id, 76561198888313060);
+        assert_eq!(legacy_parsed.session_ticket, "");
     }
 }
 

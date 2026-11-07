@@ -480,8 +480,12 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             uint16_t serverPort = 24699;
             std::string playerName = "Trucker_01";
             uint64_t steamId = 76561198000000000ULL;
+            std::string sessionTicket = "";
 
             HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+            if (!hMap) {
+                hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\TruckRoadMP_LaunchConfig");
+            }
             if (hMap) {
                 auto* pSession = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
                 if (pSession && pSession->magic == TRMP_MAGIC) {
@@ -489,25 +493,27 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                     if (pSession->server_host[0] != '\0') serverHost = pSession->server_host;
                     if (pSession->server_port > 0) serverPort = pSession->server_port;
                     if (pSession->steam_id != 0) steamId = pSession->steam_id;
+                    if (pSession->session_ticket[0] != '\0') sessionTicket = pSession->session_ticket;
                 }
                 if (pSession) UnmapViewOfFile(pSession);
                 CloseHandle(hMap);
             } else {
                 // Fallback to environment variables
-                char buf[128];
+                char buf[256];
                 if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
                 if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
                 if (GetEnvironmentVariableA("TRMP_SERVER_PORT", buf, sizeof(buf)) > 0) serverPort = static_cast<uint16_t>(std::atoi(buf));
                 if (GetEnvironmentVariableA("TRMP_STEAM_ID", buf, sizeof(buf)) > 0) steamId = std::strtoull(buf, nullptr, 10);
+                if (GetEnvironmentVariableA("TRMP_AUTH_TICKET", buf, sizeof(buf)) > 0) sessionTicket = buf;
             }
 
-            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort));
+            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort) + ", Ticket=" + (sessionTicket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
             g_gui.set_driver_name(playerName);
             g_gui.set_server_target(serverHost, serverPort);
             g_gui.set_telemetry_reader(&g_telemetry_reader);
 
-            // Connect to dedicated server with verified identity
-            bool netOk = g_net_client.start(serverHost, serverPort, playerName, steamId);
+            // Connect to dedicated server with verified identity and cryptographic ticket
+            bool netOk = g_net_client.start(serverHost, serverPort, playerName, steamId, sessionTicket);
             VoiceEngine::get().initialize(&g_net_client);
             HookLog(std::string("Network client start result: ") + (netOk ? "OK" : "FAILED"));
 

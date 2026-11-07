@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use config::ServerConfig;
-use db::{BanDatabase, BanEntry};
+use db::{AccountDatabase, BanDatabase, BanEntry};
 use rate_limiter::IpRateLimiter;
 use session::SessionManager;
 use spatial::SpatialGrid;
@@ -37,7 +37,7 @@ const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.0-stable                        ");
+    println!("                       v0.3.1-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -78,6 +78,13 @@ fn main() -> io::Result<()> {
     }
     println!("[INFO] Persistent Ban & Role Database loaded: {} active bans, {} staff roles", db.bans.len(), db.roles.len());
 
+    // Initialize Persistent Account Database (Driver Anti-Impersonation & Hijack Protection)
+    let mut accounts = AccountDatabase::new("accounts.json");
+    if let Err(e) = accounts.load_or_init() {
+        eprintln!("[WARN] Could not load accounts.json: {}", e);
+    }
+    println!("[INFO] Persistent Account Database loaded: {} registered drivers", accounts.accounts.len());
+
     // Initialize fast per-IP UDP rate limiter (180 pkts/s, 5 handshakes/s)
     let mut rate_limiter = IpRateLimiter::new(180, 5);
 
@@ -104,6 +111,7 @@ fn main() -> io::Result<()> {
                 &anticheat,
                 &zones,
                 &mut db,
+                &mut accounts,
                 &mut world,
             );
         }
@@ -316,6 +324,7 @@ fn handle_packet(
     anticheat: &anticheat::AntiCheatEngine,
     zones: &zones::ZoneRegistry,
     db: &mut BanDatabase,
+    accounts: &mut AccountDatabase,
     world: &mut ServerWorld,
 ) {
     if data.len() < 5 {
@@ -347,7 +356,7 @@ fn handle_packet(
 
                 let is_banned = db.is_banned(req.steam_id, now_unix).is_some();
 
-                let status = if req.protocol_version != PROTOCOL_VERSION {
+                let mut status = if req.protocol_version != PROTOCOL_VERSION {
                     println!(
                         "[REJECT OUTDATED] Player '{}' rejected with VersionMismatch (Client: {}, Server: {})",
                         req.player_name, req.protocol_version, PROTOCOL_VERSION
@@ -362,9 +371,40 @@ fn handle_packet(
                 } else if sessions.active_count() >= config.max_players {
                     println!("[REJECT FULL] Server is full ({}/{}). Rejected '{}'", sessions.active_count(), config.max_players, req.player_name);
                     HandshakeStatus::ServerFull
+                } else if req.player_name.trim().len() < 3 || req.player_name.trim().len() > 30 {
+                    println!("[REJECT NAME] Invalid player name length: '{}'", req.player_name);
+                    HandshakeStatus::InvalidName
                 } else {
                     HandshakeStatus::Ok
                 };
+
+                // Ultra-Secure Cryptographic Ticket & Anti-Impersonation Protection
+                if status == HandshakeStatus::Ok {
+                    if !req.session_ticket.is_empty() {
+                        if let Err(ticket_err) = truckroad_shared::crypto::verify_ticket(
+                            truckroad_shared::crypto::MASTER_SECRET,
+                            &req.session_ticket,
+                            req.steam_id,
+                            &req.player_name,
+                            300,
+                        ) {
+                            println!("[REJECT TICKET] Cryptographic ticket rejected for '{}' (SteamID: {}): {}", req.player_name, req.steam_id, ticket_err);
+                            status = HandshakeStatus::InvalidTicket;
+                        } else {
+                            println!("[AUTH-OK] Valid cryptographic ticket verified for '{}' (SteamID: {})", req.player_name, req.steam_id);
+                        }
+                    } else if !src_addr.ip().is_loopback() {
+                        println!("[REJECT NO-TICKET] Remote connection without cryptographic ticket rejected from {}: '{}' (SteamID: {})", src_addr, req.player_name, req.steam_id);
+                        status = HandshakeStatus::InvalidTicket;
+                    }
+
+                    if status == HandshakeStatus::Ok {
+                        if let Err(hijack_err) = accounts.register_or_update(req.steam_id, &req.player_name, "", now_unix) {
+                            println!("[REJECT HIJACK] {}", hijack_err);
+                            status = HandshakeStatus::AccountHijackBlocked;
+                        }
+                    }
+                }
 
                 let assigned_id = if status == HandshakeStatus::Ok {
                     sessions.register(src_addr, req.player_name.clone(), req.steam_id)

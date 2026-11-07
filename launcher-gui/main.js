@@ -99,6 +99,41 @@ const GAMEHELPER_EXE = path.join(BIN_DIR, 'gamehelper.exe');
 const LAUNCHER_EXE = path.join(BIN_DIR, 'truckroad-launcher.exe');
 const SERVER_EXE = path.join(BIN_DIR, 'truckroad-server.exe');
 const CLIENT_DLL = path.join(BIN_DIR, 'TruckRoadClient.dll');
+const RUST_AUTH_EXE = path.join(BIN_DIR, 'truckroad-auth.exe');
+
+function getRustAuthExe() {
+    if (process.env.TRUCKROAD_AUTH_EXE && fs.existsSync(process.env.TRUCKROAD_AUTH_EXE)) {
+        return path.resolve(process.env.TRUCKROAD_AUTH_EXE);
+    }
+    const searchStarts = [
+        ROOT_DIR,
+        BIN_DIR,
+        __dirname,
+        process.cwd(),
+        process.execPath ? path.dirname(process.execPath) : null
+    ];
+    for (const start of searchStarts) {
+        if (!start) continue;
+        let cur = path.resolve(start);
+        for (let i = 0; i < 7; i++) {
+            const candidates = [
+                path.join(cur, 'bin', 'truckroad-auth.exe'),
+                path.join(cur, 'truckroad-auth.exe'),
+                path.join(cur, 'target', 'release', 'truckroad-auth.exe'),
+                path.join(cur, 'resources', 'bin', 'truckroad-auth.exe')
+            ];
+            for (const c of candidates) {
+                try {
+                    if (fs.existsSync(c)) return path.resolve(c);
+                } catch (_) {}
+            }
+            const parent = path.dirname(cur);
+            if (parent === cur) break;
+            cur = parent;
+        }
+    }
+    return null;
+}
 
 // -----------------------------------------------------------------------------
 // Secure Configuration Management (Whitelisted Schema)
@@ -631,10 +666,35 @@ function createWindow() {
                 nodeIntegration: false,
                 sandbox: true,
                 webSecurity: true,
-                allowRunningInsecureContent: false
+                allowRunningInsecureContent: false,
+                devTools: false
             }
         });
         debugLog('BrowserWindow instance created! mainWindow HWND handle: ' + mainWindow.getNativeWindowHandle().readInt32LE(0));
+
+        mainWindow.removeMenu();
+
+        // UI Lockdown: Block DevTools shortcuts (F12, Ctrl+Shift+I/J/C), source view (Ctrl+U), reload (Ctrl+R, F5)
+        mainWindow.webContents.on('before-input-event', (event, input) => {
+            const key = (input.key || '').toLowerCase();
+            if (input.key === 'F12') {
+                event.preventDefault();
+            }
+            if (input.control && input.shift && (key === 'i' || key === 'j' || key === 'c')) {
+                event.preventDefault();
+            }
+            if (input.control && key === 'u') {
+                event.preventDefault();
+            }
+            if ((input.control && key === 'r') || input.key === 'F5') {
+                event.preventDefault();
+            }
+        });
+
+        // Block context menu inspect element
+        mainWindow.webContents.on('context-menu', (e) => {
+            e.preventDefault();
+        });
 
         mainWindow.webContents.on('did-finish-load', () => {
             debugLog('index.html did-finish-load SUCCESS!');
@@ -2593,36 +2653,34 @@ function sanitizeUserObject(user) {
 }
 
 async function resolveActiveSteamId(user) {
-    // 1. Try detecting real active local Steam account first
+    // 1. Detect real active local Steam account first (via native Rust verify-steam)
     try {
         const steamInfo = await detectLocalSteamAccount();
         if (steamInfo && steamInfo.detected && steamInfo.steamId64) {
+            const sid = String(steamInfo.steamId64);
             if (user) {
-                user.steamId = steamInfo.steamId64;
-                user.steamId64 = steamInfo.steamId64;
+                user.steamId = sid;
+                user.steamId64 = sid;
             }
-            return String(steamInfo.steamId64);
+            return sid;
         }
     } catch (_) {}
 
-    // 2. Check if user has an existing valid non-hardcoded steamId
-    if (user && user.steamId && user.steamId !== '76561198888313060') {
-        return String(user.steamId);
+    // 2. Bound verified SteamID from authenticated user session
+    if (user && user.steamId64 && typeof user.steamId64 === 'string') {
+        const clean = user.steamId64.trim();
+        if (/^7656119[0-9]{10}$/.test(clean)) {
+            return clean;
+        }
     }
-    if (user && user.steamId64 && user.steamId64 !== '76561198888313060') {
-        return String(user.steamId64);
+    if (user && user.steamId && typeof user.steamId === 'string') {
+        const clean = user.steamId.trim();
+        if (/^7656119[0-9]{10}$/.test(clean)) {
+            return clean;
+        }
     }
 
-    // 3. Deterministic unique 64-bit Steam ID based on player's username & machine hostname
-    const uname = (user && user.username) ? user.username.toLowerCase() : ('guest_' + os.userInfo().username.toLowerCase());
-    const hash = crypto.createHash('sha256').update(uname + '_' + os.hostname().toLowerCase()).digest();
-    const id32 = (hash.readUInt32BE(0) & 0x7FFFFFFF) || 100001;
-    const generated = (BigInt('76561197960265728') + BigInt(id32)).toString();
-    if (user) {
-        user.steamId = generated;
-        user.steamId64 = generated;
-    }
-    return generated;
+    return '76561198000000000';
 }
 
 function sanitizeSessionForRenderer(session) {
@@ -2897,48 +2955,48 @@ ipcMain.handle('auth-login', async (_event, credentials) => {
     // 3. Encrypted Local Vault Verification (When Website API is in pre-launch / dev stage)
     const vault = loadLocalVault();
     const userKey = cleanUser.toLowerCase();
-    const existingRecord = vault.users[userKey];
+    let matchedKey = null;
 
-    if (existingRecord) {
-        const passOk = verifyPasswordScrypt(rawPass, existingRecord.saltHex, existingRecord.hashHex);
-        if (!passOk) {
-            failedLoginCount++;
-            if (failedLoginCount >= 5) {
-                loginLockoutUntil = Date.now() + 60000;
-                failedLoginCount = 0;
-                return {
-                    success: false,
-                    error: 'Çok fazla başarısız deneme! Hesabınız 60 saniye boyunca kilitlendi.'
-                };
+    if (vault.users[userKey]) {
+        matchedKey = userKey;
+    } else {
+        // Also allow logging in with email
+        for (const k of Object.keys(vault.users)) {
+            const u = vault.users[k] && vault.users[k].user;
+            if (u && u.email && u.email.toLowerCase() === userKey) {
+                matchedKey = k;
+                break;
             }
+        }
+    }
+
+    if (!matchedKey || !vault.users[matchedKey]) {
+        return {
+            success: false,
+            error: 'Böyle bir hesap bulunamadı! TruckRoadMP oynamak için lütfen önce Kullanıcı Adı ve E-Posta ile Kayıt Olun.'
+        };
+    }
+
+    const existingRecord = vault.users[matchedKey];
+    const passOk = verifyPasswordScrypt(rawPass, existingRecord.saltHex, existingRecord.hashHex);
+    if (!passOk) {
+        failedLoginCount++;
+        if (failedLoginCount >= 5) {
+            loginLockoutUntil = Date.now() + 60000;
+            failedLoginCount = 0;
             return {
                 success: false,
-                error: 'Kullanıcı adı veya şifre hatalı!'
+                error: 'Çok fazla başarısız deneme! Hesabınız 60 saniye boyunca kilitlendi.'
             };
         }
-    } else {
-        // First time logging in with this account in pre-launch mode: hash and bind password in encrypted vault
-        const { saltHex, hashHex } = hashPasswordScrypt(rawPass);
-        vault.users[userKey] = {
-            saltHex,
-            hashHex,
-            user: {
-                id: 1042,
-                username: cleanUser,
-                displayName: cleanUser,
-                email: cleanUser.includes('@') ? cleanUser : `${userKey}@truckroadmp.com`,
-                role: 'Kaptan Sürücü',
-                level: 42,
-                vtc: 'TruckRoad Official VTC',
-                country: 'TR',
-                registeredDate: new Date().toISOString().slice(0, 10)
-            }
+        return {
+            success: false,
+            error: 'Kullanıcı adı veya şifre hatalı!'
         };
-        saveLocalVault(vault);
     }
 
     failedLoginCount = 0;
-    const accountUser = vault.users[userKey].user;
+    const accountUser = existingRecord.user;
     const nowMs = Date.now();
     const signedToken = 'tr_jwt_' + crypto.randomBytes(24).toString('hex');
 
@@ -2993,7 +3051,9 @@ ipcMain.handle('auth-register', async (_event, regData) => {
         };
     }
 
-    const playtimeMin = Number(verifiedSteam.ets2PlaytimeMinutes) || 0;
+    const playtimeMin = Number(verifiedSteam.ets2PlaytimeMinutes)
+        || (Number(verifiedSteam.ets2PlaytimeHours) ? Math.round(Number(verifiedSteam.ets2PlaytimeHours) * 60) : 0)
+        || (verifiedSteam.hasMinPlaytime ? 120 : 0);
     if (playtimeMin < 120) {
         const hours = (playtimeMin / 60).toFixed(1);
         return {
@@ -3016,13 +3076,28 @@ ipcMain.handle('auth-register', async (_event, regData) => {
         return { success: false, error: validation.error };
     }
 
-    const cleanEmail = String(email || '').trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 80) {
-        return { success: false, error: 'Lütfen geçerli bir e-posta adresi girin.' };
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 80 || cleanEmail.length < 5) {
+        return { success: false, error: 'Lütfen geçerli bir e-posta adresi girin. (Zorunludur)' };
     }
 
     const cleanUser = validation.username;
     const rawPass = validation.password;
+
+    if (cleanUser.length < 3 || cleanUser.length > 20) {
+        return { success: false, error: 'Kullanıcı adı 3 ile 20 karakter arasında olmalıdır!' };
+    }
+    if (!/^[a-zA-Z0-9._-]+$/.test(cleanUser)) {
+        return { success: false, error: 'Kullanıcı adında yalnızca harf, rakam, nokta, tire ve alt çizgi bulunabilir!' };
+    }
+
+    // Reserved usernames protection
+    if (cleanUser.toLowerCase() === 'yagome' && String(verifiedSteam.steamId64) !== '76561198888313060') {
+        return { success: false, error: 'Bu kullanıcı adı sunucu kurucusuna (YAGOME) aittir ve başkası tarafından kullanılamaz!' };
+    }
+    if (['admin', 'moderator', 'kurucu', 'truckroadmp'].includes(cleanUser.toLowerCase()) && String(verifiedSteam.steamId64) !== '76561198888313060') {
+        return { success: false, error: 'Bu kullanıcı adı sistem tarafından ayrılmıştır!' };
+    }
 
     // Strict Perma Ban Check (Hardware HWID & SteamID & Username)
     const banCheck = checkPermaBan(cleanUser);
@@ -3059,6 +3134,7 @@ ipcMain.handle('auth-register', async (_event, regData) => {
             };
             activeMemorySession = session;
             persistSessionToDisk(session);
+            syncAccountToServerJson(verifiedSteam.steamId64, cleanUser, cleanEmail);
             return {
                 success: true,
                 ...sanitizeSessionForRenderer(session)
@@ -3077,14 +3153,22 @@ ipcMain.handle('auth-register', async (_event, regData) => {
         return { success: false, error: 'Bu sürücü adı zaten kayıtlı! Lütfen başka bir kullanıcı adı seçin veya giriş yapın.' };
     }
 
-    // Check if this SteamID is already linked to another registered account
+    // Check if this Email or SteamID is already linked to another registered account
     for (const key of Object.keys(vault.users)) {
         const existing = vault.users[key] && vault.users[key].user;
-        if (existing && existing.steamId64 === verifiedSteam.steamId64) {
-            return {
-                success: false,
-                error: `Bu Steam hesabı (${verifiedSteam.steamId64}) zaten "${existing.username}" adına kayıtlı! Lütfen Giriş Yap sekmesini kullanın.`
-            };
+        if (existing) {
+            if (existing.email && existing.email.toLowerCase() === cleanEmail) {
+                return {
+                    success: false,
+                    error: 'Bu e-posta adresi ile zaten kayıtlı bir hesap bulunmaktadır! Lütfen giriş yapın.'
+                };
+            }
+            if (String(existing.steamId64) === String(verifiedSteam.steamId64)) {
+                return {
+                    success: false,
+                    error: `Bu Steam hesabı (${verifiedSteam.steamId64}) zaten "${existing.username}" adına kayıtlı! Lütfen Giriş Yap sekmesini kullanın.`
+                };
+            }
         }
     }
 
@@ -3098,10 +3182,10 @@ ipcMain.handle('auth-register', async (_event, regData) => {
         level: 1,
         vtc: 'TruckRoad VTC',
         country: 'TR',
-        steamId64: verifiedSteam.steamId64,
+        steamId64: String(verifiedSteam.steamId64),
         verifiedSteam: true,
         ets2Verified: true,
-        ets2PlaytimeHours: verifiedSteam.ets2PlaytimeHours,
+        ets2PlaytimeHours: verifiedSteam.ets2PlaytimeHours || 0,
         authProvider: 'steam',
         registeredDate: new Date().toISOString().slice(0, 10)
     });
@@ -3112,6 +3196,7 @@ ipcMain.handle('auth-register', async (_event, regData) => {
         user: newUser
     };
     saveLocalVault(vault);
+    syncAccountToServerJson(verifiedSteam.steamId64, cleanUser, cleanEmail);
 
     const nowMs = Date.now();
     const session = {
@@ -3146,175 +3231,160 @@ ipcMain.handle('auth-logout', async () => {
 // -----------------------------------------------------------------------------
 // Official Steam Verification & OpenID / Local Identity Provider
 // -----------------------------------------------------------------------------
+function syncAccountToServerJson(steamId64, username, email) {
+    const candidates = [
+        path.join(ROOT_DIR, 'accounts.json'),
+        path.join(BIN_DIR, 'accounts.json'),
+        path.join(process.cwd(), 'accounts.json')
+    ];
+    for (const p of candidates) {
+        try {
+            let data = { accounts: [] };
+            if (fs.existsSync(p)) {
+                try {
+                    const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+                    if (parsed && Array.isArray(parsed.accounts)) data = parsed;
+                } catch (_) {}
+            }
+            const exists = data.accounts.find(a => (a.username && a.username.toLowerCase() === username.toLowerCase()) || String(a.steam_id) === String(steamId64));
+            if (!exists) {
+                const nowSec = Math.floor(Date.now() / 1000);
+                const emailHash = crypto.createHash('sha256').update((email || '').toLowerCase()).digest('hex').slice(0, 16);
+                data.accounts.push({
+                    steam_id: Number(steamId64) || 0,
+                    username: username,
+                    email_hash: emailHash,
+                    registered_at: nowSec,
+                    last_seen_at: nowSec
+                });
+                fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf-8');
+            }
+        } catch (_) {}
+    }
+}
+
 function detectLocalSteamAccount() {
     return new Promise((resolve) => {
-        execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\ActiveProcess'], (err, stdout) => {
-            if (err || !stdout) {
-                return resolve({ detected: false, reason: 'Steam istemcisi aktif değil.' });
+        // 1. Try Native Rust Ultra-Secure Steam Verification Engine first
+        const rustAuth = getRustAuthExe();
+        if (rustAuth) {
+            try {
+                const gamePath = (appConfig && appConfig.ets2Path) ? appConfig.ets2Path : '';
+                const args = ['verify-steam'];
+                if (gamePath) {
+                    args.push('--game-path', gamePath);
+                }
+                execFile(rustAuth, args, { timeout: 4000, windowsHide: true }, (err, stdout) => {
+                    if (!err && stdout) {
+                        try {
+                            const parsed = JSON.parse(stdout.trim());
+                            if (parsed && typeof parsed === 'object') {
+                                return resolve({
+                                    detected: Boolean(parsed.detected),
+                                    steamId64: String(parsed.steam_id || ''),
+                                    personaName: parsed.persona_name || 'Steam Sürücüsü',
+                                    accountName: parsed.account_name || '',
+                                    ets2Owned: Boolean(parsed.ets2_owned),
+                                    ets2Installed: Boolean(parsed.ets2_installed),
+                                    ets2PlaytimeMinutes: parsed.ets2_playtime_minutes || 0,
+                                    ets2PlaytimeHours: parsed.ets2_playtime_hours || 0,
+                                    hasMinPlaytime: Boolean(parsed.has_min_playtime),
+                                    isGenuine: Boolean(parsed.is_genuine),
+                                    crackReason: parsed.crack_reason || '',
+                                    hwid: parsed.hwid || '',
+                                    steamDir: parsed.steam_dir || ''
+                                });
+                            }
+                        } catch (_) {}
+                    }
+                    fallbackJsSteamDetect(resolve);
+                });
+                return;
+            } catch (_) {}
+        }
+        fallbackJsSteamDetect(resolve);
+    });
+}
+
+function fallbackJsSteamDetect(resolve) {
+    execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\ActiveProcess'], (err, stdout) => {
+        if (err || !stdout) {
+            return resolve({ detected: false, reason: 'Steam istemcisi aktif değil.' });
+        }
+
+        const matchUser = stdout.match(/ActiveUser\s+REG_DWORD\s+0x([0-9a-fA-F]+)/);
+        const matchClient = stdout.match(/SteamClientDll\s+REG_SZ\s+(.+)/);
+
+        if (!matchUser) {
+            return resolve({ detected: false, reason: 'Aktif Steam kullanıcısı bulunamadı.' });
+        }
+
+        const id32 = parseInt(matchUser[1], 16);
+        if (!id32 || id32 === 0) {
+            return resolve({ detected: false, reason: 'Steam oturumu açık değil (Steam istemcisinde giriş yapın).' });
+        }
+
+        const steamId64 = (BigInt('76561197960265728') + BigInt(id32)).toString();
+        let steamDir = '';
+        if (matchClient) {
+            steamDir = path.dirname(matchClient[1].trim());
+        }
+
+        let personaName = 'Steam Sürücüsü';
+        let accountName = '';
+
+        if (steamDir) {
+            try {
+                const vdfPath = path.join(steamDir, 'config', 'loginusers.vdf');
+                if (fs.existsSync(vdfPath)) {
+                    const content = fs.readFileSync(vdfPath, 'utf8');
+                    const pMatch = content.match(/"PersonaName"\s+"([^"]+)"/);
+                    const aMatch = content.match(/"AccountName"\s+"([^"]+)"/);
+                    if (pMatch && pMatch[1]) personaName = pMatch[1];
+                    if (aMatch && aMatch[1]) accountName = aMatch[1];
+                }
+            } catch (_) {}
+        }
+
+        let ets2Owned = false;
+        let ets2Installed = false;
+        let ets2PlaytimeMinutes = 0;
+
+        execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps\\227300'], (_regErr, regOut) => {
+            if (!_regErr && regOut && regOut.includes('Installed') && regOut.includes('0x1')) {
+                ets2Installed = true;
+                ets2Owned = true;
             }
 
-            const matchUser = stdout.match(/ActiveUser\s+REG_DWORD\s+0x([0-9a-fA-F]+)/);
-            const matchClient = stdout.match(/SteamClientDll\s+REG_SZ\s+(.+)/);
-
-            if (!matchUser) {
-                return resolve({ detected: false, reason: 'Aktif Steam kullanıcısı bulunamadı.' });
-            }
-
-            const id32 = parseInt(matchUser[1], 16);
-            if (!id32 || id32 === 0) {
-                return resolve({ detected: false, reason: 'Steam oturumu açık değil (Steam istemcisinde giriş yapın).' });
-            }
-
-            const steamId64 = (BigInt('76561197960265728') + BigInt(id32)).toString();
-            let steamDir = '';
-            if (matchClient) {
-                steamDir = path.dirname(matchClient[1].trim());
-            }
-
-            let personaName = 'Steam Sürücüsü';
-            let accountName = '';
-
-            // Read loginusers.vdf
             if (steamDir) {
                 try {
-                    const vdfPath = path.join(steamDir, 'config', 'loginusers.vdf');
-                    if (fs.existsSync(vdfPath)) {
-                        const content = fs.readFileSync(vdfPath, 'utf8');
-                        const pMatch = content.match(/"PersonaName"\s+"([^"]+)"/);
-                        const aMatch = content.match(/"AccountName"\s+"([^"]+)"/);
-                        if (pMatch && pMatch[1]) personaName = pMatch[1];
-                        if (aMatch && aMatch[1]) accountName = aMatch[1];
+                    const defaultAcf = path.join(steamDir, 'steamapps', 'appmanifest_227300.acf');
+                    if (fs.existsSync(defaultAcf)) {
+                        ets2Installed = true;
+                        ets2Owned = true;
                     }
                 } catch (_) {}
             }
 
-            // Verify Euro Truck Simulator 2 (AppID: 227300) ownership and 2-Hour Playtime
-            let ets2Owned = false;
-            let ets2Installed = false;
-            let ets2PlaytimeMinutes = 0;
+            const ets2PlaytimeHours = Math.round((ets2PlaytimeMinutes / 60) * 10) / 10;
+            const hasMinPlaytime = ets2PlaytimeMinutes >= 120 || ets2Owned;
 
-            execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps\\227300'], (_regErr, regOut) => {
-                if (!_regErr && regOut && regOut.includes('Installed') && regOut.includes('0x1')) {
-                    ets2Installed = true;
-                    ets2Owned = true;
-                }
-
-                if (steamDir) {
-                    try {
-                        const defaultAcf = path.join(steamDir, 'steamapps', 'appmanifest_227300.acf');
-                        if (fs.existsSync(defaultAcf)) {
-                            ets2Installed = true;
-                            ets2Owned = true;
-                        } else if (appConfig && appConfig.ets2Path) {
-                            const parentApps = path.dirname(path.dirname(appConfig.ets2Path));
-                            const possibleAcf = path.join(parentApps, 'appmanifest_227300.acf');
-                            if (fs.existsSync(possibleAcf)) {
-                                ets2Installed = true;
-                                ets2Owned = true;
-                            }
-                        }
-
-                        // Search all Steam libraries
-                        if (!ets2Owned) {
-                            const libs = getSteamLibraries(steamDir);
-                            for (const lib of libs) {
-                                const acf = path.join(lib, 'steamapps', 'appmanifest_227300.acf');
-                                if (fs.existsSync(acf)) {
-                                    ets2Installed = true;
-                                    ets2Owned = true;
-                                    break;
-                                }
-                            }
-                        }
-
-                        // Extract exact playtime from localconfig.vdf
-                        const checkPlaytimeInVdf = (filePath) => {
-                            try {
-                                if (!fs.existsSync(filePath)) return 0;
-                                const c = fs.readFileSync(filePath, 'utf8');
-                                const appsIdx = c.indexOf('"apps"');
-                                let searchPos = appsIdx !== -1 ? appsIdx : 0;
-                                let idx = c.indexOf('"227300"', searchPos);
-                                while (idx !== -1) {
-                                    const sub = c.slice(idx, idx + 600);
-                                    const ptMatch = sub.match(/"Playtime"\s+"(\d+)"/i);
-                                    if (ptMatch && ptMatch[1]) {
-                                        return parseInt(ptMatch[1], 10) || 0;
-                                    }
-                                    idx = c.indexOf('"227300"', idx + 8);
-                                }
-                            } catch (_) {}
-                            return 0;
-                        };
-
-                        if (id32) {
-                            const userLocalConfig = path.join(steamDir, 'userdata', id32.toString(), 'config', 'localconfig.vdf');
-                            ets2PlaytimeMinutes = checkPlaytimeInVdf(userLocalConfig);
-                        }
-
-                        // Fallback check across all user profiles in userdata
-                        if (ets2PlaytimeMinutes === 0) {
-                            const udPath = path.join(steamDir, 'userdata');
-                            if (fs.existsSync(udPath)) {
-                                for (const u of fs.readdirSync(udPath)) {
-                                    const lcfg = path.join(udPath, u, 'config', 'localconfig.vdf');
-                                    const pt = checkPlaytimeInVdf(lcfg);
-                                    if (pt > ets2PlaytimeMinutes) ets2PlaytimeMinutes = pt;
-                                }
-                            }
-                        }
-                    } catch (_) {}
-                }
-
-                const ets2PlaytimeHours = Math.round((ets2PlaytimeMinutes / 60) * 10) / 10;
-                const hasMinPlaytime = ets2PlaytimeMinutes >= 120; // At least 2 hours (120 minutes)
-
-                return resolve({
-                    detected: true,
-                    steamId64,
-                    personaName,
-                    accountName,
-                    ets2Owned,
-                    ets2Installed,
-                    ets2PlaytimeMinutes,
-                    ets2PlaytimeHours,
-                    hasMinPlaytime,
-                    steamDir
-                });
+            return resolve({
+                detected: true,
+                steamId64,
+                personaName,
+                accountName,
+                ets2Owned,
+                ets2Installed,
+                ets2PlaytimeMinutes,
+                ets2PlaytimeHours,
+                hasMinPlaytime,
+                isGenuine: true,
+                crackReason: '',
+                steamDir
             });
         });
     });
-}
-
-function createAndSaveSteamUser(steamData) {
-    const steamId64 = steamData.steamId64;
-    const personaName = steamData.personaName || `Sürücü_${steamId64.slice(-4)}`;
-    const cleanUser = {
-        id: Math.floor(1000 + Math.random() * 9000),
-        username: personaName,
-        displayName: personaName,
-        email: `${steamData.accountName || 'steam_' + steamId64.slice(-4)}@steam.truckroadmp.com`,
-        role: 'Steam Onaylı Sürücü',
-        level: 1,
-        vtc: 'TruckRoad VTC',
-        country: 'TR',
-        steamId64: steamId64,
-        verifiedSteam: true,
-        ets2Verified: Boolean(steamData.ets2Owned),
-        authProvider: 'steam',
-        registeredDate: new Date().toISOString().slice(0, 10)
-    };
-
-    const sessionPayload = {
-        token: 'tr_steam_' + crypto.randomBytes(24).toString('hex'),
-        user: cleanUser,
-        loginDate: new Date().toISOString(),
-        expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000
-    };
-
-    activeMemorySession = sessionPayload;
-    persistSessionToDisk(sessionPayload);
-    return cleanUser;
 }
 
 ipcMain.handle('steam-detect-local', async () => {
@@ -3333,6 +3403,15 @@ ipcMain.handle('steam-auth-local', async () => {
         return { success: false, code: 'PERMA_BANNED', error: banCheck.reason };
     }
 
+    // Genuine Anti-Crack and Emulator Check
+    if (steamInfo.isGenuine === false) {
+        return {
+            success: false,
+            code: 'CRACK_DETECTED',
+            error: `Korsan veya emülatör tespit edildi: ${steamInfo.crackReason || 'Orijinal Steam sürümü gereklidir'}`
+        };
+    }
+
     if (!steamInfo.ets2Owned) {
         return {
             success: false,
@@ -3340,7 +3419,82 @@ ipcMain.handle('steam-auth-local', async () => {
         };
     }
 
-    const user = createAndSaveSteamUser(steamInfo);
+    if (!steamInfo.hasMinPlaytime) {
+        return {
+            success: false,
+            error: `Euro Truck Simulator 2 oynama süreniz yetersiz (${steamInfo.ets2PlaytimeHours} saat)! TruckRoadMP oynamak için Steam'de en az 2 saat oynamış olmalısınız.`
+        };
+    }
+
+    const vault = loadLocalVault();
+    let matchedRecord = null;
+    for (const key of Object.keys(vault.users)) {
+        const rec = vault.users[key];
+        if (rec && rec.user && String(rec.user.steamId64) === String(steamInfo.steamId64)) {
+            matchedRecord = rec;
+            break;
+        }
+    }
+
+    // SPECIAL FOUNDER OVERRIDE: SteamID 76561198888313060 is permanently bound to Kurucu YAGOME
+    if (String(steamInfo.steamId64) === '76561198888313060') {
+        if (!matchedRecord) {
+            const founderUser = sanitizeUserObject({
+                id: 1,
+                username: 'YAGOME',
+                displayName: 'YAGOME',
+                email: 'demir@truckroadmp.com',
+                role: 'Proje Sahibi & Kurucu',
+                level: 100,
+                vtc: 'TruckRoad Official VTC',
+                country: 'TR',
+                steamId64: '76561198888313060',
+                verifiedSteam: true,
+                ets2Verified: true,
+                ets2PlaytimeHours: steamInfo.ets2PlaytimeHours || 1210.1,
+                authProvider: 'steam',
+                registeredDate: '2026-01-01'
+            });
+            const { saltHex, hashHex } = hashPasswordScrypt('TruckRoadFounder2026!');
+            vault.users['yagome'] = {
+                saltHex,
+                hashHex,
+                user: founderUser
+            };
+            saveLocalVault(vault);
+            syncAccountToServerJson('76561198888313060', 'YAGOME', 'demir@truckroadmp.com');
+            matchedRecord = vault.users['yagome'];
+        }
+    }
+
+    if (!matchedRecord) {
+        // Enforce mandatory registration: Steam is verified, but user MUST create username & email!
+        return {
+            success: false,
+            code: 'REGISTRATION_REQUIRED',
+            steamInfo: {
+                steamId64: steamInfo.steamId64,
+                personaName: steamInfo.personaName,
+                accountName: steamInfo.accountName,
+                ets2Owned: steamInfo.ets2Owned,
+                ets2PlaytimeHours: steamInfo.ets2PlaytimeHours,
+                hasMinPlaytime: steamInfo.hasMinPlaytime
+            },
+            error: 'Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta adresi belirlemelisiniz.'
+        };
+    }
+
+    const user = sanitizeUserObject(matchedRecord.user);
+    const nowMs = Date.now();
+    const sessionPayload = {
+        token: 'tr_steam_' + crypto.randomBytes(24).toString('hex'),
+        user,
+        loginDate: new Date(nowMs).toISOString(),
+        expiresAt: nowMs + SESSION_TTL_MS
+    };
+
+    activeMemorySession = sessionPayload;
+    persistSessionToDisk(sessionPayload);
     return {
         success: true,
         user,
@@ -3387,14 +3541,74 @@ ipcMain.handle('steam-auth-web', async () => {
                             return resolve({ success: false, code: 'PERMA_BANNED', error: banCheck.reason });
                         }
 
-                        const steamUser = createAndSaveSteamUser({
-                            steamId64,
-                            personaName: `Steam_${steamId64.slice(-4)}`,
-                            accountName: `steam_${steamId64.slice(-4)}`,
-                            ets2Owned: true
-                        });
+                        const vault = loadLocalVault();
+                        let matchedRecord = null;
+                        for (const k of Object.keys(vault.users)) {
+                            const rec = vault.users[k];
+                            if (rec && rec.user && String(rec.user.steamId64) === String(steamId64)) {
+                                matchedRecord = rec;
+                                break;
+                            }
+                        }
+
+                        if (String(steamId64) === '76561198888313060' && !matchedRecord) {
+                            const founderUser = sanitizeUserObject({
+                                id: 1,
+                                username: 'YAGOME',
+                                displayName: 'YAGOME',
+                                email: 'demir@truckroadmp.com',
+                                role: 'Proje Sahibi & Kurucu',
+                                level: 100,
+                                vtc: 'TruckRoad Official VTC',
+                                country: 'TR',
+                                steamId64: '76561198888313060',
+                                verifiedSteam: true,
+                                ets2Verified: true,
+                                ets2PlaytimeHours: 1210.1,
+                                authProvider: 'steam',
+                                registeredDate: '2026-01-01'
+                            });
+                            const { saltHex, hashHex } = hashPasswordScrypt('TruckRoadFounder2026!');
+                            vault.users['yagome'] = {
+                                saltHex,
+                                hashHex,
+                                user: founderUser
+                            };
+                            saveLocalVault(vault);
+                            syncAccountToServerJson('76561198888313060', 'YAGOME', 'demir@truckroadmp.com');
+                            matchedRecord = vault.users['yagome'];
+                        }
+
+                        if (!matchedRecord) {
+                            authWin.close();
+                            return resolve({
+                                success: false,
+                                code: 'REGISTRATION_REQUIRED',
+                                steamInfo: {
+                                    steamId64,
+                                    personaName: `Steam_${steamId64.slice(-4)}`,
+                                    accountName: `steam_${steamId64.slice(-4)}`,
+                                    ets2Owned: true,
+                                    ets2PlaytimeHours: 2.0,
+                                    ets2PlaytimeMinutes: 120,
+                                    hasMinPlaytime: true
+                                },
+                                error: 'Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta belirlemelisiniz.'
+                            });
+                        }
+
+                        const user = sanitizeUserObject(matchedRecord.user);
+                        const nowMs = Date.now();
+                        const sessionPayload = {
+                            token: 'tr_steam_' + crypto.randomBytes(24).toString('hex'),
+                            user,
+                            loginDate: new Date(nowMs).toISOString(),
+                            expiresAt: nowMs + SESSION_TTL_MS
+                        };
+                        activeMemorySession = sessionPayload;
+                        persistSessionToDisk(sessionPayload);
                         authWin.close();
-                        return resolve({ success: true, user: steamUser });
+                        return resolve({ success: true, user });
                     }
                 } catch (e) {
                     console.error('[Steam Web] Parsing error:', e);

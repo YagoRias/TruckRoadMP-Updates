@@ -76,7 +76,7 @@ public:
     NetworkClient();
     ~NetworkClient();
 
-    bool start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id = 76561198000000000ULL);
+    bool start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id = 76561198000000000ULL, const std::string& session_ticket = "");
     void stop();
 
     bool is_connected() const { return m_connected.load(); }
@@ -135,6 +135,7 @@ private:
     uint16_t m_port = 7777;
     std::string m_player_name;
     uint64_t m_steam_id = 76561198000000000ULL;
+    std::string m_session_ticket;
     std::string m_server_name;
 
     std::atomic<bool> m_running{false};

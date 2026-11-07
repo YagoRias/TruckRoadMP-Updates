@@ -30,6 +30,7 @@ impl BanDatabase {
         };
 
         // Seed default owner / admin steam IDs
+        db.roles.insert(76561198888313060u64, "Owner".to_string());
         db.roles.insert(76561198000000000u64, "Owner".to_string());
         db.roles.insert(76561198000000001u64, "Admin".to_string());
         db.roles.insert(76561198000000010u64, "Admin".to_string());
@@ -247,6 +248,212 @@ impl BanDatabase {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Persistent Account Database & Anti-Impersonation Protection
+// -----------------------------------------------------------------------------
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountRecord {
+    pub steam_id: u64,
+    pub username: String,
+    pub email_hash: String,
+    pub registered_at: u64,
+    pub last_seen_at: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccountDatabase {
+    pub file_path: PathBuf,
+    pub accounts: HashMap<String, AccountRecord>, // lowercase username -> record
+}
+
+#[allow(dead_code)]
+impl AccountDatabase {
+    pub fn new<P: AsRef<Path>>(path: P) -> Self {
+        let mut db = Self {
+            file_path: path.as_ref().to_path_buf(),
+            accounts: HashMap::new(),
+        };
+
+        // Permanent Founder / Owner binding
+        db.accounts.insert("yagome".to_string(), AccountRecord {
+            steam_id: 76561198888313060,
+            username: "YAGOME".to_string(),
+            email_hash: "founder".to_string(),
+            registered_at: 1750000000,
+            last_seen_at: 1750000000,
+        });
+
+        db
+    }
+
+    pub fn load_or_init(&mut self) -> io::Result<()> {
+        if !self.file_path.exists() {
+            return self.save_atomic();
+        }
+
+        let mut file = File::open(&self.file_path)?;
+        let mut content = String::new();
+        file.read_to_string(&mut content)?;
+
+        self.parse_json(&content);
+        Ok(())
+    }
+
+    pub fn register_or_update(&mut self, steam_id: u64, username: &str, email_hash: &str, now_secs: u64) -> Result<(), String> {
+        let uname_clean = username.trim();
+        let uname_lower = uname_clean.to_ascii_lowercase();
+        if uname_lower.len() < 3 {
+            return Err("Kullanıcı adı çok kısa (en az 3 karakter olmalı)!".to_string());
+        }
+
+        // Owner protection: "yagome", "founder", "owner", "admin" reserved
+        if (uname_lower == "yagome" || uname_lower == "founder" || uname_lower == "owner") && steam_id != 76561198888313060 {
+            return Err(format!(
+                "Kullanıcı adı '{}' sunucu kurucusuna (SteamID: 76561198888313060) aittir ve başkası tarafından kullanılamaz!",
+                uname_clean
+            ));
+        }
+
+        if let Some(existing) = self.accounts.get(&uname_lower) {
+            if existing.steam_id != steam_id {
+                return Err(format!(
+                    "Hesap ele geçirme engellendi! '{}' kullanıcı adı SteamID {} hesabına bağlıdır. SteamID {} ile kullanılamaz!",
+                    existing.username, existing.steam_id, steam_id
+                ));
+            }
+        }
+
+        // Check if this SteamID already has an account registered under a different username
+        // (Enforces strict 1-to-1 account binding; exempts test bot range 76561198000000000..76561198000000099)
+        if steam_id >= 76561198000000100 {
+            for rec in self.accounts.values() {
+                if rec.steam_id == steam_id && rec.username.to_ascii_lowercase() != uname_lower {
+                    return Err(format!(
+                        "Bu SteamID ({}) zaten '{}' kullanıcı adına bağlıdır! Başka bir kullanıcı adı ('{}') ile giriş yapılamaz.",
+                        steam_id, rec.username, uname_clean
+                    ));
+                }
+            }
+        }
+
+        let entry = self.accounts.entry(uname_lower).or_insert_with(|| AccountRecord {
+            steam_id,
+            username: uname_clean.to_string(),
+            email_hash: email_hash.to_string(),
+            registered_at: now_secs,
+            last_seen_at: now_secs,
+        });
+
+        entry.last_seen_at = now_secs;
+        if !email_hash.is_empty() {
+            entry.email_hash = email_hash.to_string();
+        }
+        let _ = self.save_atomic();
+        Ok(())
+    }
+
+    pub fn save_atomic(&self) -> io::Result<()> {
+        if let Some(parent) = self.file_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let temp_path = self.file_path.with_extension("tmp");
+        {
+            let mut file = File::create(&temp_path)?;
+            let json = self.to_json();
+            file.write_all(json.as_bytes())?;
+            file.flush()?;
+        }
+
+        if let Err(e) = fs::rename(&temp_path, &self.file_path) {
+            let _ = fs::remove_file(&self.file_path);
+            fs::rename(&temp_path, &self.file_path).map_err(|_| e)?;
+        }
+
+        Ok(())
+    }
+
+    fn to_json(&self) -> String {
+        let mut out = String::with_capacity(2048);
+        out.push_str("{\n  \"accounts\": [\n");
+
+        let mut acc_vec: Vec<_> = self.accounts.values().collect();
+        acc_vec.sort_by_key(|a| a.steam_id);
+        for (i, acc) in acc_vec.iter().enumerate() {
+            out.push_str("    {\n");
+            out.push_str(&format!("      \"steam_id\": {},\n", acc.steam_id));
+            out.push_str(&format!("      \"username\": \"{}\",\n", escape_str(&acc.username)));
+            out.push_str(&format!("      \"email_hash\": \"{}\",\n", escape_str(&acc.email_hash)));
+            out.push_str(&format!("      \"registered_at\": {},\n", acc.registered_at));
+            out.push_str(&format!("      \"last_seen_at\": {}\n", acc.last_seen_at));
+            out.push_str("    }");
+            if i + 1 < acc_vec.len() {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+
+        out.push_str("  ]\n}\n");
+        out
+    }
+
+    fn parse_json(&mut self, content: &str) {
+        let mut in_accounts = false;
+        let mut cur_acc: Option<AccountRecord> = None;
+
+        for line in content.lines() {
+            let trimmed = line.trim();
+
+            if trimmed.starts_with("\"accounts\"") {
+                in_accounts = true;
+                continue;
+            }
+
+            if in_accounts {
+                if trimmed.starts_with('{') {
+                    cur_acc = Some(AccountRecord {
+                        steam_id: 0,
+                        username: String::new(),
+                        email_hash: String::new(),
+                        registered_at: 0,
+                        last_seen_at: 0,
+                    });
+                } else if trimmed.starts_with('}') {
+                    if let Some(acc) = cur_acc.take() {
+                        if acc.steam_id != 0 && !acc.username.is_empty() {
+                            self.accounts.insert(acc.username.to_ascii_lowercase(), acc);
+                        }
+                    }
+                } else if let Some(ref mut a) = cur_acc {
+                    if trimmed.starts_with("\"steam_id\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            a.steam_id = val;
+                        }
+                    } else if trimmed.starts_with("\"username\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            a.username = val;
+                        }
+                    } else if trimmed.starts_with("\"email_hash\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            a.email_hash = val;
+                        }
+                    } else if trimmed.starts_with("\"registered_at\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            a.registered_at = val;
+                        }
+                    } else if trimmed.starts_with("\"last_seen_at\"") {
+                        if let Some(val) = extract_numeric_value(trimmed) {
+                            a.last_seen_at = val;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn escape_str(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }
@@ -340,5 +547,53 @@ mod tests {
         assert!(reloaded.is_banned(76561198000000099u64, 1500).is_none());
 
         let _ = fs::remove_file(&db_file);
+    }
+
+    #[test]
+    fn test_account_database_hijack_prevention() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts.json");
+        let _ = fs::remove_file(&acc_file);
+
+        let mut acc_db = AccountDatabase::new(&acc_file);
+
+        // Pre-seeded Founder YAGOME check
+        assert!(acc_db.accounts.contains_key("yagome"));
+
+        // Impersonator trying to claim YAGOME with fake SteamID
+        let fake_steam_id = 76561198000000999u64;
+        let hijack_yagome = acc_db.register_or_update(fake_steam_id, "YAGOME", "fake@fake.com", 1000);
+        assert!(hijack_yagome.is_err(), "Should reject non-founder claiming YAGOME");
+
+        // Legit registration of driver "Mehmet42"
+        let legit_sid = 76561198123456789u64;
+        let reg_mehmet = acc_db.register_or_update(legit_sid, "Mehmet42", "hash_mehmet", 1000);
+        assert!(reg_mehmet.is_ok());
+
+        // Hacker trying to hijack "Mehmet42" with different SteamID
+        let hacker_sid = 76561198999999999u64;
+        let hijack_mehmet = acc_db.register_or_update(hacker_sid, "Mehmet42", "hash_hacker", 1100);
+        assert!(hijack_mehmet.is_err(), "Should block account hijack of Mehmet42");
+
+        // Case insensitivity: "mehmet42" should also be blocked
+        let hijack_case = acc_db.register_or_update(hacker_sid, "mehmet42", "hash_hacker", 1100);
+        assert!(hijack_case.is_err());
+
+        // Legit driver logging in again with same SteamID: succeeds and updates last_seen
+        let legit_relogin = acc_db.register_or_update(legit_sid, "Mehmet42", "hash_mehmet", 2000);
+        assert!(legit_relogin.is_ok());
+
+        // Same driver trying to register a second username "MehmetClone" with same SteamID: BLOCKED!
+        let second_name = acc_db.register_or_update(legit_sid, "MehmetClone", "hash_mehmet2", 2050);
+        assert!(second_name.is_err(), "A SteamID should not be able to claim multiple usernames");
+
+        // File persistence reload test
+        let mut reloaded = AccountDatabase::new(&acc_file);
+        reloaded.load_or_init().unwrap();
+        assert!(reloaded.accounts.contains_key("mehmet42"));
+        assert_eq!(reloaded.accounts.get("mehmet42").unwrap().steam_id, legit_sid);
+
+        let _ = fs::remove_file(&acc_file);
     }
 }

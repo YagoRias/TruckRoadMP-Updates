@@ -51,11 +51,14 @@ enum class AdminAction : uint8_t {
 };
 
 enum class HandshakeStatusCode : uint8_t {
-    Ok              = 0,
-    VersionMismatch = 1,
-    ServerFull      = 2,
-    Banned          = 3,
-    InvalidName     = 4
+    Ok                   = 0,
+    VersionMismatch      = 1,
+    ServerFull           = 2,
+    Banned               = 3,
+    InvalidName          = 4,
+    InvalidTicket        = 5,
+    SteamMismatch        = 6,
+    AccountHijackBlocked = 7
 };
 
 #pragma pack(push, 1)
@@ -75,6 +78,7 @@ struct HandshakeRequestPacket {
     uint16_t protocol_version;  // 1
     uint64_t steam_id;
     char     player_name[32];
+    char     session_ticket[128]; // Cryptographically signed session ticket
 };
 
 struct HandshakeResponsePacket {

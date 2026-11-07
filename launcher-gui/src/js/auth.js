@@ -257,7 +257,22 @@ async function handleRegisterSubmit(e) {
     }
 
     if (!username || !email || !password || !passwordConfirm) {
-        showAuthError('Lütfen tüm alanları eksiksiz doldurun.');
+        showAuthError('Lütfen tüm zorunlu alanları (Kullanıcı Adı, E-Posta, Şifre) eksiksiz doldurun.');
+        return;
+    }
+
+    if (username.length < 3 || username.length > 20) {
+        showAuthError('Kullanıcı adı 3 ile 20 karakter arasında olmalıdır.');
+        return;
+    }
+
+    if (!/^[a-zA-Z0-9._-]+$/.test(username)) {
+        showAuthError('Kullanıcı adı yalnızca harf, rakam, alt çizgi, nokta ve tire içerebilir.');
+        return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length < 5 || email.length > 80) {
+        showAuthError('Lütfen geçerli bir e-posta adresi girin (örn: surucu@domain.com).');
         return;
     }
 
@@ -469,6 +484,19 @@ async function handleSteamLocalLogin() {
             renderAuthUI(currentUser);
             closeAuthModal();
             showToast(`Steam Lisansı Doğrulandı! Hoş geldin, ${currentUser.displayName}!`);
+        } else if (res && res.code === 'REGISTRATION_REQUIRED') {
+            switchAuthTab('register');
+            if (res.steamInfo) {
+                activateSteamForRegistration(res.steamInfo);
+            }
+            showToast('Zorunlu Kayıt: Lütfen kullanıcı adınızı ve e-postanızı belirleyin!');
+            const userInput = document.getElementById('regUsername');
+            if (userInput && (!userInput.value || !userInput.value.trim())) {
+                userInput.value = (res.steamInfo && res.steamInfo.personaName ? res.steamInfo.personaName.replace(/[^a-zA-Z0-9_\-\.]/g, '_').slice(0, 20) : '');
+            }
+            const emailInput = document.getElementById('regEmail');
+            if (emailInput) emailInput.focus();
+            showAuthError('Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta adresi belirlemelisiniz.');
         } else {
             showAuthError((res && res.error) || 'Steam doğrulaması başarısız oldu.');
         }
@@ -504,6 +532,19 @@ async function handleSteamWebLogin() {
                 closeAuthModal();
                 showToast(`Steam ile Giriş Yapıldı! Hoş geldin, ${currentUser.displayName}!`);
             }
+        } else if (res && res.code === 'REGISTRATION_REQUIRED') {
+            switchAuthTab('register');
+            if (res.steamInfo) {
+                activateSteamForRegistration(res.steamInfo);
+            }
+            showToast('Zorunlu Kayıt: Lütfen kullanıcı adınızı ve e-postanızı belirleyin!');
+            const userInput = document.getElementById('regUsername');
+            if (userInput && (!userInput.value || !userInput.value.trim())) {
+                userInput.value = (res.steamInfo && res.steamInfo.personaName ? res.steamInfo.personaName.replace(/[^a-zA-Z0-9_\-\.]/g, '_').slice(0, 20) : '');
+            }
+            const emailInput = document.getElementById('regEmail');
+            if (emailInput) emailInput.focus();
+            showAuthError('Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için Kullanıcı Adı ve E-Posta ile kayıt olmalısınız.');
         } else {
             showAuthError((res && res.error) || 'Steam web doğrulaması tamamlanamadı.');
         }

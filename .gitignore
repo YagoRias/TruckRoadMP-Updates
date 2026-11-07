@@ -1,4 +1,6 @@
 # Rust
+# Electron build artifacts
+/launcher-dist/
 /target/
 **/*.rs.bk
 
@@ -36,3 +38,6 @@ Desktop.ini
 *.pem
 *.key
 *credential*
+accounts.json
+bin/accounts.json
+bans_and_roles.json

@@ -249,14 +249,31 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
     if (pData) {
         ZeroMemory(pData, sizeof(TruckRoadSharedSession));
         pData->magic = TRMP_MAGIC;
-        pData->version = 1;
+        pData->version = 2;
         pData->steam_id = cfg.steamId;
         pData->server_port = cfg.serverPort;
-        pData->flags = 1;
+        pData->flags = 5; // active | rust_verified
 
         WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
         WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
         WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
+
+        // Also duplicate to Local\TruckRoadMP_LaunchConfig
+        HANDLE hMapConfig = CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            NULL,
+            PAGE_READWRITE,
+            0,
+            sizeof(TruckRoadSharedSession),
+            L"Local\\TruckRoadMP_LaunchConfig"
+        );
+        if (hMapConfig) {
+            auto* pData2 = (TruckRoadSharedSession*)MapViewOfFile(hMapConfig, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TruckRoadSharedSession));
+            if (pData2) {
+                CopyMemory(pData2, pData, sizeof(TruckRoadSharedSession));
+                UnmapViewOfFile(pData2);
+            }
+        }
 
         UnmapViewOfFile(pData);
         HelperLog(L"[SharedMem] Shared memory session initialized successfully.");

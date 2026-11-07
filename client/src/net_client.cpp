@@ -62,7 +62,7 @@ NetworkClient::~NetworkClient() {
     WSACleanup();
 }
 
-bool NetworkClient::start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id) {
+bool NetworkClient::start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id, const std::string& session_ticket) {
     if (m_running.load()) {
         return true;
     }
@@ -71,6 +71,7 @@ bool NetworkClient::start(const std::string& host, uint16_t port, const std::str
     m_port = port;
     m_player_name = player_name;
     m_steam_id = (steam_id != 0) ? steam_id : 76561198000000000ULL;
+    m_session_ticket = session_ticket;
 
     m_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (m_socket == INVALID_SOCKET) {
@@ -147,8 +148,9 @@ void NetworkClient::send_handshake() {
     pkt.protocol_version = PROTOCOL_VERSION;
     pkt.steam_id = m_steam_id;
     strncpy(pkt.player_name, m_player_name.c_str(), sizeof(pkt.player_name) - 1);
+    strncpy(pkt.session_ticket, m_session_ticket.c_str(), sizeof(pkt.session_ticket) - 1);
 
-    NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) + " as '" + m_player_name + "' (SteamID: " + std::to_string(m_steam_id) + ")");
+    NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) + " as '" + m_player_name + "' (SteamID: " + std::to_string(m_steam_id) + ", Ticket: " + (m_session_ticket.empty() ? "NONE" : "SIGNED_RUST_TICKET") + ")");
     std::lock_guard<std::mutex> lock(m_send_mutex);
     int res = sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
            reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
@@ -332,6 +334,18 @@ void NetworkClient::network_thread_func() {
                         add_local_system_chat(err);
                     } else if (resp->status == 3) {
                         std::string err = "[HATA] Sunucudan Yasaklandınız: Hesabınız bu sunucudan yasaklanmıştır (BANNED).";
+                        add_local_system_chat(err);
+                    } else if (resp->status == 4) {
+                        std::string err = "[HATA] Geçersiz Sürücü Adı: İsim uzunluğu 3-30 karakter arasında olmalıdır.";
+                        add_local_system_chat(err);
+                    } else if (resp->status == 5) {
+                        std::string err = "[GÜVENLİK ENGELİ] Geçersiz veya süresi dolmuş oturum bileti! (InvalidTicket)";
+                        add_local_system_chat(err);
+                    } else if (resp->status == 6) {
+                        std::string err = "[GÜVENLİK ENGELİ] Steam ID uyuşmazlığı tespit edildi! (SteamMismatch)";
+                        add_local_system_chat(err);
+                    } else if (resp->status == 7) {
+                        std::string err = "[GÜVENLİK ENGELİ] Hesap ele geçirme engellendi! Bu kullanıcı adı başka bir Steam hesabına aittir. (AccountHijackBlocked)";
                         add_local_system_chat(err);
                     } else {
                         std::string err = "[HATA] Sunucu bağlantısı reddedildi! Kod: " + std::to_string(resp->status);

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "shared",
-    "server"
+    "server",
+    "launcher-rust"
 ]
 resolver = "2"
