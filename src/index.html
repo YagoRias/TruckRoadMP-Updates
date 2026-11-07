@@ -1,14 +1,22 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" style="background-color: #0a0d14;">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    html, body {
+      background-color: #0a0d14 !important;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+  </style>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; frame-src https://ets2.lt https://*.ets2.lt; connect-src 'self' https: http:; media-src 'self' data: blob:;">
   <title>TruckRoadMP Launcher</title>
   <link rel="stylesheet" href="styles/main.css">
   <link rel="stylesheet" href="styles/components.css">
 </head>
-<body>
+<body style="background-color: #0a0d14;">
 
   <!-- Top Cockpit HUD Bar (Clean Modern Gaming Header) -->
   <header class="cockpit-hud-bar">
@@ -413,10 +421,6 @@
               <label style="display:flex; align-items:center; gap:8px; font-size:11.5px; color:#38bdf8;">
                 <input type="checkbox" id="toggleSteamValidation" checked disabled style="accent-color:#38bdf8; width:14px; height:14px;">
                 <span>Resmi Steam &amp; Valve Anti-Cheat (VAC) Doğrulaması (Zorunlu)</span>
-              </label>
-              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:11.5px; color:#cbd5e1;">
-                <input type="checkbox" id="toggleAutoServer" checked style="accent-color:var(--accent-red); width:14px; height:14px;">
-                <span>Otomatik 60 Hz Yerel Sunucu Başlatıcı</span>
               </label>
             </div>
 

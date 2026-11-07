@@ -285,7 +285,7 @@ pub fn auto_fix_ets2_version(steam_libraries: &[PathBuf]) -> serde_json::Value {
             }
         }
     }
-    let _ = Command::new("cmd.exe").args(["/c", "start", "steam://validate/227300"]).spawn();
+    crate::types::open_external_url("steam://validate/227300");
     serde_json::json!({
         "success": true,
         "patchedManifests": patched,

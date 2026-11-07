@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use truckroad_shared::crypto::{self, MASTER_SECRET};
 
 fn main() {
@@ -327,26 +326,133 @@ fn handle_hwid() {
 // -----------------------------------------------------------------------------
 // Helper Routines (Registry, Anti-Crack, VDF, HWID)
 // -----------------------------------------------------------------------------
+#[cfg(windows)]
 fn query_registry_string(key_path: &str, value_name: &str) -> Option<String> {
-    let output = Command::new("reg.exe")
-        .args(["query", key_path, "/v", value_name])
-        .output()
-        .ok()?;
+    use std::ffi::c_void;
 
-    if !output.status.success() {
+    type HKEY = *mut c_void;
+    const HKEY_CURRENT_USER: HKEY = 0x80000001u32 as isize as HKEY;
+    const HKEY_LOCAL_MACHINE: HKEY = 0x80000002u32 as isize as HKEY;
+    const KEY_READ: u32 = 0x20019;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(
+            hKey: HKEY,
+            lpSubKey: *const u16,
+            ulOptions: u32,
+            samDesired: u32,
+            phkResult: *mut HKEY,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hKey: HKEY,
+            lpValueName: *const u16,
+            lpReserved: *mut u32,
+            lpType: *mut u32,
+            lpData: *mut u8,
+            lpcbData: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hKey: HKEY) -> i32;
+    }
+
+    let (root_hkey, subkey_str) = if key_path.starts_with("HKCU\\") {
+        (HKEY_CURRENT_USER, &key_path[5..])
+    } else if key_path.starts_with("HKEY_CURRENT_USER\\") {
+        (HKEY_CURRENT_USER, &key_path[18..])
+    } else if key_path.starts_with("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, &key_path[5..])
+    } else if key_path.starts_with("HKEY_LOCAL_MACHINE\\") {
+        (HKEY_LOCAL_MACHINE, &key_path[19..])
+    } else {
+        return None;
+    };
+
+    let subkey_utf16: Vec<u16> = subkey_str.encode_utf16().chain(std::iter::once(0)).collect();
+    let value_utf16: Vec<u16> = value_name.encode_utf16().chain(std::iter::once(0)).collect();
+
+    let mut hsub: HKEY = std::ptr::null_mut();
+    let res = unsafe { RegOpenKeyExW(root_hkey, subkey_utf16.as_ptr(), 0, KEY_READ, &mut hsub) };
+    if res != 0 || hsub.is_null() {
         return None;
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with(value_name) {
-            let parts: Vec<&str> = trimmed.split_whitespace().collect();
-            if parts.len() >= 3 {
-                return Some(parts[2..].join(" "));
+    let mut val_type: u32 = 0;
+    let mut data_len: u32 = 0;
+
+    let res = unsafe {
+        RegQueryValueExW(
+            hsub,
+            value_utf16.as_ptr(),
+            std::ptr::null_mut(),
+            &mut val_type,
+            std::ptr::null_mut(),
+            &mut data_len,
+        )
+    };
+    if res != 0 || data_len == 0 {
+        unsafe { RegCloseKey(hsub); }
+        return None;
+    }
+
+    let mut buf = vec![0u8; data_len as usize + 2];
+    let res = unsafe {
+        RegQueryValueExW(
+            hsub,
+            value_utf16.as_ptr(),
+            std::ptr::null_mut(),
+            &mut val_type,
+            buf.as_mut_ptr(),
+            &mut data_len,
+        )
+    };
+
+    unsafe { RegCloseKey(hsub); }
+
+    if res != 0 {
+        return None;
+    }
+
+    const REG_SZ: u32 = 1;
+    const REG_EXPAND_SZ: u32 = 2;
+    const REG_DWORD: u32 = 4;
+    const REG_QWORD: u32 = 11;
+
+    match val_type {
+        REG_SZ | REG_EXPAND_SZ => {
+            let u16_slice = unsafe {
+                std::slice::from_raw_parts(buf.as_ptr() as *const u16, (data_len / 2) as usize)
+            };
+            let mut s = String::from_utf16_lossy(u16_slice);
+            if let Some(pos) = s.find('\0') {
+                s.truncate(pos);
+            }
+            Some(s)
+        }
+        REG_DWORD => {
+            if data_len >= 4 {
+                let val = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+                Some(format!("{:#x}", val))
+            } else {
+                None
             }
         }
+        REG_QWORD => {
+            if data_len >= 8 {
+                let val = u64::from_le_bytes([
+                    buf[0], buf[1], buf[2], buf[3],
+                    buf[4], buf[5], buf[6], buf[7],
+                ]);
+                Some(format!("{:#x}", val))
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
+}
+
+#[cfg(not(windows))]
+fn query_registry_string(_key_path: &str, _value_name: &str) -> Option<String> {
     None
 }
 

@@ -740,7 +740,7 @@ window.saveSettingsFromUI = async function() {
         closeOnLaunch: (document.getElementById('toggleCloseOnLaunch') || {}).checked !== false,
         seasonEffects: (document.getElementById('toggleSeasonEffects') || {}).checked !== false,
         steamValidation: true,
-        autoLaunchServer: (document.getElementById('toggleAutoServer') || {}).checked !== false,
+        autoLaunchServer: Boolean(document.getElementById('toggleAutoServer') && document.getElementById('toggleAutoServer').checked),
 
         playerDrawDistance: Number((document.getElementById('sliderPlayerDrawDistance') || {}).value || 400),
         headlightsLod: (document.getElementById('selectHeadlightsLod') || {}).value || 'medium',

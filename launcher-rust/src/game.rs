@@ -8,12 +8,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::types::{AppConfig, UserObject};
 use truckroad_shared::crypto::{self, MASTER_SECRET};
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 pub static IS_GAME_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn is_process_running(proc_name: &str) -> bool {
-    let output = Command::new("tasklist.exe")
-        .args(["/FI", &format!("IMAGENAME eq {}", proc_name), "/NH"])
-        .output();
+    let mut cmd = Command::new("tasklist.exe");
+    cmd.args(["/FI", &format!("IMAGENAME eq {}", proc_name), "/NH"]);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = cmd.output();
 
     if let Ok(out) = output {
         let text = String::from_utf8_lossy(&out.stdout);
@@ -215,7 +220,7 @@ where
     if !launched {
         // Fallback: Steam protocol launch
         let steam_url = format!("steam://rungameid/{}", app_id);
-        let _ = Command::new("cmd.exe").args(["/c", "start", &steam_url]).spawn();
+        crate::types::open_external_url(&steam_url);
     }
 
     // Start background monitor thread

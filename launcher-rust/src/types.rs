@@ -174,28 +174,121 @@ impl Default for AppConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DriverStats {
-    #[serde(rename = "sessionDistanceKm")]
+    #[serde(rename = "todaySeconds", default)]
+    pub today_seconds: u64,
+    #[serde(rename = "weekSeconds", default)]
+    pub week_seconds: u64,
+    #[serde(rename = "monthSeconds", default)]
+    pub month_seconds: u64,
+    #[serde(rename = "sessionDistanceKm", default)]
     pub session_distance_km: f64,
-    #[serde(rename = "totalDistanceKm")]
+    #[serde(rename = "monthDistanceKm", default)]
+    pub month_distance_km: f64,
+    #[serde(rename = "totalDistanceKm", default)]
     pub total_distance_km: f64,
-    #[serde(rename = "completedDeliveries")]
+    #[serde(rename = "completedDeliveries", default)]
     pub completed_deliveries: u64,
-    #[serde(rename = "totalIncomeEur")]
+    #[serde(rename = "totalEarningsEuro", default)]
+    pub total_earnings_euro: f64,
+    #[serde(rename = "totalIncomeEur", default)]
     pub total_income_eur: f64,
-    #[serde(rename = "isDriving")]
+    #[serde(rename = "isDriving", default)]
     pub is_driving: bool,
+    #[serde(rename = "lastDay", default)]
+    pub last_day: String,
+    #[serde(rename = "lastWeek", default)]
+    pub last_week: String,
+    #[serde(rename = "lastMonth", default)]
+    pub last_month: String,
 }
 
 impl Default for DriverStats {
     fn default() -> Self {
         Self {
+            today_seconds: 0,
+            week_seconds: 0,
+            month_seconds: 0,
             session_distance_km: 0.0,
-            total_distance_km: 12450.5,
-            completed_deliveries: 48,
-            total_income_eur: 185400.0,
+            month_distance_km: 0.0,
+            total_distance_km: 0.0,
+            completed_deliveries: 0,
+            total_earnings_euro: 0.0,
+            total_income_eur: 0.0,
             is_driving: false,
+            last_day: String::new(),
+            last_week: String::new(),
+            last_month: String::new(),
         }
     }
+}
+
+pub fn get_driver_stats_path() -> std::path::PathBuf {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let p1 = std::path::PathBuf::from(&appdata).join("truckroad-launcher").join("truckroad_driver_stats.json");
+        if p1.exists() {
+            return p1;
+        }
+        let p2 = std::path::PathBuf::from(&appdata).join("TruckRoadMP").join("truckroad_driver_stats.json");
+        if p2.exists() {
+            return p2;
+        }
+        return p1;
+    }
+    std::path::PathBuf::from("truckroad_driver_stats.json")
+}
+
+pub fn load_driver_stats() -> DriverStats {
+    let path = get_driver_stats_path();
+    if path.exists() {
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(stats) = serde_json::from_str::<DriverStats>(&content) {
+                return stats;
+            }
+        }
+    }
+    DriverStats::default()
+}
+
+pub fn save_driver_stats(stats: &DriverStats) {
+    let path = get_driver_stats_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(stats) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+#[cfg(windows)]
+pub fn open_external_url(url: &str) {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            lpOperation: *const u16,
+            lpFile: *const u16,
+            lpParameters: *const u16,
+            lpDirectory: *const u16,
+            nShowCmd: i32,
+        ) -> *mut std::ffi::c_void;
+    }
+    let op: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = format!("{}\0", url).encode_utf16().collect();
+    unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_external_url(url: &str) {
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

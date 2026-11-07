@@ -41,10 +41,10 @@ async function saveSettingsFromUI() {
     const soundToggle = document.getElementById('toggleSound');
     const rpcToggle = document.getElementById('toggleDiscordRpc');
 
-    currentConfig.ets2Path = pathInput.value.trim();
-    currentConfig.autoLaunchServer = autoServerToggle.checked;
-    currentConfig.soundEffects = soundToggle.checked;
-    currentConfig.discordRpc = rpcToggle.checked;
+    currentConfig.ets2Path = pathInput ? pathInput.value.trim() : currentConfig.ets2Path;
+    currentConfig.autoLaunchServer = autoServerToggle ? autoServerToggle.checked : false;
+    currentConfig.soundEffects = soundToggle ? soundToggle.checked : currentConfig.soundEffects;
+    currentConfig.discordRpc = rpcToggle ? rpcToggle.checked : currentConfig.discordRpc;
 
     if (window.soundFX) {
         window.soundFX.enabled = currentConfig.soundEffects;

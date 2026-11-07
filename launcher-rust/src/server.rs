@@ -53,10 +53,15 @@ pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
     }
 }
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 pub fn check_server_running() -> bool {
-    let output = Command::new("netstat.exe")
-        .args(["-ano"])
-        .output();
+    let mut cmd = Command::new("netstat.exe");
+    cmd.args(["-ano"]);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = cmd.output();
     if let Ok(out) = output {
         let text = String::from_utf8_lossy(&out.stdout);
         text.contains(":7777")

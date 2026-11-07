@@ -11,7 +11,6 @@ mod game;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::thread;
 
@@ -44,6 +43,7 @@ fn main() {
         .with_inner_size(LogicalSize::new(1380, 820))
         .with_resizable(false)
         .with_decorations(false)
+        .with_transparent(true)
         .build(&event_loop)
         .expect("Failed to create native launcher window");
 
@@ -62,6 +62,8 @@ fn main() {
     let root_dir_ipc = root_dir.clone();
 
     let webview_builder = WebViewBuilder::new()
+        .with_transparent(true)
+        .with_background_color((10, 13, 20, 255))
         .with_initialization_script(init_script)
         .with_custom_protocol("truckroad".into(), move |_id, request| {
             let path = request.uri().path();
@@ -116,14 +118,66 @@ fn main() {
                 err
             );
             show_native_message_box("TruckRoadMP - WebView2 Gerekli", &msg);
-            let _ = Command::new("cmd.exe")
-                .args(["/c", "start", "", "https://go.microsoft.com/fwlink/p/?LinkId=2124703"])
-                .spawn();
+            crate::types::open_external_url("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
             std::process::exit(1);
         }
     };
 
     let webview_ref = Arc::new(_webview);
+
+    // Background Telemetry & Driver Stats tracker (accumulates genuine distance & driving status)
+    let proxy_stats = proxy.clone();
+    thread::spawn(move || {
+        let mut last_session_km: f64 = 0.0;
+        loop {
+            thread::sleep(std::time::Duration::from_secs(3));
+            let is_running = game::is_process_running("eurotrucks2.exe") || game::is_process_running("amtrucks.exe");
+            let mut stats = crate::types::load_driver_stats();
+            let mut changed = false;
+
+            if is_running {
+                stats.today_seconds += 3;
+                stats.week_seconds += 3;
+                stats.month_seconds += 3;
+                if !stats.is_driving {
+                    stats.is_driving = true;
+                    changed = true;
+                }
+
+                // Check live_session.json in APPDATA
+                if let Ok(appdata) = std::env::var("APPDATA") {
+                    let live_path = PathBuf::from(&appdata).join("truckroad-launcher").join("live_session.json");
+                    if live_path.exists() {
+                        if let Ok(content) = fs::read_to_string(&live_path) {
+                            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+                                let cur_km = val.get("sessionDistanceKm").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                if cur_km >= last_session_km {
+                                    let delta = cur_km - last_session_km;
+                                    last_session_km = cur_km;
+                                    stats.session_distance_km = cur_km;
+                                    stats.month_distance_km = ((stats.month_distance_km + delta) * 10.0).round() / 10.0;
+                                    stats.total_distance_km = ((stats.total_distance_km + delta) * 10.0).round() / 10.0;
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if stats.is_driving {
+                stats.is_driving = false;
+                last_session_km = 0.0;
+                changed = true;
+            }
+
+            if changed {
+                crate::types::save_driver_stats(&stats);
+                if let Ok(json_str) = serde_json::to_string(&stats) {
+                    let script = format!("if (window.__trmp_emit) window.__trmp_emit('driver-stats-updated', {});", json_str);
+                    let _ = proxy_stats.send_event(UserEvent::Eval(script));
+                }
+            }
+        }
+    });
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -289,7 +343,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
         }
         "open-external" => {
             if let Some(url) = env.args.get("url").and_then(|v| v.as_str()) {
-                let _ = Command::new("cmd.exe").args(["/c", "start", "", url]).spawn();
+                crate::types::open_external_url(url);
             }
             if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
         }
@@ -397,7 +451,8 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             resolve_ipc(&proxy, id, serde_json::json!({ "allOk": all_ok, "checks": checks }));
         }
         "get-driver-stats" => {
-            resolve_ipc(&proxy, id, serde_json::to_value(DriverStats::default()).unwrap_or_default());
+            let stats = crate::types::load_driver_stats();
+            resolve_ipc(&proxy, id, serde_json::to_value(stats).unwrap_or_default());
         }
         "get-installed-mods" => {
             let mods = mods::get_installed_mods();
