@@ -827,11 +827,16 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Lütfen yerel Steam doğrulamasını kullanın." }));
         }
         "auth-login" => {
-            let username = env.args.get("username").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let identifier = env.args.get("email")
+                .or_else(|| env.args.get("username"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-            if username.is_empty() || password.is_empty() {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı/e-posta ve şifre zorunludur." }));
+            if identifier.is_empty() || password.is_empty() {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "E-posta ve şifre zorunludur." }));
                 return;
             }
 
@@ -869,7 +874,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let vault = vault::load_local_vault();
 
             let matched = vault.users.values().find(|r| {
-                r.user.username.eq_ignore_ascii_case(&username) || r.user.email.eq_ignore_ascii_case(&username)
+                r.user.email.eq_ignore_ascii_case(&identifier) || r.user.username.eq_ignore_ascii_case(&identifier)
             }).cloned();
 
             if let Some(record) = matched {

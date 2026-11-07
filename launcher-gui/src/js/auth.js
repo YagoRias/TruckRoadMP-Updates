@@ -126,6 +126,12 @@ function openAuthModal(mode = 'login', warningMsg = null) {
     const modal = document.getElementById('authModal');
     if (!modal) return;
 
+    // Clear login inputs so they are never auto-filled or pre-populated
+    const loginEmail = document.getElementById('loginEmail') || document.getElementById('loginUsername');
+    const loginPass = document.getElementById('loginPassword');
+    if (loginEmail) loginEmail.value = '';
+    if (loginPass) loginPass.value = '';
+
     try {
         switchAuthTab(mode);
     } catch (e) {
@@ -161,11 +167,15 @@ function closeAuthModal() {
         modal.classList.remove('open');
     }
 
-    // Clear sensitive password inputs from DOM memory
+    // Clear sensitive password and email inputs from DOM memory (prevent auto-fill retention)
+    const loginEmail = document.getElementById('loginEmail') || document.getElementById('loginUsername');
     const loginPass = document.getElementById('loginPassword');
     const regPass = document.getElementById('regPassword');
+    const regPassConfirm = document.getElementById('regPasswordConfirm');
+    if (loginEmail) loginEmail.value = '';
     if (loginPass) loginPass.value = '';
     if (regPass) regPass.value = '';
+    if (regPassConfirm) regPassConfirm.value = '';
 }
 
 let activeAuthTab = 'login';
@@ -192,8 +202,14 @@ function switchAuthTab(tab) {
         if (formRegister) formRegister.style.display = 'none';
         if (titleEl) titleEl.innerText = 'Zorunlu Steam & ETS2 Doğrulaması';
         if (subEl) subEl.innerText = 'TruckRoadMP\'ye giriş yapabilmek için Steam istemcinizin açık olması ve ETS2 lisansınız şarttır.';
-        if (dividerText) dividerText.innerText = 'HESAP GİRİŞİ (E-POSTA / KULLANICI ADI & ŞİFRE ZORUNLUDUR)';
-        if (btnSteamText) btnSteamText.innerText = 'Steam Hesabını Doğrula & Doldur';
+        if (dividerText) dividerText.innerText = 'HESAP GİRİŞİ (E-POSTA & ŞİFRE ZORUNLUDUR)';
+        if (btnSteamText) btnSteamText.innerText = 'Steam Hesabını Doğrula';
+
+        // Clear login inputs when switching to login tab
+        const loginEmail = document.getElementById('loginEmail') || document.getElementById('loginUsername');
+        const loginPass = document.getElementById('loginPassword');
+        if (loginEmail) loginEmail.value = '';
+        if (loginPass) loginPass.value = '';
     } else {
         if (tabLogin) tabLogin.classList.remove('active');
         if (tabRegister) tabRegister.classList.add('active');
@@ -210,18 +226,26 @@ function switchAuthTab(tab) {
 
 async function handleLoginSubmit(e) {
     e.preventDefault();
-    const userField = document.getElementById('loginUsername');
+    const emailField = document.getElementById('loginEmail') || document.getElementById('loginUsername');
     const passField = document.getElementById('loginPassword');
     const rememberBox = document.getElementById('loginRemember');
     const btn = document.getElementById('btnLoginSubmit');
     const errBox = document.getElementById('authErrorMsg');
 
-    const username = userField ? userField.value.trim() : '';
+    const email = emailField ? emailField.value.trim() : '';
     const password = passField ? passField.value : '';
     const rememberMe = rememberBox ? rememberBox.checked : true;
 
-    if (!username || !password) {
-        showAuthError('Lütfen kullanıcı adı / e-posta ve şifrenizi girin.');
+    if (!email || !password) {
+        showAuthError('Lütfen kayıtlı e-posta adresinizi ve şifrenizi girin.');
+        if (emailField && !email) emailField.focus();
+        else if (passField) passField.focus();
+        return;
+    }
+
+    if (!email.includes('@') || !email.includes('.')) {
+        showAuthError('Lütfen geçerli bir e-posta adresi girin (örn: surucu@domain.com).');
+        if (emailField) emailField.focus();
         return;
     }
 
@@ -248,22 +272,23 @@ async function handleLoginSubmit(e) {
     if (errBox) errBox.style.display = 'none';
 
     try {
-        const res = await window.api.authLogin({ username, password, rememberMe });
+        const res = await window.api.authLogin({ email, username: email, password, rememberMe });
         if (res && res.success && res.user) {
             currentUser = res.user;
             if (passField) passField.value = '';
+            if (emailField) emailField.value = '';
             renderAuthUI(currentUser);
             closeAuthModal();
             showToast(`Hoş geldin, ${currentUser.displayName}!`);
         } else {
-            showAuthError((res && res.error) || 'Giriş yapılamadı. Bilgilerinizi kontrol edin.');
+            showAuthError((res && res.error) || 'Giriş yapılamadı. E-posta veya şifrenizi kontrol edin.');
         }
     } catch (err) {
         showAuthError('Kimlik doğrulama servisine bağlanırken hata oluştu.');
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = 'GİRİŞ YAP';
+            btn.innerText = 'GİRİŞ YAP (E-POSTA & ŞİFRE İLE)';
         }
     }
 }
@@ -439,7 +464,7 @@ async function checkSteamStatusOnModalOpen() {
                 }
             } else {
                 // Login Tab
-                if (btnText) btnText.innerText = `Steam ile Doğrula & Giriş Yap (${steam.personaName || 'Aktif Hesap'})`;
+                if (btnText) btnText.innerText = `Steam Hesabını Doğrula (${steam.personaName || 'Aktif Hesap'})`;
                 if (btn) btn.disabled = !steam.ets2Owned;
             }
         } else {
@@ -504,7 +529,7 @@ async function handleSteamLocalAction() {
 async function handleSteamLocalLogin() {
     const btn = document.getElementById('btnSteamLocalLogin');
     const btnText = document.getElementById('btnSteamLocalText');
-    const prevText = btnText ? btnText.innerText : 'Steam Hesabını Doğrula & Doldur';
+    const prevText = btnText ? btnText.innerText : 'Steam Hesabını Doğrula';
 
     if (btn) {
         btn.disabled = true;
@@ -519,17 +544,17 @@ async function handleSteamLocalLogin() {
     try {
         const res = await window.api.authSteamLocal();
         if (res && res.success && res.hasAccount) {
-            const userInput = document.getElementById('loginUsername');
+            // DO NOT auto-fill email or password inputs! Keep them blank as requested.
+            const emailInput = document.getElementById('loginEmail') || document.getElementById('loginUsername');
             const passInput = document.getElementById('loginPassword');
-            if (userInput) {
-                userInput.value = res.username || res.email || '';
-            }
-            if (passInput) {
+            if (emailInput) {
+                emailInput.focus();
+            } else if (passInput) {
                 passInput.focus();
             }
-            showToast(`Steam Doğrulandı (${res.displayName || res.username})! Lütfen hesap şifrenizi girin.`);
+            showToast(`Steam Doğrulandı (${res.displayName || res.username})! Lütfen e-posta ve şifrenizi girin.`);
             if (errBox) {
-                errBox.innerText = `Steam hesabınız (${res.displayName || res.username}) doğrulandı. Lütfen giriş yapmak için hesap şifrenizi girin.`;
+                errBox.innerText = `Steam hesabınız (${res.displayName || res.username}) başarıyla doğrulandı. Lütfen giriş yapmak için kayıtlı e-posta adresinizi ve şifrenizi girin.`;
                 errBox.style.display = 'block';
                 errBox.style.borderColor = '#38bdf8';
                 errBox.style.color = '#38bdf8';
@@ -578,10 +603,10 @@ async function handleSteamWebLogin() {
                 activateSteamForRegistration(steamData);
                 showToast(`Steam Web Doğrulandı (${res.user.displayName})! Şimdi hesap bilgilerinizi oluşturabilirsiniz.`);
             } else {
-                currentUser = res.user;
-                renderAuthUI(currentUser);
-                closeAuthModal();
-                showToast(`Steam ile Giriş Yapıldı! Hoş geldin, ${currentUser.displayName}!`);
+                // In login mode, Steam Web OpenID verifies identity, but STILL requires email and password
+                showToast(`Steam Web Doğrulandı (${res.user.displayName})! Lütfen e-posta ve şifrenizi girin.`);
+                const emailInput = document.getElementById('loginEmail') || document.getElementById('loginUsername');
+                if (emailInput) emailInput.focus();
             }
         } else if (res && res.code === 'REGISTRATION_REQUIRED') {
             switchAuthTab('register');
