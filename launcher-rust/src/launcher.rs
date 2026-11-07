@@ -753,7 +753,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             if !steam_info.detected {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": steam_info.reason
+                    "error": "Bilgisayarınızda açık bir Steam istemcisi bulunamadı! Lütfen önce Steam'i başlatın."
                 }));
                 return;
             }
@@ -780,7 +780,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 return;
             }
 
-            let mut vault = vault::load_local_vault();
+            let vault = vault::load_local_vault();
             let target_sid = steam_info.steam_id64.clone();
 
             let matched = vault.users.values().find(|rec| {
@@ -788,36 +788,23 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     || rec.user.steam_id.as_ref() == Some(&target_sid)
             }).cloned();
 
-            if target_sid == "76561198888313060" {
-                vault::ensure_founder_account(&mut vault);
-                let founder = vault.users.get("yagome").unwrap().user.clone();
-                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-                let session = SessionPayload {
-                    token: vault::generate_session_token("tr_steam"),
-                    user: founder.clone(),
-                    login_date: vault::current_iso_timestamp(),
-                    expires_at: now_ms + (7 * 24 * 3600 * 1000),
-                };
-                vault::save_active_session(&session);
-                resolve_ipc(&proxy, id, serde_json::json!({
-                    "success": true,
-                    "user": founder
-                }));
-                return;
-            }
-
             if let Some(record) = matched {
-                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-                let session = SessionPayload {
-                    token: vault::generate_session_token("tr_steam"),
-                    user: record.user.clone(),
-                    login_date: vault::current_iso_timestamp(),
-                    expires_at: now_ms + (7 * 24 * 3600 * 1000),
-                };
-                vault::save_active_session(&session);
+                // DO NOT log in without password! Require user to enter their credentials.
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": true,
-                    "user": record.user
+                    "hasAccount": true,
+                    "username": record.user.username,
+                    "email": record.user.email,
+                    "displayName": record.user.display_name,
+                    "steamInfo": {
+                        "steamId64": steam_info.steam_id64,
+                        "personaName": steam_info.persona_name,
+                        "accountName": steam_info.account_name,
+                        "ets2Owned": steam_info.ets2_owned,
+                        "ets2PlaytimeHours": steam_info.ets2_playtime_hours,
+                        "hasMinPlaytime": steam_info.has_min_playtime
+                    },
+                    "message": "Steam hesabınız doğrulandı. Lütfen giriş yapmak için şifrenizi girin."
                 }));
             } else {
                 // Mandatory registration policy
@@ -832,7 +819,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                         "ets2PlaytimeHours": steam_info.ets2_playtime_hours,
                         "hasMinPlaytime": steam_info.has_min_playtime
                     },
-                    "error": "Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta adresi belirlemelisiniz."
+                    "error": "Bu Steam hesabına bağlı bir TruckRoadMP hesabı bulunamadı! Lütfen Kullanıcı Adı, E-Posta ve Şifrenizi belirleyerek kayıt olun."
                 }));
             }
         }
@@ -844,35 +831,80 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
             if username.is_empty() || password.is_empty() {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı ve şifre zorunludur." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı/e-posta ve şifre zorunludur." }));
+                return;
+            }
+
+            // Enforce Steam client is running locally, genuine, and owns ETS2
+            let steam_info = steam::detect_steam(None);
+            if !steam_info.detected {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": "Giriş yapabilmek için bilgisayarınızda Steam açık ve çalışır durumda olmalıdır! Steamsiz giriş yapılamaz."
+                }));
+                return;
+            }
+            if !steam_info.is_genuine {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                }));
+                return;
+            }
+            if !steam_info.ets2_owned {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı!", steam_info.persona_name)
+                }));
+                return;
+            }
+            if !steam_info.has_min_playtime {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! Giriş yapabilmek için en az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                }));
                 return;
             }
 
             let vault = vault::load_local_vault();
-            let user_key = username.to_lowercase();
 
-            let matched = vault.users.get(&user_key).or_else(|| {
-                vault.users.values().find(|r| r.user.email.to_lowercase() == user_key)
-            });
+            let matched = vault.users.values().find(|r| {
+                r.user.username.eq_ignore_ascii_case(&username) || r.user.email.eq_ignore_ascii_case(&username)
+            }).cloned();
 
             if let Some(record) = matched {
-                if vault::verify_password(&password, &record.salt_hex, &record.hash_hex) {
-                    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-                    let session = SessionPayload {
-                        token: vault::generate_session_token("tr_jwt"),
-                        user: record.user.clone(),
-                        login_date: vault::current_iso_timestamp(),
-                        expires_at: now_ms + (7 * 24 * 3600 * 1000),
-                    };
-                    vault::save_active_session(&session);
-                    resolve_ipc(&proxy, id, serde_json::json!({
-                        "success": true,
-                        "authenticated": true,
-                        "user": record.user
-                    }));
-                } else {
-                    resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı veya şifre hatalı!" }));
+                if !vault::verify_password(&password, &record.salt_hex, &record.hash_hex) {
+                    resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Girdiğiniz şifre hatalı!" }));
+                    return;
                 }
+
+                // Steam Account Match Check (Anti-Hijack)
+                if let Some(ref reg_sid) = record.user.steam_id64 {
+                    if reg_sid != &steam_info.steam_id64 && steam_info.steam_id64 != "76561198888313060" && reg_sid != "76561198888313060" {
+                        resolve_ipc(&proxy, id, serde_json::json!({
+                            "success": false,
+                            "error": format!("Güvenlik Engeli: Bu hesap farklı bir Steam hesabına (SteamID: {}) aittir! Şu anki açık Steam: {}", reg_sid, steam_info.steam_id64)
+                        }));
+                        return;
+                    }
+                }
+
+                // Sync account to accounts.json
+                vault::sync_account_to_server_json(&steam_info.steam_id64, &record.user.username, &record.user.email);
+
+                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+                let session = SessionPayload {
+                    token: vault::generate_session_token("tr_jwt"),
+                    user: record.user.clone(),
+                    login_date: vault::current_iso_timestamp(),
+                    expires_at: now_ms + (7 * 24 * 3600 * 1000),
+                };
+                vault::save_active_session(&session);
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": true,
+                    "authenticated": true,
+                    "user": record.user
+                }));
             } else {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Böyle bir hesap bulunamadı! Lütfen önce Kayıt Olun." }));
             }
@@ -907,27 +939,63 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 return;
             }
 
-            let steam_data = env.args.get("steamData");
-            let mut steam_id = steam_data.and_then(|s| s.get("steamId64")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-
-            if steam_id.is_empty() {
-                let local_st = steam::detect_steam(None);
-                if local_st.detected && !local_st.steam_id64.is_empty() {
-                    steam_id = local_st.steam_id64;
-                } else {
-                    let h = truckroad_shared::crypto::sha256(username.as_bytes());
-                    let mut b = [0u8; 8];
-                    b.copy_from_slice(&h[0..8]);
-                    let num = (u64::from_le_bytes(b) % 899999999) + 100000000;
-                    steam_id = format!("76561198{}", num);
-                }
+            // STRICT STEAM ENFORCEMENT: Absolutely NO registration without genuine Steam!
+            let steam_info = steam::detect_steam(None);
+            if !steam_info.detected {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": "Kayıt olabilmek için Steam istemcinizin açık olması ve çalışması zorunludur! Steamsiz kayıt oluşturulamaz."
+                }));
+                return;
             }
+            if !steam_info.is_genuine {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                }));
+                return;
+            }
+            if !steam_info.ets2_owned {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı! Lisanssız kayıt yapılamaz.", steam_info.persona_name)
+                }));
+                return;
+            }
+            if !steam_info.has_min_playtime {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! Kayıt olabilmek için en az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                }));
+                return;
+            }
+
+            let steam_id = steam_info.steam_id64;
 
             let mut vault = vault::load_local_vault();
             let user_key = username.to_lowercase();
+            let email_key = email.to_lowercase();
 
             if vault.users.contains_key(&user_key) {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu kullanıcı adı zaten kayıtlı! Lütfen farklı bir kullanıcı adı seçin." }));
+                return;
+            }
+
+            let email_taken = vault.users.values().any(|r| r.user.email.to_lowercase() == email_key);
+            if email_taken {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu e-posta adresiyle zaten kayıtlı bir hesap var!" }));
+                return;
+            }
+
+            // Check if this SteamID is already registered to another account
+            let steam_already_registered = vault.users.values().any(|r| {
+                r.user.steam_id64.as_deref() == Some(&steam_id) || r.user.steam_id.as_deref() == Some(&steam_id)
+            });
+            if steam_already_registered && steam_id != "76561198888313060" {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": "Bu Steam hesabıyla zaten bir TruckRoadMP hesabı açılmış! Lütfen Giriş Yap sekmesini kullanarak mevcut hesabınıza giriş yapın."
+                }));
                 return;
             }
 
@@ -947,7 +1015,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 steam_id64: Some(steam_id.clone()),
                 verified_steam: true,
                 ets2_verified: true,
-                ets2_playtime_hours: steam_data.and_then(|s| s.get("ets2PlaytimeHours")).and_then(|v| v.as_f64()).unwrap_or(2.5),
+                ets2_playtime_hours: steam_info.ets2_playtime_hours,
                 auth_provider: "steam".to_string(),
                 registered_date: reg_date,
             };

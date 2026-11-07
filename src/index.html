@@ -602,8 +602,8 @@
             <path d="M12 2C6.48 2 2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15.5l-2.28-1.14a2.5 2.5 0 0 1-1.39-2.23c0-1.38 1.12-2.5 2.5-2.5.54 0 1.05.17 1.46.46l2.84-2.84A6.47 6.47 0 0 1 12 7c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-.34 0-.67-.03-1-.08v1.88c.33.02.66.04 1 .04 5.52 0 10-4.48 10-10S17.52 2 12 2zm-3.17 11.23c-.64 0-1.17-.52-1.17-1.17s.52-1.17 1.17-1.17 1.17.52 1.17 1.17-.52 1.17-1.17 1.17zm6.67 0c-.64 0-1.17-.52-1.17-1.17s.52-1.17 1.17-1.17 1.17.52 1.17 1.17-.52 1.17-1.17 1.17z"/>
           </svg>
           <div>
-            <div id="steamAuthTitle" style="font-size:13px; font-weight:700; color:#fff;">Steam Doğrulaması ile 1-Tıkla Giriş / Kayıt</div>
-            <div id="steamAuthSub" style="font-size:11px; color:#94a3b8;">Steam hesabınız ve Euro Truck Simulator 2 lisansınız otomatik doğrulanır.</div>
+            <div id="steamAuthTitle" style="font-size:13px; font-weight:700; color:#fff;">Zorunlu Steam &amp; ETS2 Güvenlik Doğrulaması</div>
+            <div id="steamAuthSub" style="font-size:11px; color:#94a3b8;">Giriş ve kayıt işlemleri için Steam istemcinizin açık olması ve ETS2 lisansı şarttır.</div>
           </div>
         </div>
 
@@ -616,17 +616,17 @@
           <div id="steamLocalPlaytimeBadge" class="steam-ets2-badge" style="color:#38bdf8; margin-top:-2px;">Oynama Süresi: 1200+ Saat (Şart: En az 2 Saat) [ONAYLI]</div>
           <button type="button" class="btn-steam-action" id="btnSteamLocalLogin" onclick="handleSteamLocalAction()">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15.5l-2.28-1.14a2.5 2.5 0 0 1-1.39-2.23c0-1.38 1.12-2.5 2.5-2.5.54 0 1.05.17 1.46.46l2.84-2.84A6.47 6.47 0 0 1 12 7c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-.34 0-.67-.03-1-.08v1.88c.33.02.66.04 1 .04 5.52 0 10-4.48 10-10S17.52 2 12 2z"/></svg>
-            <span id="btnSteamLocalText">Steam ile Hemen Doğrula & Giriş Yap</span>
+            <span id="btnSteamLocalText">Steam Hesabını Doğrula &amp; Doldur</span>
           </button>
         </div>
 
-        <div id="steamWebBox" class="steam-web-panel" style="margin-top:6px;">
+        <div id="steamWebBox" class="steam-web-panel" style="margin-top:6px; display:none;">
           <button type="button" class="btn-steam-web" onclick="handleSteamWebLogin()">
             <span><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg> Başka bir Steam Hesabıyla Doğrula (Steam Web OpenID)</span>
           </button>
         </div>
 
-        <div class="auth-divider-or" id="authDividerOr"><span id="authDividerText">VEYA MANUEL KULLANICI ADI & ŞİFRE İLE</span></div>
+        <div class="auth-divider-or" id="authDividerOr"><span id="authDividerText">HESAP GİRİŞİ (E-POSTA / KULLANICI ADI &amp; ŞİFRE ZORUNLUDUR)</span></div>
       </div>
 
       <!-- Login Form -->
@@ -647,7 +647,7 @@
           <a href="#" data-external="https://truckroadmp.com/forgot-password" class="auth-link">Şifremi Unuttum?</a>
         </div>
         <button type="submit" class="btn-auth-submit" id="btnLoginSubmit">
-          GİRİŞ YAP
+          GİRİŞ YAP (ŞİFRE ZORUNLU)
         </button>
       </form>
 
@@ -681,7 +681,7 @@
             <input type="password" id="regPasswordConfirm" required minlength="6" placeholder="Şifrenizi doğrulayın">
           </div>
           <button type="submit" class="btn-auth-submit" id="btnRegSubmit">
-            HESAP OLUŞTUR
+            HESAP OLUŞTUR (E-POSTA &amp; ŞİFRE ZORUNLU)
           </button>
         </div>
       </form>

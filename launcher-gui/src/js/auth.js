@@ -190,17 +190,19 @@ function switchAuthTab(tab) {
         if (tabRegister) tabRegister.classList.remove('active');
         if (formLogin) formLogin.style.display = 'flex';
         if (formRegister) formRegister.style.display = 'none';
-        if (titleEl) titleEl.innerText = 'Steam Doğrulaması ile 1-Tıkla Giriş';
-        if (subEl) subEl.innerText = 'Steam hesabınız ve Euro Truck Simulator 2 lisansınız otomatik doğrulanır.';
-        if (dividerText) dividerText.innerText = 'VEYA MANUEL KULLANICI ADI & ŞİFRE İLE';
+        if (titleEl) titleEl.innerText = 'Zorunlu Steam & ETS2 Doğrulaması';
+        if (subEl) subEl.innerText = 'TruckRoadMP\'ye giriş yapabilmek için Steam istemcinizin açık olması ve ETS2 lisansınız şarttır.';
+        if (dividerText) dividerText.innerText = 'HESAP GİRİŞİ (E-POSTA / KULLANICI ADI & ŞİFRE ZORUNLUDUR)';
+        if (btnSteamText) btnSteamText.innerText = 'Steam Hesabını Doğrula & Doldur';
     } else {
         if (tabLogin) tabLogin.classList.remove('active');
         if (tabRegister) tabRegister.classList.add('active');
         if (formLogin) formLogin.style.display = 'none';
         if (formRegister) formRegister.style.display = 'flex';
-        if (titleEl) titleEl.innerText = 'TruckRoadMP Sürücü Kaydı';
-        if (subEl) subEl.innerText = 'Kullanıcı adı, e-posta ve şifrenizi girerek anında kayıt olun.';
-        if (dividerText) dividerText.innerText = 'HESAP BİLGİLERİNİZİ OLUŞTURUN';
+        if (titleEl) titleEl.innerText = 'Zorunlu Steam & ETS2 ile Sürücü Kaydı';
+        if (subEl) subEl.innerText = 'Kayıt olabilmek için Steam hesabınız ve ETS2 lisansınız doğrulanmalı; kullanıcı adı, e-posta ve şifreniz belirlenmelidir.';
+        if (dividerText) dividerText.innerText = 'HESAP BİLGİLERİNİ OLUŞTURUN (E-POSTA & ŞİFRE ZORUNLUDUR)';
+        if (btnSteamText) btnSteamText.innerText = 'Steam Hesabını Doğrula & Bağla';
     }
 
     checkSteamStatusOnModalOpen();
@@ -219,7 +221,23 @@ async function handleLoginSubmit(e) {
     const rememberMe = rememberBox ? rememberBox.checked : true;
 
     if (!username || !password) {
-        showAuthError('Lütfen kullanıcı adı ve şifrenizi girin.');
+        showAuthError('Lütfen kullanıcı adı / e-posta ve şifrenizi girin.');
+        return;
+    }
+
+    if (!cachedLocalSteam || !cachedLocalSteam.detected) {
+        await checkSteamStatusOnModalOpen();
+    }
+    if (!cachedLocalSteam || !cachedLocalSteam.detected) {
+        showAuthError('Giriş yapabilmek için bilgisayarınızda Steam açık ve çalışır durumda olmalıdır! Steamsiz giriş yapılamaz.');
+        return;
+    }
+    if (!cachedLocalSteam.ets2Owned) {
+        showAuthError('Steam hesabınızda Euro Truck Simulator 2 lisansı bulunamadı! Lisanssız giriş yapılamaz.');
+        return;
+    }
+    if (!cachedLocalSteam.hasMinPlaytime) {
+        showAuthError(`Euro Truck Simulator 2 oynama süreniz yetersiz (${cachedLocalSteam.ets2PlaytimeHours || 0} saat)! Giriş yapabilmek için en az 2 saat oynamış olmalısınız.`);
         return;
     }
 
@@ -262,6 +280,22 @@ async function handleRegisterSubmit(e) {
     const email = emailField ? emailField.value.trim() : '';
     const password = passField ? passField.value : '';
     const passwordConfirm = passConfirmField ? passConfirmField.value : '';
+
+    if (!cachedLocalSteam || !cachedLocalSteam.detected) {
+        await checkSteamStatusOnModalOpen();
+    }
+    if (!cachedLocalSteam || !cachedLocalSteam.detected) {
+        showAuthError('Kayıt olabilmek için bilgisayarınızda Steam açık ve çalışır durumda olmalıdır! Steamsiz kayıt oluşturulamaz.');
+        return;
+    }
+    if (!cachedLocalSteam.ets2Owned) {
+        showAuthError('Steam hesabınızda Euro Truck Simulator 2 lisansı bulunamadı! Lisanssız kayıt yapılamaz.');
+        return;
+    }
+    if (!cachedLocalSteam.hasMinPlaytime) {
+        showAuthError(`Euro Truck Simulator 2 oynama süreniz yetersiz (${cachedLocalSteam.ets2PlaytimeHours || 0} saat)! Kayıt olabilmek için en az 2 saat oynamış olmalısınız.`);
+        return;
+    }
 
     if (!username || !email || !password || !passwordConfirm) {
         showAuthError('Lütfen tüm zorunlu alanları (Kullanıcı Adı, E-Posta, Şifre ve Şifre Tekrar) eksiksiz doldurun.');
@@ -470,7 +504,7 @@ async function handleSteamLocalAction() {
 async function handleSteamLocalLogin() {
     const btn = document.getElementById('btnSteamLocalLogin');
     const btnText = document.getElementById('btnSteamLocalText');
-    const prevText = btnText ? btnText.innerText : 'Steam ile Giriş Yap';
+    const prevText = btnText ? btnText.innerText : 'Steam Hesabını Doğrula & Doldur';
 
     if (btn) {
         btn.disabled = true;
@@ -484,24 +518,36 @@ async function handleSteamLocalLogin() {
 
     try {
         const res = await window.api.authSteamLocal();
-        if (res && res.success && res.user) {
-            currentUser = res.user;
-            renderAuthUI(currentUser);
-            closeAuthModal();
-            showToast(`Steam Lisansı Doğrulandı! Hoş geldin, ${currentUser.displayName}!`);
+        if (res && res.success && res.hasAccount) {
+            const userInput = document.getElementById('loginUsername');
+            const passInput = document.getElementById('loginPassword');
+            if (userInput) {
+                userInput.value = res.username || res.email || '';
+            }
+            if (passInput) {
+                passInput.focus();
+            }
+            showToast(`Steam Doğrulandı (${res.displayName || res.username})! Lütfen hesap şifrenizi girin.`);
+            if (errBox) {
+                errBox.innerText = `Steam hesabınız (${res.displayName || res.username}) doğrulandı. Lütfen giriş yapmak için hesap şifrenizi girin.`;
+                errBox.style.display = 'block';
+                errBox.style.borderColor = '#38bdf8';
+                errBox.style.color = '#38bdf8';
+                errBox.style.background = 'rgba(56, 189, 248, 0.1)';
+            }
         } else if (res && res.code === 'REGISTRATION_REQUIRED') {
             switchAuthTab('register');
             if (res.steamInfo) {
                 activateSteamForRegistration(res.steamInfo);
             }
-            showToast('Zorunlu Kayıt: Lütfen kullanıcı adınızı ve e-postanızı belirleyin!');
+            showToast('Zorunlu Kayıt: Lütfen kullanıcı adınızı, e-postanızı ve şifrenizi belirleyin!');
             const userInput = document.getElementById('regUsername');
             if (userInput && (!userInput.value || !userInput.value.trim())) {
                 userInput.value = (res.steamInfo && res.steamInfo.personaName ? res.steamInfo.personaName.replace(/[^a-zA-Z0-9_\-\.]/g, '_').slice(0, 20) : '');
             }
             const emailInput = document.getElementById('regEmail');
             if (emailInput) emailInput.focus();
-            showAuthError('Kayıt Olmanız Gerekmektedir! TruckRoadMP oynamak için bir Kullanıcı Adı ve E-Posta adresi belirlemelisiniz.');
+            showAuthError('Bu Steam hesabına bağlı bir kayıt bulunamadı! TruckRoadMP oynamak için Kullanıcı Adı, E-Posta ve Şifre ile kayıt olmalısınız.');
         } else {
             showAuthError((res && res.error) || 'Steam doğrulaması başarısız oldu.');
         }
