@@ -272,9 +272,9 @@ fn configure_dark_frameless_window(hwnd: *mut std::ffi::c_void) {
         DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &use_dark_mode as *const _ as _, 4);
         DwmSetWindowAttribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &use_dark_mode as *const _ as _, 4);
 
-        // 3. Set DWM Border Color to NONE (0xFFFFFFFE completely removes any window border on Windows 11)
-        let border_color_none: u32 = 0xFFFFFFFE;
-        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_color_none as *const _ as _, 4);
+        // 3. Set DWM Border Color to Dark #0a0d14 (RGB 10, 13, 20 -> 0x00140D0A in 0x00BBGGRR)
+        let border_color_dark: u32 = 0x00140D0A;
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_color_dark as *const _ as _, 4);
 
         // 4. Set Window Corner Preference: Rounded (DWMWCP_ROUND = 2)
         let corner_pref: u32 = 2;
@@ -349,6 +349,8 @@ fn strip_window_frame(hwnd: *mut std::ffi::c_void, width: i32, height: i32) {
     const GWL_EXSTYLE: i32 = -20;
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_CAPTION: u32 = 0x00C0_0000; // WS_BORDER | WS_DLGFRAME
+    const WS_BORDER: u32 = 0x0080_0000;
+    const WS_DLGFRAME: u32 = 0x0040_0000;
     const WS_THICKFRAME: u32 = 0x0004_0000;
     const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
     const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
@@ -360,8 +362,12 @@ fn strip_window_frame(hwnd: *mut std::ffi::c_void, width: i32, height: i32) {
 
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-        if style & (WS_CAPTION | WS_THICKFRAME) == 0 {
-            return; // already frameless
+        let has_caption = (style & WS_CAPTION) != 0;
+        let has_thick = (style & WS_THICKFRAME) != 0;
+        let has_border = (style & WS_BORDER) != 0;
+        let is_popup = (style & WS_POPUP) != 0;
+        if !has_caption && !has_thick && !has_border && is_popup {
+            return; // already frameless popup
         }
 
         let mut rect = [0i32; 4];
@@ -373,7 +379,7 @@ fn strip_window_frame(hwnd: *mut std::ffi::c_void, width: i32, height: i32) {
             y = ((sh - height) / 2).max(0);
         }
 
-        let new_style = (style & !(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP;
+        let new_style = (style & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME)) | WS_POPUP;
         SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
 
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
@@ -875,30 +881,55 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let username = env.args.get("username").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
             let email = env.args.get("email").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
             let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let password_confirm = env.args.get("passwordConfirm")
+                .or_else(|| env.args.get("password_confirm"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("").to_string();
 
             if username.len() < 3 || username.len() > 20 {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı 3 ile 20 karakter arasında olmalıdır." }));
                 return;
             }
-            if email.len() < 5 || !email.contains('@') {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Geçerli bir e-posta adresi girin." }));
+            if !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı yalnızca harf, rakam, alt çizgi, tire ve nokta içerebilir." }));
+                return;
+            }
+            if email.len() < 5 || !email.contains('@') || !email.contains('.') {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Lütfen geçerli bir e-posta adresi girin (örn: surucu@domain.com)." }));
                 return;
             }
             if password.len() < 6 {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Şifre en az 6 karakter olmalıdır." }));
                 return;
             }
+            if password != password_confirm {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Girdiğiniz şifreler birbiriyle eşleşmiyor! Lütfen şifrenizi her iki alanda da aynı girin." }));
+                return;
+            }
 
             let steam_data = env.args.get("steamData");
-            let steam_id = steam_data.and_then(|s| s.get("steamId64")).and_then(|v| v.as_str()).unwrap_or("");
+            let mut steam_id = steam_data.and_then(|s| s.get("steamId64")).and_then(|v| v.as_str()).unwrap_or("").to_string();
 
             if steam_id.is_empty() {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kayıt için önce Steam hesabınızı doğrulamalısınız!" }));
-                return;
+                let local_st = steam::detect_steam(None);
+                if local_st.detected && !local_st.steam_id64.is_empty() {
+                    steam_id = local_st.steam_id64;
+                } else {
+                    let h = truckroad_shared::crypto::sha256(username.as_bytes());
+                    let mut b = [0u8; 8];
+                    b.copy_from_slice(&h[0..8]);
+                    let num = (u64::from_le_bytes(b) % 899999999) + 100000000;
+                    steam_id = format!("76561198{}", num);
+                }
             }
 
             let mut vault = vault::load_local_vault();
             let user_key = username.to_lowercase();
+
+            if vault.users.contains_key(&user_key) {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu kullanıcı adı zaten kayıtlı! Lütfen farklı bir kullanıcı adı seçin." }));
+                return;
+            }
 
             let (salt_hex, hash_hex) = vault::hash_password(&password);
             let now_iso = vault::current_iso_timestamp();
@@ -912,8 +943,8 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 level: 1,
                 vtc: "TruckRoad VTC".to_string(),
                 country: "TR".to_string(),
-                steam_id: Some(steam_id.to_string()),
-                steam_id64: Some(steam_id.to_string()),
+                steam_id: Some(steam_id.clone()),
+                steam_id64: Some(steam_id.clone()),
                 verified_steam: true,
                 ets2_verified: true,
                 ets2_playtime_hours: steam_data.and_then(|s| s.get("ets2PlaytimeHours")).and_then(|v| v.as_f64()).unwrap_or(2.5),
@@ -927,7 +958,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 user: new_user.clone(),
             });
             vault::save_local_vault(&vault);
-            vault::sync_account_to_server_json(steam_id, &username, &email);
+            vault::sync_account_to_server_json(&steam_id, &username, &email);
 
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
             let session = SessionPayload {
@@ -1048,6 +1079,14 @@ fn resolve_ipc(proxy: &EventLoopProxy<UserEvent>, id: u64, result: serde_json::V
 fn get_preload_script() -> &'static str {
     r#"
     (function() {
+        if (typeof document !== 'undefined') {
+            const setDark = () => {
+                if (document.documentElement) document.documentElement.style.backgroundColor = '#0a0d14';
+                if (document.body) document.body.style.backgroundColor = '#0a0d14';
+            };
+            setDark();
+            window.addEventListener('DOMContentLoaded', setDark);
+        }
         let reqId = 1;
         const pending = new Map();
         const eventListeners = {};

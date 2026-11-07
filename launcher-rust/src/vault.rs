@@ -271,6 +271,7 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
         PathBuf::from(".."),
         PathBuf::from("D:\\TruckRoadMP"),
         PathBuf::from("D:\\TruckRoadMP\\bin"),
+        PathBuf::from("D:\\TruckRoadMP\\server-deploy-vds"),
     ] {
         let acc_file = base.join("accounts.json");
         if acc_file.exists() {
@@ -287,6 +288,7 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
                     let new_record = serde_json::json!({
                         "steam_id": sid_num,
                         "username": username,
+                        "email": email,
                         "email_hash": email_hash,
                         "registered_at": now_secs,
                         "last_seen_at": now_secs
@@ -296,27 +298,49 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
 
                     // Handle { "accounts": [ ... ] } (standard server format)
                     if let Some(arr) = parsed.get_mut("accounts").and_then(|v| v.as_array_mut()) {
-                        let exists = arr.iter().any(|item| {
+                        let mut found = false;
+                        for item in arr.iter_mut() {
                             let item_sid = item.get("steam_id")
                                 .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
                                 .unwrap_or_default();
                             let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
-                            item_sid == steam_id || item_user.eq_ignore_ascii_case(username)
-                        });
-                        if !exists {
+                            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
+                                found = true;
+                                if let Some(obj) = item.as_object_mut() {
+                                    if !email.is_empty() {
+                                        obj.insert("email".to_string(), serde_json::json!(email));
+                                    }
+                                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
+                                    updated = true;
+                                }
+                                break;
+                            }
+                        }
+                        if !found {
                             arr.push(new_record.clone());
                             updated = true;
                         }
                     } else if let Some(arr) = parsed.as_array_mut() {
                         // Fallback: top-level array
-                        let exists = arr.iter().any(|item| {
+                        let mut found = false;
+                        for item in arr.iter_mut() {
                             let item_sid = item.get("steam_id")
                                 .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
                                 .unwrap_or_default();
                             let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
-                            item_sid == steam_id || item_user.eq_ignore_ascii_case(username)
-                        });
-                        if !exists {
+                            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
+                                found = true;
+                                if let Some(obj) = item.as_object_mut() {
+                                    if !email.is_empty() {
+                                        obj.insert("email".to_string(), serde_json::json!(email));
+                                    }
+                                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
+                                    updated = true;
+                                }
+                                break;
+                            }
+                        }
+                        if !found {
                             arr.push(new_record);
                             updated = true;
                         }

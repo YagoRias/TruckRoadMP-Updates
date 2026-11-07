@@ -3,7 +3,11 @@ $ErrorActionPreference = "Stop"
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
 $releaseVersion = "v0.3.2"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
-[IO.File]::WriteAllText("D:\TruckRoadMP\version.json", ($vj | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+$vjJson = ($vj | ConvertTo-Json)
+[IO.File]::WriteAllText("D:\TruckRoadMP\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
+if (Test-Path "D:\TruckRoadMP\launcher-dist\resources\app") {
+    [IO.File]::WriteAllText("D:\TruckRoadMP\launcher-dist\resources\app\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
+}
 
 Write-Host "Creating Release Packages for v0.3.2 (Native Rust AAA Launcher)..." -ForegroundColor Cyan
 

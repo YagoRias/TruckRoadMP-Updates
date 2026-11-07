@@ -255,6 +255,7 @@ impl BanDatabase {
 pub struct AccountRecord {
     pub steam_id: u64,
     pub username: String,
+    pub email: String,
     pub email_hash: String,
     pub registered_at: u64,
     pub last_seen_at: u64,
@@ -278,6 +279,7 @@ impl AccountDatabase {
         db.accounts.insert("yagome".to_string(), AccountRecord {
             steam_id: 76561198888313060,
             username: "YAGOME".to_string(),
+            email: "demir@truckroadmp.com".to_string(),
             email_hash: "founder".to_string(),
             registered_at: 1750000000,
             last_seen_at: 1750000000,
@@ -299,7 +301,7 @@ impl AccountDatabase {
         Ok(())
     }
 
-    pub fn register_or_update(&mut self, steam_id: u64, username: &str, email_hash: &str, now_secs: u64) -> Result<(), String> {
+    pub fn register_or_update(&mut self, steam_id: u64, username: &str, email: &str, email_hash: &str, now_secs: u64) -> Result<(), String> {
         let uname_clean = username.trim();
         let uname_lower = uname_clean.to_ascii_lowercase();
         if uname_lower.len() < 3 {
@@ -339,12 +341,16 @@ impl AccountDatabase {
         let entry = self.accounts.entry(uname_lower).or_insert_with(|| AccountRecord {
             steam_id,
             username: uname_clean.to_string(),
+            email: email.to_string(),
             email_hash: email_hash.to_string(),
             registered_at: now_secs,
             last_seen_at: now_secs,
         });
 
         entry.last_seen_at = now_secs;
+        if !email.is_empty() {
+            entry.email = email.to_string();
+        }
         if !email_hash.is_empty() {
             entry.email_hash = email_hash.to_string();
         }
@@ -385,6 +391,7 @@ impl AccountDatabase {
             out.push_str("    {\n");
             out.push_str(&format!("      \"steam_id\": {},\n", acc.steam_id));
             out.push_str(&format!("      \"username\": \"{}\",\n", escape_str(&acc.username)));
+            out.push_str(&format!("      \"email\": \"{}\",\n", escape_str(&acc.email)));
             out.push_str(&format!("      \"email_hash\": \"{}\",\n", escape_str(&acc.email_hash)));
             out.push_str(&format!("      \"registered_at\": {},\n", acc.registered_at));
             out.push_str(&format!("      \"last_seen_at\": {}\n", acc.last_seen_at));
@@ -416,6 +423,7 @@ impl AccountDatabase {
                     cur_acc = Some(AccountRecord {
                         steam_id: 0,
                         username: String::new(),
+                        email: String::new(),
                         email_hash: String::new(),
                         registered_at: 0,
                         last_seen_at: 0,
@@ -434,6 +442,10 @@ impl AccountDatabase {
                     } else if trimmed.starts_with("\"username\"") {
                         if let Some(val) = extract_string_value(trimmed) {
                             a.username = val;
+                        }
+                    } else if trimmed.starts_with("\"email\"") && !trimmed.starts_with("\"email_hash\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            a.email = val;
                         }
                     } else if trimmed.starts_with("\"email_hash\"") {
                         if let Some(val) = extract_string_value(trimmed) {
@@ -563,29 +575,29 @@ mod tests {
 
         // Impersonator trying to claim YAGOME with fake SteamID
         let fake_steam_id = 76561198000000999u64;
-        let hijack_yagome = acc_db.register_or_update(fake_steam_id, "YAGOME", "fake@fake.com", 1000);
+        let hijack_yagome = acc_db.register_or_update(fake_steam_id, "YAGOME", "fake@fake.com", "fakehash", 1000);
         assert!(hijack_yagome.is_err(), "Should reject non-founder claiming YAGOME");
 
         // Legit registration of driver "Mehmet42"
         let legit_sid = 76561198123456789u64;
-        let reg_mehmet = acc_db.register_or_update(legit_sid, "Mehmet42", "hash_mehmet", 1000);
+        let reg_mehmet = acc_db.register_or_update(legit_sid, "Mehmet42", "mehmet@domain.com", "hash_mehmet", 1000);
         assert!(reg_mehmet.is_ok());
 
         // Hacker trying to hijack "Mehmet42" with different SteamID
         let hacker_sid = 76561198999999999u64;
-        let hijack_mehmet = acc_db.register_or_update(hacker_sid, "Mehmet42", "hash_hacker", 1100);
+        let hijack_mehmet = acc_db.register_or_update(hacker_sid, "Mehmet42", "hacker@domain.com", "hash_hacker", 1100);
         assert!(hijack_mehmet.is_err(), "Should block account hijack of Mehmet42");
 
         // Case insensitivity: "mehmet42" should also be blocked
-        let hijack_case = acc_db.register_or_update(hacker_sid, "mehmet42", "hash_hacker", 1100);
+        let hijack_case = acc_db.register_or_update(hacker_sid, "mehmet42", "hacker@domain.com", "hash_hacker", 1100);
         assert!(hijack_case.is_err());
 
         // Legit driver logging in again with same SteamID: succeeds and updates last_seen
-        let legit_relogin = acc_db.register_or_update(legit_sid, "Mehmet42", "hash_mehmet", 2000);
+        let legit_relogin = acc_db.register_or_update(legit_sid, "Mehmet42", "mehmet@domain.com", "hash_mehmet", 2000);
         assert!(legit_relogin.is_ok());
 
         // Same driver trying to register a second username "MehmetClone" with same SteamID: BLOCKED!
-        let second_name = acc_db.register_or_update(legit_sid, "MehmetClone", "hash_mehmet2", 2050);
+        let second_name = acc_db.register_or_update(legit_sid, "MehmetClone", "mehmet2@domain.com", "hash_mehmet2", 2050);
         assert!(second_name.is_err(), "A SteamID should not be able to claim multiple usernames");
 
         // File persistence reload test

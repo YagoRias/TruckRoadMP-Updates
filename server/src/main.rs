@@ -407,7 +407,7 @@ fn handle_packet(
                     }
 
                     if status == HandshakeStatus::Ok {
-                        if let Err(hijack_err) = accounts.register_or_update(req.steam_id, &req.player_name, "", now_unix) {
+                        if let Err(hijack_err) = accounts.register_or_update(req.steam_id, &req.player_name, "", "", now_unix) {
                             println!("[REJECT HIJACK] {}", hijack_err);
                             status = HandshakeStatus::AccountHijackBlocked;
                         }

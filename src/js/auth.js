@@ -198,9 +198,9 @@ function switchAuthTab(tab) {
         if (tabRegister) tabRegister.classList.add('active');
         if (formLogin) formLogin.style.display = 'none';
         if (formRegister) formRegister.style.display = 'flex';
-        if (titleEl) titleEl.innerText = '[1. ADIM] ZORUNLU STEAM & ETS2 DOĞRULAMASI';
-        if (subEl) subEl.innerText = 'TruckRoadMP\'ye kayıt olabilmek için Steam\'de ETS2 lisansı ve en az 2 saat oynama şarttır.';
-        if (dividerText) dividerText.innerText = '[2. ADIM] HESAP BİLGİLERİNİZİ OLUŞTURUN';
+        if (titleEl) titleEl.innerText = 'TruckRoadMP Sürücü Kaydı';
+        if (subEl) subEl.innerText = 'Kullanıcı adı, e-posta ve şifrenizi girerek anında kayıt olun.';
+        if (dividerText) dividerText.innerText = 'HESAP BİLGİLERİNİZİ OLUŞTURUN';
     }
 
     checkSteamStatusOnModalOpen();
@@ -263,23 +263,8 @@ async function handleRegisterSubmit(e) {
     const password = passField ? passField.value : '';
     const passwordConfirm = passConfirmField ? passConfirmField.value : '';
 
-    if (!verifiedSteamForReg || !verifiedSteamForReg.steamId64) {
-        showAuthError('Kayıt olabilmek için önce 1. Adımdaki Steam hesabınızı doğrulamanız şarttır!');
-        return;
-    }
-
-    if (!verifiedSteamForReg.ets2Owned) {
-        showAuthError('Doğrulanan Steam hesabında Euro Truck Simulator 2 lisansı bulunamadı!');
-        return;
-    }
-
-    if (!verifiedSteamForReg.hasMinPlaytime) {
-        showAuthError(`Euro Truck Simulator 2 oynama süreniz yetersiz! En az 2 saat oynamış olmalısınız. Mevcut: ${verifiedSteamForReg.ets2PlaytimeHours || 0} saat.`);
-        return;
-    }
-
     if (!username || !email || !password || !passwordConfirm) {
-        showAuthError('Lütfen tüm zorunlu alanları (Kullanıcı Adı, E-Posta, Şifre) eksiksiz doldurun.');
+        showAuthError('Lütfen tüm zorunlu alanları (Kullanıcı Adı, E-Posta, Şifre ve Şifre Tekrar) eksiksiz doldurun.');
         return;
     }
 
@@ -299,7 +284,7 @@ async function handleRegisterSubmit(e) {
     }
 
     if (password !== passwordConfirm) {
-        showAuthError('Girdiğiniz şifreler birbiriyle eşleşmiyor! Lütfen şifreleri aynı girin.');
+        showAuthError('Girdiğiniz şifreler birbiriyle eşleşmiyor! Lütfen şifrenizi her iki alanda da aynı girin.');
         return;
     }
 
@@ -307,6 +292,8 @@ async function handleRegisterSubmit(e) {
         showAuthError('Şifreniz en az 6 karakter uzunluğunda olmalıdır.');
         return;
     }
+
+    const steamDataToSend = verifiedSteamForReg || cachedLocalSteam || null;
 
     if (btn) {
         btn.disabled = true;
@@ -319,7 +306,7 @@ async function handleRegisterSubmit(e) {
             email,
             password,
             passwordConfirm,
-            steamData: verifiedSteamForReg
+            steamData: steamDataToSend
         });
 
         if (res && res.success && res.user) {
@@ -449,19 +436,15 @@ function activateSteamForRegistration(steam) {
 }
 
 function lockRegistrationStep2(reason) {
-    verifiedSteamForReg = null;
     const lockNotice = document.getElementById('regSteamLockNotice');
     const fieldsGroup = document.getElementById('regFieldsGroup');
     const btnReg = document.getElementById('btnRegSubmit');
 
     if (lockNotice) {
-        lockNotice.style.display = 'flex';
-        if (reason) {
-            lockNotice.innerHTML = `<svg viewBox="0 0 24 24" style="width:20px; height:20px; fill:#ef4444; flex-shrink:0;"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg><div><strong>1. Adım Tamamlanmalı:</strong><div>${escapeHtml(reason)}</div></div>`;
-        }
+        lockNotice.style.display = 'none';
     }
-    if (fieldsGroup) fieldsGroup.classList.add('locked');
-    if (btnReg) btnReg.disabled = true;
+    if (fieldsGroup) fieldsGroup.classList.remove('locked');
+    if (btnReg) btnReg.disabled = false;
 }
 
 async function handleSteamLocalAction() {

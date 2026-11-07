@@ -651,26 +651,26 @@
         </button>
       </form>
 
-      <!-- Register Form (Exclusively Steam-Gated & 2 Hours Playtime Verified) -->
+      <!-- Register Form (Requires Username, Email, Password & Password Confirm) -->
       <form id="formRegister" onsubmit="handleRegisterSubmit(event)" class="auth-form-body" style="display:none;">
-        <div id="regSteamLockNotice" class="reg-steam-lock-alert">
-          <svg viewBox="0 0 24 24" style="width:20px; height:20px; fill:#ef4444; flex-shrink:0;"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+        <div id="regSteamLockNotice" class="reg-steam-lock-alert" style="display:none;">
+          <svg viewBox="0 0 24 24" style="width:20px; height:20px; fill:#38bdf8; flex-shrink:0;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
           <div>
-            <strong>1. Adım Tamamlanmalı:</strong>
-            <div>Kayıt formunu açmak için lütfen yukarıdan Steam hesabınızı doğrulayın. (ETS2 sahipliği + en az 2 saat oynama şartı aranır)</div>
+            <strong>Steam Entegrasyonu:</strong>
+            <div>Steam hesabınız yerel istemciden otomatik olarak algılanır ve profilinize bağlanır.</div>
           </div>
         </div>
 
-        <div id="regFieldsGroup" class="reg-fields-group locked">
+        <div id="regFieldsGroup" class="reg-fields-group">
           <div class="auth-field-group">
             <label>Kullanıcı Adı <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
             <input type="text" id="regUsername" required minlength="3" maxlength="20" placeholder="Örn: YAGOME (3-20 karakter)">
-            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Oyundaki resmi sürücü adınız olacaktır. (3-20 karakter, harf, rakam, alt çizgi, tire, nokta)</small>
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Resmi sürücü adınız olacaktır. (3-20 karakter, harf, rakam, alt çizgi, tire, nokta)</small>
           </div>
           <div class="auth-field-group">
             <label>E-Posta Adresi <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
             <input type="email" id="regEmail" required placeholder="ornek@domain.com">
-            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Hesap güvenliği ve kurtarma için geçerli e-posta adresi zorunludur.</small>
+            <small style="color:#94a3b8; font-size:11px; margin-top:2px;">Hesap güvenliği ve doğrulama için geçerli e-posta adresi zorunludur.</small>
           </div>
           <div class="auth-field-group">
             <label>Şifre Belirleyin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
@@ -680,7 +680,7 @@
             <label>Şifreyi Tekrar Girin <span style="color:#ef4444; font-weight:bold;">* (Zorunlu)</span></label>
             <input type="password" id="regPasswordConfirm" required minlength="6" placeholder="Şifrenizi doğrulayın">
           </div>
-          <button type="submit" class="btn-auth-submit" id="btnRegSubmit" disabled>
+          <button type="submit" class="btn-auth-submit" id="btnRegSubmit">
             HESAP OLUŞTUR
           </button>
         </div>
