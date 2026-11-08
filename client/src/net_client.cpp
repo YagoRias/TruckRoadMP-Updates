@@ -345,6 +345,9 @@ void NetworkClient::network_thread_func() {
                                  reinterpret_cast<sockaddr*>(&from), &from_len)) >= 5) {
             uint32_t magic = *reinterpret_cast<const uint32_t*>(buffer);
             if (magic == MAGIC_HEADER) {
+                // Any valid server packet confirms the server is alive and responding
+                m_last_pong_time = std::chrono::steady_clock::now();
+
                 uint8_t type = static_cast<uint8_t>(buffer[4]);
 
                 if (type == static_cast<uint8_t>(PacketType::HandshakeResponse) && bytes >= static_cast<int>(sizeof(HandshakeResponsePacket))) {
@@ -358,6 +361,7 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(true);
                         m_reconnecting.store(false);
                         m_reconnect_countdown_sec.store(0);
+                        m_last_pong_time = std::chrono::steady_clock::now();
                         NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
                     } else if (resp->status == 1) {
                         std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
@@ -662,10 +666,10 @@ void NetworkClient::network_thread_func() {
         // Periodic Ping & Auto-Reconnect Watchdog (TruckersMP Style)
         auto now = std::chrono::steady_clock::now();
 
-        // 1. Connection Timeout Check: If connected, detect lost server response (> 7 seconds without Pong)
+        // 1. Connection Timeout Check: If connected, detect lost server response (> 15 seconds without server activity)
         if (m_connected.load()) {
             auto elapsed_pong = std::chrono::duration_cast<std::chrono::seconds>(now - m_last_pong_time).count();
-            if (elapsed_pong >= 7) {
+            if (elapsed_pong >= 15) {
                 m_connected.store(false);
                 m_reconnecting.store(true);
                 m_reconnect_countdown_sec.store(5);

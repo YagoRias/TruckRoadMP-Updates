@@ -245,17 +245,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     return true;
                 }
 
-                if (g_telemetry_data.game_paused) {
-                    if (g_gui.is_tab_open() || g_gui.is_modal_open()) {
-                        g_gui.set_tab_open(false);
-                        g_gui.close_all_modals();
-                        g_gui.set_cursor_mode(false);
-                        ImGui::GetIO().MouseDrawCursor = false;
-                    }
-                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
-                }
-
-                // TAB is a true toggle: opening TAB immediately frees the cursor!
+                // TAB is a true toggle: opening TAB immediately frees the cursor in driving or menu mode!
                 if (g_gui.is_tab_open()) {
                     g_gui.set_tab_open(false);
                     g_gui.close_all_modals();
@@ -322,9 +312,6 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 return true;
             }
             if (wParam == VK_TAB) {
-                if (g_telemetry_data.game_paused) {
-                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
-                }
                 return true;
             }
         } else if (uMsg == WM_CHAR) {
@@ -606,6 +593,19 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
+
+    // Auto-switch to Interior Cabin Camera (Camera 1) as requested by user upon entering drive mode
+    static bool s_was_driving = false;
+    bool is_driving = g_telemetry_data.in_game && !g_telemetry_data.game_paused;
+    if (is_driving && !s_was_driving) {
+        HWND hTarget = g_hwnd ? g_hwnd : GetForegroundWindow();
+        if (hTarget) {
+            PostMessage(hTarget, WM_KEYDOWN, '1', 0x00020001);
+            PostMessage(hTarget, WM_KEYUP, '1', 0xC0020001);
+        }
+    }
+    s_was_driving = is_driving;
+
     PlayerSyncPacket rb_pkt{};
     if (g_net_client.consume_pending_rollback(rb_pkt)) {
         g_telemetry_reader.apply_server_rollback(
@@ -614,6 +614,14 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         );
     }
     UpdateSessionDistance(g_telemetry_data);
+
+    // Client-side Authoritative Speed Limiter (130 km/h maximum cap)
+    if (g_telemetry_data.speed_kph > 130.5f) {
+        g_telemetry_reader.apply_server_rollback(
+            g_telemetry_data.pos_x, g_telemetry_data.pos_y, g_telemetry_data.pos_z,
+            g_telemetry_data.heading, 130.0f, &g_telemetry_data
+        );
+    }
 
     // 2. Transmit sync packet at 60 Hz (dynamic based on server tick rate, 16.6ms at 60Hz)
     auto now = std::chrono::steady_clock::now();

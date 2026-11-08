@@ -2883,6 +2883,8 @@ static void DrawProjectedVehicle3DBox(
 
 void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (m_cinema_mode) return;
+    // Do not render nametags or vehicle projections in main menu, garage showroom, or when game is paused
+    if (telemetry.game_paused || !telemetry.in_game) return;
     const auto& players = m_cached_snapshot;
     const auto& ai_vehicles = m_cached_ai_snapshot;
     if (players.empty() && ai_vehicles.empty()) return;
@@ -2944,6 +2946,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             if (ai.flags & 0x04) ai_lights |= FLAG_BLINKER_LEFT;
             if (ai.flags & 0x08) ai_lights |= FLAG_BLINKER_RIGHT;
 
+            /*
             DrawProjectedVehicle3DBox(
                 draw, center_x, center_y, fov_scale, screen_w, screen_h,
                 dx, dy, dz, sin_h, cos_h, ai.heading,
@@ -2951,6 +2954,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 IM_COL32(52, 211, 153, 210), IM_COL32(16, 185, 129, 45),
                 ai_lights
             );
+            */
 
             if (ai.distance_m <= 160.0f) {
                 float proj_x = center_x + (local_right / local_fwd) * fov_scale;
@@ -3018,12 +3022,14 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 }
             }
 
+            /*
             DrawProjectedVehicle3DBox(
                 draw, center_x, center_y, fov_scale, screen_w, screen_h,
                 dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
                 1.28f, cab_height, 3.4f, rear_len,
                 wire_col, fill_col, p.last_sync.flags
             );
+            */
         }
 
         // 1. In-front projection (Pinhole 3D nametag)

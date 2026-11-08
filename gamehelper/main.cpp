@@ -521,6 +521,11 @@ bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
 }
 
 int wmain(int argc, wchar_t* argv[]) {
+    HWND hConsole = GetConsoleWindow();
+    if (hConsole) {
+        ShowWindow(hConsole, SW_HIDE);
+    }
+
     HelperLog(L"======================================================");
     HelperLog(L"   TruckRoadMP Native GameHelper (Phase 1 Injector)   ");
     HelperLog(L"======================================================");

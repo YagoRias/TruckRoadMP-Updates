@@ -226,6 +226,12 @@ where
             "-port", &config.server_port.to_string(),
             "-args", &launch_args_str
         ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
         cmd.env("TRMP_AUTH_USER", &driver_name);
         cmd.env("TRMP_STEAM_ID", &steam_id);
         cmd.env("TRMP_AUTH_TICKET", &launch_ticket);
