@@ -164,7 +164,7 @@ impl Default for AntiCheatConfig {
         Self {
             max_speed_kph: 130.0,
             speed_tolerance: 1.05,
-            downhill_boost_kph: 12.0,
+            downhill_boost_kph: 85.0, // Ağır tonaj ve dik inişlerde 200-215 km/s'ye kadar tam fiziksel tolerans
             position_slack_m: 2.0,
             burst_budget_secs: 1.5,
 
@@ -542,20 +542,33 @@ impl AntiCheatEngine {
             return (Action::Rollback(lv), None);
         }
 
-        // 6.2) Yokuş aşağı yerçekimi ve tam gaz hız toleransı (dy < 0 ve iniş eğimi)
-        // %90'a varan aşırı dik yokuş, maden ocağı ve uçurum inişlerinde tam gaz giden (W kökleyen)
-        // ağır vasıtalar için yerçekimi (g * sin(42°) ≈ 6.56 m/s²) + motor çekişi hesaba katılarak
-        // hız tavanı dinamik olarak açılır.
-        // Düz yolda 168 km/s, %4'te 181 km/s, %15'te 219 km/s, %40'ta 305 km/s, %90'da 478 km/s'ye kadar pürüzsüz tolerans.
+        // 6.2) Yokuş aşağı yerçekimi, ağır tonaj ivmesi ve fiziksel eylemsizlik (momentum) toleransı:
+        // Ağır vasıtalar ve ağır tonaj yükleri (30-70 ton) dağ geçitlerinde ve inişlerde
+        // yerçekimi ivmesiyle 200 km/s ve üzeri hızlara rahatlıkla ulaşır.
+        let dt = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
         let vmax = self.vmax_mps();
-        let downhill_bonus_mps = if dy < -0.001 && horiz > 0.05 {
-            let slope = (-dy / horiz).min(1.10); // %110'a varan aşırı dik eğim tavanı
-            (slope / 0.90) * (cfg.downhill_boost_kph * KPH_TO_MPS)
+        let downhill_bonus_mps = if dy < -0.0005 && horiz > 0.02 {
+            let slope = (-dy / horiz).clamp(0.0, 1.0);
+            // %8 ve üzeri eğimlerde tam bonusa (cfg.downhill_boost_kph = 85 km/s -> tavan: 215 km/s) ulaşır
+            let slope_ratio = (slope / 0.08).min(1.0);
+            slope_ratio * (cfg.downhill_boost_kph * KPH_TO_MPS)
         } else {
             0.0
         };
 
-        let effective_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + cfg.downhill_boost_kph) * KPH_TO_MPS);
+        // Yokuş inişinde izin verilen anlık tavan (Düz yol: ~136.5 km/s, İniş: 215 km/s'ye kadar)
+        let slope_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + cfg.downhill_boost_kph) * KPH_TO_MPS);
+
+        // Fiziksel momentum (eylemsizlik): Yokuş aşağı 200 km/s hıza ulaşan ağır bir tır düz yola çıktığında
+        // anında 130 km/s'ye düşemez; doğal hava direnci ve yuvarlanma sürtünmesiyle (a ≈ 0.35 m/s²) süzülür.
+        let prev_v_mps = (lv.speed_kph as f64).abs() * KPH_TO_MPS;
+        let momentum_vmax = if prev_v_mps > vmax {
+            (prev_v_mps - 0.35 * dt).max(vmax)
+        } else {
+            vmax
+        };
+
+        let effective_vmax = slope_vmax.max(momentum_vmax);
 
         // 7) Bildirilen hız kontrolü (Speed Unlocker)
         if v.abs() > effective_vmax {
@@ -563,7 +576,6 @@ impl AntiCheatEngine {
         }
 
         // 8) Bütçeleri sunucu saatine göre doldur.
-        let dt = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
         st.kin_us = now_us;
         let cap = effective_vmax * cfg.burst_budget_secs + cfg.position_slack_m;
         st.move_budget_m = (st.move_budget_m + effective_vmax * dt).min(cap);
@@ -875,6 +887,29 @@ mod tests {
         let p_extreme = pkt(3, 5066, 156.6, 0.0, 0.0, 260.0);
         let a_extreme = e.validate(1, &p_extreme, at(base, 66));
         assert!(matches!(a_extreme, Action::Rollback(_)), "260 km/h must trigger rollback");
+    }
+
+    #[test]
+    fn heavy_cargo_downhill_reaches_200_kmh_is_accepted() {
+        let (e, base) = engine();
+        // Başlangıç: 130 km/s hızda yokuş başına varış (t=0)
+        let p1 = pkt(1, 5000, 36.0, 100.0, 0.0, 130.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // Ağır tonaj dik yokuş aşağı (%8 eğim: dx=150m, dy=-12.0m, dt=3.0s): hız yerçekimi ve tam gazla 130'dan 170'e çıkıyor (a=3.7 m/s²)
+        let p2 = pkt(2, 8000, 186.0, 88.0, 0.0, 170.0);
+        let (a2, v2) = e.validate_verbose(1, &p2, at(base, 3000));
+        assert!(matches!(a2, Action::Accept), "Downhill acceleration to 170 km/h must be accepted: {:?}", v2);
+
+        // İniş devam ediyor (dx=200m, dy=-16.0m, dt=3.5s): hız 200 km/s'ye ulaşıyor (a=2.4 m/s²)
+        let p3 = pkt(3, 11500, 386.0, 72.0, 0.0, 200.0);
+        let (a3, v3) = e.validate_verbose(1, &p3, at(base, 6500));
+        assert!(matches!(a3, Action::Accept), "Heavy cargo reaching 200 km/h on downhill grade must be accepted: {:?}", v3);
+
+        // Yokuş dibinde düzlüğe çıkış (dy=0.0, dt=1.0s): momentum sayesinde 130'a çökmeden 198 km/s süzülüş kabul edilmeli
+        let p_flat = pkt(4, 12500, 441.0, 72.0, 0.0, 198.0);
+        let (a4, v4) = e.validate_verbose(1, &p_flat, at(base, 7500));
+        assert!(matches!(a4, Action::Accept), "Physical momentum after downhill descent must be accepted: {:?}", v4);
     }
 
     #[test]
