@@ -66,7 +66,8 @@ fn main() {
         window.set_outer_position(tao::dpi::PhysicalPosition::new(x.max(0), y.max(0)));
     }
 
-    let init_script = get_preload_script();
+    let current_ver = updater::get_current_version(&root_dir);
+    let init_script = format!("window.__TRMP_VERSION__ = '{}';\n{}", current_ver, get_preload_script());
     let asset_root_clone = asset_root.clone();
 
     let proxy_ipc = proxy.clone();
@@ -76,7 +77,7 @@ fn main() {
         .with_transparent(true)
         .with_background_color((10, 13, 20, 255))
         .with_devtools(true)
-        .with_initialization_script(init_script)
+        .with_initialization_script(&init_script)
         .with_custom_protocol("truckroad".into(), move |_id, request| {
             let path = request.uri().path();
             let clean_path = path.trim_start_matches('/');
@@ -1239,6 +1240,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 "patch": 0
             }));
         }
+        "get-app-version" => {
+            let ver = updater::get_current_version(root_dir);
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "version": ver
+            }));
+        }
         _ => {
             resolve_ipc(&proxy, id, serde_json::json!({ "success": true }));
         }
@@ -1386,6 +1394,7 @@ fn get_preload_script() -> &'static str {
             getLaunchTicket: () => invoke('get-launch-ticket'),
 
             checkForUpdates: () => invoke('check-for-updates'),
+            getAppVersion: () => invoke('get-app-version'),
             applyUpdate: (url, targetVer) => invoke('apply-update', { url, targetVer }),
             restartLauncher: () => invoke('restart-launcher'),
             getGameVersion: (gameType) => invoke('get-game-version', { gameType }),

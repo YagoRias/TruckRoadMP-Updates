@@ -1,6 +1,7 @@
 // Master Launcher UI Controller
 
 document.addEventListener('DOMContentLoaded', () => {
+    initAppVersion();
     initWindowControls();
     initTabRouting();
     initPlayButton();
@@ -17,6 +18,40 @@ document.addEventListener('DOMContentLoaded', () => {
     startServerMonitoring();
     initDriverTripComputer();
 });
+
+// --------------------------------------------------------------------------
+// Dynamic App Version Synchronization
+// --------------------------------------------------------------------------
+async function initAppVersion() {
+    let currentVer = window.__TRMP_VERSION__ || 'v0.3.2';
+    if (window.api && window.api.getAppVersion) {
+        try {
+            const res = await window.api.getAppVersion();
+            if (typeof res === 'string') {
+                currentVer = res;
+            } else if (res && res.version) {
+                currentVer = res.version;
+            }
+        } catch (e) {
+            console.warn('Failed to fetch app version:', e);
+        }
+    }
+    window.__TRMP_VERSION__ = currentVer;
+
+    const hudBadge = document.getElementById('hudAppVersionBadge');
+    if (hudBadge) {
+        hudBadge.innerText = `${currentVer} Kararlı`;
+    }
+
+    const modalCurVer = document.getElementById('currentLauncherVersionText');
+    if (modalCurVer) {
+        modalCurVer.innerText = currentVer;
+    }
+
+    document.querySelectorAll('.trmp-app-version').forEach(el => {
+        el.innerText = `${currentVer} Kararlı`;
+    });
+}
 
 // --------------------------------------------------------------------------
 // Titlebar Window Controls
@@ -676,17 +711,19 @@ function closeVersionMismatchModal() {
     if (modal) modal.classList.remove('active');
 }
 
-let activeUpdateTargetVersion = 'v0.3.0';
+let activeUpdateTargetVersion = window.__TRMP_VERSION__ || 'v0.3.2';
 
 function showLauncherUpdateModal(info) {
     const modal = document.getElementById('launcherUpdateModal');
     if (!modal) return;
     const metaEl = document.getElementById('launcherUpdateMeta');
-    if (metaEl && info) {
-        metaEl.innerHTML = `Mevcut Sürüm: <strong>${info.currentVersion || 'v0.3.0'}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${info.latestVersion || 'v0.3.0'}</strong>`;
+    const curVer = (info && info.currentVersion) || window.__TRMP_VERSION__ || 'v0.3.2';
+    const newVer = (info && info.latestVersion) || curVer;
+    if (metaEl) {
+        metaEl.innerHTML = `Mevcut Sürüm: <strong>${curVer}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${newVer}</strong>`;
     }
     activeUpdateDownloadUrl = (info && info.downloadUrl) ? info.downloadUrl : '';
-    activeUpdateTargetVersion = (info && info.latestVersion) ? info.latestVersion : 'v0.3.0';
+    activeUpdateTargetVersion = newVer;
     modal.classList.add('active');
     if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
 }

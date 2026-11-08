@@ -40,6 +40,7 @@ Desktop.ini
 *.pem
 *.key
 *credential*
+discord_bot/config.json
 accounts.json
 bin/accounts.json
 bans_and_roles.json
