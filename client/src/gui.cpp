@@ -521,7 +521,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.3.2 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.3 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();

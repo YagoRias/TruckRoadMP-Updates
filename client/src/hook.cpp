@@ -406,15 +406,9 @@ static void CleanupRenderTarget() {
 HRESULT __stdcall HookedResizeBuffers(IDXGISwapChain* pSwapChain, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags) {
     HookLog("HookedResizeBuffers called: " + std::to_string(Width) + "x" + std::to_string(Height));
     CleanupRenderTarget();
-    if (g_initialized && ImGui::GetCurrentContext()) {
-        ImGui_ImplDX11_InvalidateDeviceObjects();
-    }
     HRESULT hr = oResizeBuffers ? oResizeBuffers(pSwapChain, BufferCount, Width, Height, NewFormat, SwapChainFlags) : E_FAIL;
     if (SUCCEEDED(hr)) {
         CreateRenderTarget(pSwapChain);
-        if (g_initialized && ImGui::GetCurrentContext()) {
-            ImGui_ImplDX11_CreateDeviceObjects();
-        }
     }
     return hr;
 }
@@ -491,6 +485,12 @@ static void UpdateSessionDistance(const VehicleTelemetryData& tel) {
 }
 
 HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags) {
+    // 0. DXGI_PRESENT_TEST (0x00000001): query test only.
+    // DXGI specification mandates SyncInterval == 0, and no frame should be presented or modified.
+    if (Flags & 0x00000001 /* DXGI_PRESENT_TEST */) {
+        return oPresent ? oPresent(pSwapChain, 0, Flags) : S_OK;
+    }
+
     if (!g_initialized) {
         if (SUCCEEDED(pSwapChain->GetDevice(IID_PPV_ARGS(&g_d3d_device)))) {
             g_d3d_device->GetImmediateContext(&g_d3d_context);
@@ -683,9 +683,35 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         if (prev_dsv) prev_dsv->Release();
     }
 
-    // Enforce V-Sync (at least 1 vertical blank) to stop GPU/CPU from rendering 1000 FPS and blasting fans
-    UINT sync = (SyncInterval == 0) ? 1 : SyncInterval;
-    HRESULT hr = oPresent ? oPresent(pSwapChain, sync, Flags) : E_FAIL;
+    // Software frame pacing when uncapped (SyncInterval == 0):
+    // Limits frame presentation to ~144 FPS in menus / loading screens so GPU fans never spin uncontrollably,
+    // without violating DirectX swapchain rules or breaking G-Sync / FreeSync / Tearing.
+    if (SyncInterval == 0) {
+        static auto s_last_frame = std::chrono::steady_clock::now();
+        auto now_tp = std::chrono::steady_clock::now();
+        auto elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(now_tp - s_last_frame).count();
+        const int64_t target_frame_us = 6940; // ~144 FPS cap (6.94ms)
+        if (elapsed_us < target_frame_us) {
+            auto sleep_us = target_frame_us - elapsed_us;
+            if (sleep_us > 1000) {
+                std::this_thread::sleep_for(std::chrono::microseconds(sleep_us - 500));
+            }
+        }
+        s_last_frame = std::chrono::steady_clock::now();
+    }
+
+    // Call original Present with the exact SyncInterval and Flags requested by ETS2.
+    // Crucial: Passing SyncInterval != 0 when Flags has DXGI_PRESENT_ALLOW_TEARING (0x200) or test flags
+    // causes DXGI_ERROR_INVALID_CALL (0x887A0001) and stalls the swapchain into a permanent black screen!
+    HRESULT hr = oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : E_FAIL;
+    if (FAILED(hr)) {
+        static uint32_t s_err_count = 0;
+        if (s_err_count++ < 10) {
+            std::stringstream ss;
+            ss << "oPresent failed! HRESULT: 0x" << std::hex << hr << " Sync: " << SyncInterval << " Flags: 0x" << Flags;
+            HookLog(ss.str());
+        }
+    }
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         HRESULT reason = g_d3d_device ? g_d3d_device->GetDeviceRemovedReason() : hr;
         HookLog("DirectX device removed/lost: 0x" + std::to_string(reason));
