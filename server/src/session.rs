@@ -9,6 +9,7 @@ pub struct PlayerSession {
     pub id: u32,
     pub addr: SocketAddr,
     pub name: String,
+    pub base_username: String,
     pub steam_id: u64,
     pub last_seen: Instant,
     pub ping_ms: u32,
@@ -40,11 +41,12 @@ impl SessionManager {
         }
     }
 
-    pub fn register(&mut self, addr: SocketAddr, name: String, steam_id: u64) -> u32 {
+    pub fn register(&mut self, addr: SocketAddr, name: String, base_username: String, steam_id: u64) -> u32 {
         if let Some(&existing_id) = self.addr_to_id.get(&addr) {
             if let Some(player) = self.players.get_mut(&existing_id) {
                 player.last_seen = Instant::now();
                 player.name = name;
+                player.base_username = base_username;
                 return existing_id;
             }
         }
@@ -56,6 +58,7 @@ impl SessionManager {
             id,
             addr,
             name,
+            base_username,
             steam_id,
             last_seen: Instant::now(),
             ping_ms: 0,
@@ -131,5 +134,29 @@ impl SessionManager {
             }
         }
         removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_session_registration_and_base_username_anchor() {
+        let mut mgr = SessionManager::new();
+        let addr: SocketAddr = "127.0.0.1:40001".parse().unwrap();
+        let id = mgr.register(addr, "[VTC] Demir".to_string(), "Demir".to_string(), 76561198888313060);
+
+        let session = mgr.get_by_id(id).expect("Session should exist");
+        assert_eq!(session.id, id);
+        assert_eq!(session.name, "[VTC] Demir");
+        assert_eq!(session.base_username, "Demir");
+        assert_eq!(session.steam_id, 76561198888313060);
+
+        // Update tag / name
+        assert!(mgr.update_name(id, "[NEWTAG] Demir".to_string()));
+        let updated = mgr.get_by_id(id).unwrap();
+        assert_eq!(updated.name, "[NEWTAG] Demir");
+        assert_eq!(updated.base_username, "Demir"); // base_username remains anchored
     }
 }

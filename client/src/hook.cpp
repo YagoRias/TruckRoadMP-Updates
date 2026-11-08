@@ -137,6 +137,11 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                     raw->data.keyboard.MakeCode = 0;
                     raw->data.keyboard.Flags |= RI_KEY_BREAK;
                 }
+            } else if (vkey == VK_F11 || scan == 0x57) {
+                // Requirement R2: Swallow F11 in RawInput so no bug report / window triggers
+                raw->data.keyboard.VKey = 0;
+                raw->data.keyboard.MakeCode = 0;
+                raw->data.keyboard.Flags |= RI_KEY_BREAK;
             }
         } else if (raw->header.dwType == RIM_TYPEMOUSE) {
             if (g_initialized && g_gui.is_cursor_mode()) {
@@ -201,6 +206,12 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         if ((uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) &&
             wParam == VK_F9 && (GetKeyState(VK_CONTROL) & 0x8000)) {
             return 0;
+        }
+
+        // Requirement R2: F11 must open NO window, widget, or dialog under any condition;
+        // all settings and controls are strictly accessible via the TAB menu.
+        if (wParam == VK_F11 && (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP)) {
+            return true;
         }
 
         // Right-Click (RMB): In TAB menu, toggles free mouse cursor on/off (TruckersMP style)
@@ -301,9 +312,15 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
                     g_gui.cycle_f3_state();
                 }
-                // Do not swallow; allow ETS2 to natively toggle its Route Advisor
+            } else if (wParam == VK_F11) {
+                // Requirement R2: F11 must open NO window/widget under any condition;
+                // all settings and controls are strictly accessible via the TAB menu.
+                return true;
             }
-        } else if (uMsg == WM_KEYUP) {
+        } else if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
+            if (wParam == VK_F11) {
+                return true;
+            }
             if (wParam == VK_TAB) {
                 if (g_telemetry_data.game_paused) {
                     return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);

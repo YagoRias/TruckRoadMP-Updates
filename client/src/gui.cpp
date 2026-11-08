@@ -188,31 +188,20 @@ void GuiOverlay::initialize() {
     m_cached_tab_players.reserve(128);
     m_cached_ai_snapshot.reserve(64);
 
-    // Seed default admin moderation reports matching reference Image 2
+    // Initialize admin moderation reports from live player incident submissions
     m_admin_reports.clear();
-    m_admin_reports.push_back({ "00000004", "test", "PS LABS", "Irnsxgod'", "2026-11-06 16:12", "Claimed by PS LABS · 0.8 MB", true, "PS LABS", 76561198000000010ULL, 60.0f });
-    m_admin_reports.push_back({ "00000005", "Ters Yon / Kafa Kafaya", "CrazyDriver_TR", "Ahmet_Lojistik", "2026-11-06 20:15:32", "Claimed by Admin · 0.8 MB", true, "Admin", 76561198000000012ULL, 60.0f });
-    m_admin_reports.push_back({ "00000006", "Kasitli Carpma (Ramming)", "ScaniaSpeed_34", "Kaptan_Salih", "2026-11-06 20:22:10", "Pending Moderator Review · 0.8 MB", false, "", 76561198000000014ULL, 60.0f });
-    m_admin_reports.push_back({ "00000007", "Blocking / Yol Kesme", "Bozkurt_Lojistik", "Eren_Kara", "2026-11-06 20:26:45", "Pending Moderator Review · 0.8 MB", false, "", 76561198000000016ULL, 60.0f });
-    m_admin_reports.push_back({ "00000008", "Insult / Telsiz Hakaret", "TrollTrucker_06", "VolvoDriver_55", "2026-11-06 20:28:19", "Pending Moderator Review · 0.8 MB", false, "", 76561198000000018ULL, 60.0f });
     m_admin_selected_report_idx = 0;
-    m_admin_active_player = ""; // Default empty to show 'Click a vehicle in the demo' matching Image 2
+    m_admin_active_player = "";
     m_admin_active_steam_id = 0;
     m_admin_selected_player_name = "";
     m_admin_selected_player_steam_id = 0;
-    strncpy_s(m_admin_reason_input, "daasd", sizeof(m_admin_reason_input) - 1);
+    m_admin_reason_input[0] = '\0';
     m_admin_ban_months = 0;
     m_admin_ban_weeks = 0;
     m_admin_ban_days = 0;
 
-    // Populate Default European Freight Contracts for Dispatcher
+    // Clear freight jobs (dynamic SII job injection is used for authentic contracts)
     m_freight_jobs.clear();
-    m_freight_jobs.push_back({ 1, "Scania V8 Şanzıman & Motor Parçaları", "Ağır Makine & Yedek Parça", 22.5f, "İstanbul", "Münih", "Almanya", 2450, 58400, "Normal" });
-    m_freight_jobs.push_back({ 2, "Ağır Sanayi Ekskavatör & Paletli Dozer", "İş Makineleri", 28.0f, "İstanbul", "Berlin", "Almanya", 2180, 74200, "Öncelikli" });
-    m_freight_jobs.push_back({ 3, "Tıbbi & Kimyasal İlaç Hammaddesi", "ADR Sınıf 3 (Tehlikeli Madde)", 14.0f, "İstanbul", "Viyana", "Avusturya", 1740, 62000, "Acil ADR" });
-    m_freight_jobs.push_back({ 4, "Sıfır Kilometre Lüks Otomobiller", "Oto Taşıma (Çift Katlı)", 16.5f, "İstanbul", "Frankfurt", "Almanya", 2290, 68500, "Normal" });
-    m_freight_jobs.push_back({ 5, "Taze Gıda & Soğuk Zincir Meyve Sebze", "Frigorifik Dorse", 19.0f, "İstanbul", "Varşova", "Polonya", 1820, 49800, "Hassas Gıda" });
-    m_freight_jobs.push_back({ 6, "Yüksek Teknoloji Sunucu Kabinleri", "Kırılabilir Elektronik", 11.5f, "İstanbul", "Paris", "Fransa", 2730, 85000, "Hassas Yük" });
 }
 
 void GuiOverlay::set_driver_name(const std::string& name) {
@@ -1059,21 +1048,22 @@ void GuiOverlay::render_player_context_popup(NetworkClient& net) {
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.68f, 0.50f, 1.0f));
             if (ImGui::Button(loc("[KONVOY] Bu Surucunun Yukunu Esitle (Job Sync)", "[CONVOY] Sync Freight Job With Driver"), ImVec2(-1, 28))) {
                 JobContract convoy_job;
-                convoy_job.cargo_name = "Medical Vaccines";
-                convoy_job.cargo_id = "cargo.vaccines";
-                convoy_job.source_city = "Istanbul";
-                convoy_job.source_company = "tradeaux";
-                convoy_job.destination_city = "Munchen";
-                convoy_job.destination_company = "transinet";
-                convoy_job.trailer_model = "trailer.scs_box.dry";
-                convoy_job.weight_tons = 22.0;
-                convoy_job.urgency = 1;
-                
-                std::string res_msg;
-                if (SiiInjector::get().inject_job(convoy_job, res_msg)) {
+                bool has_job = SiiInjector::get().get_active_job(convoy_job);
+
+                if (has_job && !convoy_job.cargo_name.empty()) {
+                    std::string res_msg;
+                    if (SiiInjector::get().inject_job(convoy_job, res_msg)) {
+                        char sync_msg[384];
+                        snprintf(sync_msg, sizeof(sync_msg), loc(
+                            "[Konvoy Esitleme] '%s' surucusu ile aktif yuk rotasi (%s -> %s | %s %.1ft) basariyla takografiniza ve yuk piyasaniza esitlendi!",
+                            "[Convoy Sync] Successfully synchronized active job route with '%s' (%s -> %s | %s %.1ft)!"
+                        ), m_selected_player_name.c_str(), convoy_job.source_city.c_str(), convoy_job.destination_city.c_str(), convoy_job.cargo_name.c_str(), convoy_job.weight_tons);
+                        net.add_local_system_chat(sync_msg);
+                    }
+                } else {
                     net.add_local_system_chat(loc(
-                        "[Konvoy Esitleme] '" + m_selected_player_name + "' adli surucunun aktif yuk rotasi (Istanbul -> Munchen | 22.0t) basariyla takografiniza ve yuk piyasaniza esitlendi!",
-                        "[Convoy Sync] Successfully synchronized job route with '" + m_selected_player_name + "' (Istanbul -> Munchen | 22.0t)!"
+                        "[Konvoy Esitleme] '" + m_selected_player_name + "' adli surucunun veya yerel takografin esitlenebilecek aktif bir yuk sozlesmesi bulunamadi.",
+                        "[Convoy Sync] No active freight job is available to sync with driver '" + m_selected_player_name + "'."
                     ));
                 }
                 m_show_context_popup = false;
@@ -1158,6 +1148,20 @@ void GuiOverlay::render_report_modal(NetworkClient& net) {
             entry.time_str = tbuf;
 
             m_report_history.push_back(entry);
+
+            AdminReportEntry adm_entry;
+            char rep_id_str[32];
+            snprintf(rep_id_str, sizeof(rep_id_str), "%08u", rep_id);
+            adm_entry.report_id_str = rep_id_str;
+            adm_entry.reason = reasons[m_report_reason_idx];
+            adm_entry.reported_name = m_selected_player_name;
+            adm_entry.reporter_name = m_driver_name;
+            adm_entry.date_str = tbuf;
+            adm_entry.status_str = "Pending Moderator Review";
+            adm_entry.claimed = false;
+            adm_entry.steam_id = m_selected_steam_id;
+            adm_entry.demo_duration_sec = 0.0f;
+            m_admin_reports.push_back(adm_entry);
 
             char notif[256];
             snprintf(notif, sizeof(notif), loc(
@@ -1498,14 +1502,12 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.09f, 0.11f, 0.16f, 0.95f));
 
     if (ImGui::Begin("Admin View", &m_show_admin_modal, flags)) {
-        if (m_admin_reports.empty()) {
-            m_admin_reports.push_back({ "00000004", "test", "PS LABS", "Irnsxgod'", "2026-11-06 16:12", "Claimed by PS LABS · 0.8 MB", true, "PS LABS", 76561198000000010ULL, 60.0f });
-        }
         if (m_admin_selected_report_idx < 0 || m_admin_selected_report_idx >= static_cast<int>(m_admin_reports.size())) {
             m_admin_selected_report_idx = 0;
         }
 
-        AdminReportEntry& cur_rep = m_admin_reports[m_admin_selected_report_idx];
+        AdminReportEntry* cur_rep = (!m_admin_reports.empty() && m_admin_selected_report_idx < static_cast<int>(m_admin_reports.size())) ?
+            &m_admin_reports[m_admin_selected_report_idx] : nullptr;
 
         // Column widths
         float col1_w = 160.0f;
@@ -1521,37 +1523,44 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::BeginChild("##ReportSelectChild", ImVec2(0, 400.0f), false);
-            for (size_t i = 0; i < m_admin_reports.size(); ++i) {
-                bool is_sel = (m_admin_selected_report_idx == static_cast<int>(i));
-                char rlabel[64];
-                snprintf(rlabel, sizeof(rlabel), "%s%s", m_admin_reports[i].report_id_str.c_str(), m_admin_reports[i].claimed ? "  [C]" : "");
+            if (m_admin_reports.empty()) {
+                ImGui::Spacing();
+                ImGui::TextDisabled("%s", loc("Bekleyen rapor bulunmuyor.", "No pending reports."));
+            } else {
+                ImGui::BeginChild("##ReportSelectChild", ImVec2(0, 400.0f), false);
+                for (size_t i = 0; i < m_admin_reports.size(); ++i) {
+                    bool is_sel = (m_admin_selected_report_idx == static_cast<int>(i));
+                    char rlabel[64];
+                    snprintf(rlabel, sizeof(rlabel), "%s%s", m_admin_reports[i].report_id_str.c_str(), m_admin_reports[i].claimed ? "  [C]" : "");
 
-                if (is_sel) {
-                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.18f, 0.45f, 0.85f, 0.90f));
-                }
+                    if (is_sel) {
+                        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.18f, 0.45f, 0.85f, 0.90f));
+                    }
 
-                if (ImGui::Selectable(rlabel, is_sel)) {
-                    m_admin_selected_report_idx = static_cast<int>(i);
-                    m_admin_active_player = m_admin_reports[i].reported_name;
-                    m_admin_active_steam_id = m_admin_reports[i].steam_id;
-                    strncpy_s(m_admin_reason_input, m_admin_reports[i].reason.c_str(), sizeof(m_admin_reason_input) - 1);
-                }
+                    if (ImGui::Selectable(rlabel, is_sel)) {
+                        m_admin_selected_report_idx = static_cast<int>(i);
+                        m_admin_active_player = m_admin_reports[i].reported_name;
+                        m_admin_active_steam_id = m_admin_reports[i].steam_id;
+                        strncpy_s(m_admin_reason_input, m_admin_reports[i].reason.c_str(), sizeof(m_admin_reason_input) - 1);
+                    }
 
-                if (is_sel) {
-                    ImGui::PopStyleColor();
+                    if (is_sel) {
+                        ImGui::PopStyleColor();
+                    }
                 }
+                ImGui::EndChild();
             }
-            ImGui::EndChild();
 
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 0.85f));
             if (ImGui::Button(loc("Secileni Al", "Claim Selected"), ImVec2(-1.0f, 28.0f))) {
-                cur_rep.claimed = true;
-                cur_rep.status_str = "Claimed by " + std::string(m_driver_name) + " · 0.8 MB";
-                net.add_local_system_chat(loc(
-                    "[Admin] Rapor #" + cur_rep.report_id_str + " (" + cur_rep.reported_name + ") uzerinize alindi.",
-                    "[Admin] Report #" + cur_rep.report_id_str + " (" + cur_rep.reported_name + ") claimed by you."
-                ));
+                if (cur_rep) {
+                    cur_rep->claimed = true;
+                    cur_rep->status_str = "Claimed by " + std::string(m_driver_name) + " · 0.8 MB";
+                    net.add_local_system_chat(loc(
+                        "[Admin] Rapor #" + cur_rep->report_id_str + " (" + cur_rep->reported_name + ") uzerinize alindi.",
+                        "[Admin] Report #" + cur_rep->report_id_str + " (" + cur_rep->reported_name + ") claimed by you."
+                    ));
+                }
             }
             ImGui::PopStyleColor();
         }
@@ -1596,30 +1605,35 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             // Report Details Box (Card)
             ImGui::BeginChild("##DetailsCard", ImVec2(0, 160.0f), true);
             {
-                ImGui::TextDisabled("%s", loc("Neden", "Reason"));
-                ImGui::SameLine(90.0f);
-                ImGui::Text("%s", cur_rep.reason.c_str());
+                if (cur_rep) {
+                    ImGui::TextDisabled("%s", loc("Neden", "Reason"));
+                    ImGui::SameLine(90.0f);
+                    ImGui::Text("%s", cur_rep->reason.c_str());
 
-                ImGui::TextDisabled("%s", loc("Rapor ID", "Report id"));
-                ImGui::SameLine(90.0f);
-                ImGui::Text("%s", cur_rep.report_id_str == "00000004" ? "1" : cur_rep.report_id_str.c_str());
+                    ImGui::TextDisabled("%s", loc("Rapor ID", "Report id"));
+                    ImGui::SameLine(90.0f);
+                    ImGui::Text("%s", cur_rep->report_id_str.c_str());
 
-                ImGui::TextDisabled("%s", loc("Sikayet Edilen", "Reported"));
-                ImGui::SameLine(90.0f);
-                ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.98f, 1.0f), "%s", cur_rep.reported_name.c_str());
+                    ImGui::TextDisabled("%s", loc("Sikayet Edilen", "Reported"));
+                    ImGui::SameLine(90.0f);
+                    ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.98f, 1.0f), "%s", cur_rep->reported_name.c_str());
 
-                ImGui::TextDisabled("%s", loc("Sikayet Eden", "Reporter"));
-                ImGui::SameLine(90.0f);
-                ImGui::Text("%s", cur_rep.reporter_name.c_str());
+                    ImGui::TextDisabled("%s", loc("Sikayet Eden", "Reporter"));
+                    ImGui::SameLine(90.0f);
+                    ImGui::Text("%s", cur_rep->reporter_name.c_str());
 
-                ImGui::TextDisabled("%s", loc("Tarih", "Date"));
-                ImGui::SameLine(90.0f);
-                ImGui::TextDisabled("%s", cur_rep.date_str.c_str());
+                    ImGui::TextDisabled("%s", loc("Tarih", "Date"));
+                    ImGui::SameLine(90.0f);
+                    ImGui::TextDisabled("%s", cur_rep->date_str.c_str());
 
-                ImGui::TextDisabled("%s", loc("Durum", "Status"));
-                ImGui::SameLine(90.0f);
-                ImVec4 stat_col = cur_rep.claimed ? ImVec4(0.85f, 0.90f, 0.98f, 1.0f) : ImVec4(0.95f, 0.80f, 0.25f, 1.0f);
-                ImGui::TextColored(stat_col, "%s", cur_rep.status_str.c_str());
+                    ImGui::TextDisabled("%s", loc("Durum", "Status"));
+                    ImGui::SameLine(90.0f);
+                    ImVec4 stat_col = cur_rep->claimed ? ImVec4(0.85f, 0.90f, 0.98f, 1.0f) : ImVec4(0.95f, 0.80f, 0.25f, 1.0f);
+                    ImGui::TextColored(stat_col, "%s", cur_rep->status_str.c_str());
+                } else {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("%s", loc("Aktif incelenen rapor yok.", "No active report selected."));
+                }
             }
             ImGui::EndChild();
 
@@ -1628,28 +1642,36 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             // 4 Action Buttons row: Go Live, Download, Close, Delete
             float act_btn_w = (col2_w - 42.0f) / 4.0f;
             if (ImGui::Button(loc("Canli Izle", "Go Live"), ImVec2(act_btn_w, 28.0f))) {
-                net.add_local_system_chat(loc("[Admin] Canli yayina gecildi (Go Live): ", "[Admin] Switched to live view (Go Live): ") + cur_rep.reported_name);
+                if (cur_rep) {
+                    net.add_local_system_chat(loc("[Admin] Canli yayina gecildi (Go Live): ", "[Admin] Switched to live view (Go Live): ") + cur_rep->reported_name);
+                }
             }
             ImGui::SameLine(0.0f, 6.0f);
             if (ImGui::Button(loc("Indir", "Download"), ImVec2(act_btn_w, 28.0f))) {
-                net.add_local_system_chat(loc("[Admin] Demo kaydi indirildi: demo_", "[Admin] Demo recording downloaded: demo_") + cur_rep.report_id_str + ".trrec (0.8 MB)");
+                if (cur_rep) {
+                    net.add_local_system_chat(loc("[Admin] Rapor telemetri dokumu kaydedildi: report_", "[Admin] Report telemetry dump exported: report_") + cur_rep->report_id_str + ".trrec");
+                }
             }
             ImGui::SameLine(0.0f, 6.0f);
             if (ImGui::Button(loc("Kapat##RepClose", "Close##RepClose"), ImVec2(act_btn_w, 28.0f))) {
-                cur_rep.status_str = "Closed / Resolved";
-                net.add_local_system_chat(loc("[Admin] Rapor #" + cur_rep.report_id_str + " kapatildi ve cozuldu olarak isaretlendi.", "[Admin] Report #" + cur_rep.report_id_str + " closed and resolved."));
+                if (cur_rep) {
+                    cur_rep->status_str = "Closed / Resolved";
+                    net.add_local_system_chat(loc("[Admin] Rapor #" + cur_rep->report_id_str + " kapatildi ve cozuldu olarak isaretlendi.", "[Admin] Report #" + cur_rep->report_id_str + " closed and resolved."));
+                }
             }
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.75f, 0.25f, 0.25f, 0.85f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
             if (ImGui::Button(loc("Sil##RepDel", "Delete##RepDel"), ImVec2(act_btn_w, 28.0f))) {
-                std::string del_id = cur_rep.report_id_str;
-                m_admin_reports.erase(m_admin_reports.begin() + m_admin_selected_report_idx);
-                if (m_admin_selected_report_idx >= static_cast<int>(m_admin_reports.size())) {
-                    m_admin_selected_report_idx = (std::max)(0, static_cast<int>(m_admin_reports.size()) - 1);
+                if (cur_rep && !m_admin_reports.empty()) {
+                    std::string del_id = cur_rep->report_id_str;
+                    m_admin_reports.erase(m_admin_reports.begin() + m_admin_selected_report_idx);
+                    if (m_admin_selected_report_idx >= static_cast<int>(m_admin_reports.size())) {
+                        m_admin_selected_report_idx = (std::max)(0, static_cast<int>(m_admin_reports.size()) - 1);
+                    }
+                    net.add_local_system_chat(loc("[Admin] Rapor #" + del_id + " silindi.", "[Admin] Report #" + del_id + " deleted."));
                 }
-                net.add_local_system_chat(loc("[Admin] Rapor #" + del_id + " silindi.", "[Admin] Report #" + del_id + " deleted."));
             }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
@@ -1658,90 +1680,64 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            // Demo Replay Scrubber & Transport Controls
-            uint64_t now_tick = GetTickCount64();
-            if (m_admin_last_demo_tick == 0) m_admin_last_demo_tick = now_tick;
-            float dt_sec = static_cast<float>(now_tick - m_admin_last_demo_tick) / 1000.0f;
-            m_admin_last_demo_tick = now_tick;
+            // Authoritative Real-Time Vehicle Telemetry & Incident Inspection Card
+            ImGui::TextColored(ImVec4(0.20f, 0.55f, 0.95f, 1.0f), "%s", loc("Canli Arac Telemetrisi & Denetim:", "Live Vehicle Telemetry & Inspection:"));
+            ImGui::Spacing();
 
-            if (m_admin_demo_playing) {
-                m_admin_demo_time_sec += dt_sec * m_admin_demo_speed;
-                if (m_admin_demo_time_sec >= 60.0f) {
-                    m_admin_demo_time_sec = 60.0f;
-                    m_admin_demo_playing = false;
+            std::string target_p = !m_admin_active_player.empty() ? m_admin_active_player : (cur_rep ? cur_rep->reported_name : "");
+            uint64_t target_steam = (m_admin_active_steam_id != 0) ? m_admin_active_steam_id : (cur_rep ? cur_rep->steam_id : 0);
+
+            const RemotePlayer* live_player = nullptr;
+            for (const auto& p : m_cached_snapshot) {
+                if ((target_steam != 0 && p.steam_id == target_steam) || (!target_p.empty() && p.name == target_p)) {
+                    live_player = &p;
+                    break;
                 }
             }
 
-            ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.20f, 0.55f, 0.95f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.35f, 0.75f, 1.0f, 1.0f));
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##DemoScrubber", &m_admin_demo_time_sec, 0.0f, 60.0f, "");
-            ImGui::PopStyleColor(2);
+            ImGui::BeginChild("##LiveTelemetryCard", ImVec2(0, 180.0f), true);
+            {
+                if (live_player) {
+                    RemoteVehicleState veh_state{};
+                    bool has_veh = RemoteVehicleManager::get().get_vehicle(live_player->id, veh_state);
 
-            int cur_m = static_cast<int>(m_admin_demo_time_sec) / 60;
-            int cur_s = static_cast<int>(m_admin_demo_time_sec) % 60;
-            ImGui::Text("%d:%02d / 1:00", cur_m, cur_s);
+                    ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.98f, 1.0f), "%s: %s", loc("Surucu", "Driver"), live_player->name.c_str());
+                    ImGui::TextDisabled("TruckRoad ID: %u | SteamID: %llu", live_player->id, static_cast<unsigned long long>(live_player->steam_id));
+                    ImGui::Separator();
 
-            ImGui::SameLine(col2_w - 75.0f);
-            char spd_btn_lbl[16];
-            snprintf(spd_btn_lbl, sizeof(spd_btn_lbl), "%.1fx", m_admin_demo_speed);
-            if (ImGui::SmallButton(spd_btn_lbl)) {
-                if (m_admin_demo_speed == 1.0f) m_admin_demo_speed = 2.0f;
-                else if (m_admin_demo_speed == 2.0f) m_admin_demo_speed = 4.0f;
-                else if (m_admin_demo_speed == 4.0f) m_admin_demo_speed = 0.5f;
-                else m_admin_demo_speed = 1.0f;
-            }
+                    ImGui::Text("%s: %.1f km/h", loc("Canli Hiz", "Live Speed"), live_player->last_sync.speed_kph);
+                    ImGui::Text("%s: X=%.1f, Y=%.1f, Z=%.1f (Heading: %.1f deg)",
+                        loc("Konum", "Position"),
+                        live_player->last_sync.pos_x,
+                        live_player->last_sync.pos_y,
+                        live_player->last_sync.pos_z,
+                        live_player->last_sync.heading * 57.2957795f);
 
-            ImGui::Spacing();
+                    ImGui::Text("%s: %.1f m | %s: %u ms",
+                        loc("Uzaklik", "Distance"),
+                        live_player->distance_m,
+                        loc("Gecikme (Ping)", "Latency"),
+                        live_player->ping_ms);
 
-            // Transport buttons row: <, ||, Play, >, |<, <<, >>, >|
-            float t_w = (col2_w - 56.0f) / 8.0f;
-            if (ImGui::Button("<##StepBack", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = (std::max)(0.0f, m_admin_demo_time_sec - 1.0f);
+                    if (has_veh) {
+                        ImGui::Text("%s: %s | %s: %s",
+                            loc("Cekici Modeli", "Truck Model"),
+                            veh_state.truck_model.c_str(),
+                            loc("Dorse", "Trailer"),
+                            veh_state.trailer_model.empty() ? loc("Yok", "None") : veh_state.trailer_model.c_str());
+                    } else {
+                        ImGui::TextDisabled("%s", loc("Arac modeli: Standart Scania S 2016", "Vehicle Model: Standard Scania S 2016"));
+                    }
+                } else if (!target_p.empty()) {
+                    ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.20f, 1.0f), "%s: %s", loc("Secili Surucu", "Selected Driver"), target_p.c_str());
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("%s", loc("Surucu su anda kapsama alaninda (AOI) degil veya cevrimdisi.", "Driver is currently out of range (AOI) or offline."));
+                } else {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("%s", loc("Canli telemetrisini denetlemek icin listeden bir rapor veya oyuncu secin.", "Select a report or driver to inspect live telemetry."));
+                }
             }
-            ImGui::SameLine(0.0f, 4.0f);
-
-            if (!m_admin_demo_playing) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 1.0f));
-            }
-            if (ImGui::Button("||##Pause", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_playing = false;
-            }
-            if (!m_admin_demo_playing) {
-                ImGui::PopStyleColor();
-            }
-
-            ImGui::SameLine(0.0f, 4.0f);
-            if (m_admin_demo_playing) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 1.0f));
-            }
-            if (ImGui::Button("Play##Start", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_playing = true;
-            }
-            if (m_admin_demo_playing) {
-                ImGui::PopStyleColor();
-            }
-
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::Button(">##StepFwd", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = (std::min)(60.0f, m_admin_demo_time_sec + 1.0f);
-            }
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::Button("|<##JumpStart", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = 0.0f;
-            }
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::Button("<<##Rewind5", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = (std::max)(0.0f, m_admin_demo_time_sec - 5.0f);
-            }
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::Button(">>##Fwd5", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = (std::min)(60.0f, m_admin_demo_time_sec + 5.0f);
-            }
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::Button(">|##JumpEnd", ImVec2(t_w, 26.0f))) {
-                m_admin_demo_time_sec = 60.0f;
-            }
+            ImGui::EndChild();
         }
         ImGui::EndChild();
 
@@ -1753,7 +1749,7 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
         ImGui::BeginChild("##AdminColRight", ImVec2(col3_w, 480.0f), true);
         {
             ImGui::TextDisabled("%s", loc("Secili Surucu:", "Selected Player:"));
-            std::string disp_p = m_admin_active_player.empty() ? loc("Demodaki bir araca tiklayin", "Click a vehicle in the demo") : m_admin_active_player;
+            std::string disp_p = m_admin_active_player.empty() ? loc("Listeden bir surucuye tiklayin", "Select a driver from the list") : m_admin_active_player;
             ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", disp_p.c_str());
 
             ImGui::Spacing();
@@ -1782,8 +1778,8 @@ void GuiOverlay::render_admin_modal(NetworkClient& net) {
 
             ImGui::Spacing();
 
-            std::string target_p = !m_admin_active_player.empty() ? m_admin_active_player : cur_rep.reported_name;
-            uint64_t target_steam = (m_admin_active_steam_id != 0) ? m_admin_active_steam_id : cur_rep.steam_id;
+            std::string target_p = !m_admin_active_player.empty() ? m_admin_active_player : (cur_rep ? cur_rep->reported_name : "");
+            uint64_t target_steam = (m_admin_active_steam_id != 0) ? m_admin_active_steam_id : (cur_rep ? cur_rep->steam_id : 0);
             uint32_t target_id = 0;
             const char* reason_p = (m_admin_reason_input[0] != '\0') ? m_admin_reason_input : loc("Kural ihlali", "Rule violation");
 

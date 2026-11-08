@@ -47,3 +47,4 @@ server_status.json
 **/server_status.json
 backups/
 **/backups/
+.agents/

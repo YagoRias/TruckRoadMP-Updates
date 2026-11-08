@@ -31,7 +31,9 @@ const debugLog = (msg) => {
 };
 debugLog('=== LAUNCHER STARTING === PID: ' + process.pid + ', execPath: ' + process.execPath);
 
-const { app, BrowserWindow, ipcMain, shell, safeStorage, session, dialog } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, session, dialog } = (electron && typeof electron === 'object') ? electron : {};
+
 const crypto = require('crypto');
 const os = require('os');
 const { execFile, spawn, execFileSync } = require('child_process');
@@ -39,10 +41,11 @@ const dgram = require('dgram');
 const https = require('https');
 const http = require('http');
 
-// Multi-threaded Mod Hashing, Workshop Deterministic Engine & Steam Multi-Library Discovery
-const { initHashPool, hashFileAsync, hashFolderAsync } = require('./src/js/hash-pool');
-const { autoDetectAllGames, findSteamGame, getSteamLibraries } = require('./src/js/steam-discovery');
-const { createLaunchTicket, validateAndConsumeTicket } = require('./src/js/session-ticket');
+if (!app || typeof app.requestSingleInstanceLock !== 'function') {
+    debugLog('[launcher-gui/main.js] Loaded outside Electron runtime; bootstrap skipped.');
+    module.exports = {};
+    return;
+}
 
 // Single instance lock - if already running, signal existing instance to focus
 const gotTheLock = app.requestSingleInstanceLock();
@@ -3471,7 +3474,8 @@ ipcMain.handle('steam-auth-local', async () => {
                 authProvider: 'steam',
                 registeredDate: '2026-01-01'
             });
-            const { saltHex, hashHex } = hashPasswordScrypt('TruckRoadFounder2026!');
+            const founderPass = process.env.TRUCKROAD_FOUNDER_PASSWORD || process.env.TRUCKROAD_DEFAULT_ADMIN_PASS || crypto.randomBytes(18).toString('base64url').slice(0, 24);
+            const { saltHex, hashHex } = hashPasswordScrypt(founderPass);
             vault.users['yagome'] = {
                 saltHex,
                 hashHex,
@@ -3584,7 +3588,8 @@ ipcMain.handle('steam-auth-web', async () => {
                                 authProvider: 'steam',
                                 registeredDate: '2026-01-01'
                             });
-                            const { saltHex, hashHex } = hashPasswordScrypt('TruckRoadFounder2026!');
+                            const founderPass = process.env.TRUCKROAD_FOUNDER_PASSWORD || process.env.TRUCKROAD_DEFAULT_ADMIN_PASS || crypto.randomBytes(18).toString('base64url').slice(0, 24);
+                            const { saltHex, hashHex } = hashPasswordScrypt(founderPass);
                             vault.users['yagome'] = {
                                 saltHex,
                                 hashHex,

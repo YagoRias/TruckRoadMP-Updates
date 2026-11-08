@@ -4,8 +4,60 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <cstdarg>
+#include <chrono>
+#include <ctime>
+#include <vector>
 
 namespace TruckRoad {
+
+static std::vector<std::string> GetTelemetryLogPaths() {
+    std::vector<std::string> paths;
+    paths.push_back("truckroad_client.log");
+
+    char userProfile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", userProfile, sizeof(userProfile)) > 0) {
+        paths.push_back(std::string(userProfile) + "\\Desktop\\truckroad_client.log");
+    }
+
+    char appData[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+        paths.push_back(std::string(appData) + "\\truckroad-launcher\\client.log");
+    }
+
+    return paths;
+}
+
+void LogTelemetry(const char* level, const char* format, ...) {
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+
+    auto now = std::chrono::system_clock::now();
+    std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    char timeBuf[32] = { 0 };
+    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+
+    std::string formatted = "[" + std::string(timeBuf) + "] [Telemetry] [" + std::string(level) + "] " + std::string(buffer);
+
+    OutputDebugStringA((formatted + "\n").c_str());
+
+    for (const auto& p : GetTelemetryLogPaths()) {
+        try {
+            std::ofstream ofs(p, std::ios::app);
+            if (ofs.is_open()) {
+                ofs << formatted << "\n";
+            }
+        } catch (...) {}
+    }
+}
+
+void LogTelemetry(const std::string& msg, bool is_error = false) {
+    LogTelemetry(is_error ? "ERROR" : "INFO", "%s", msg.c_str());
+}
 
 // Standard SCS Telemetry SDK v100 buffer offsets
 // Compatible with ETSSharedMemoryMapPlugin64v3 and scs-telemetry (SCSTelemetrySharedv4_eut2)
@@ -308,8 +360,10 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     m_virtual_speed = out_data.speed_kph;
                     m_virtual_initialized = true;
                 }
+            } catch (const std::exception& e) {
+                LogTelemetry("ERROR", "Standard exception during shared memory update read: %s", e.what());
             } catch (...) {
-                // Handle boundary reads gracefully
+                LogTelemetry("ERROR", "Non-standard/SEH exception during shared memory update read");
             }
         }
     }
@@ -431,7 +485,12 @@ void TelemetryReader::apply_server_rollback(double x, double y, double z, float 
                     *reinterpret_cast<double*>(wraw + 0x70) = z;
                     *reinterpret_cast<float*>(wraw + 0x40) = speed_kph / 3.6f;
                 }
-            } catch (...) {}
+                LogTelemetry("INFO", "Applied authoritative server rollback to (%.2f, %.2f, %.2f) at %.1f km/h", x, y, z, speed_kph);
+            } catch (const std::exception& e) {
+                LogTelemetry("ERROR", "Standard exception during server rollback write: %s", e.what());
+            } catch (...) {
+                LogTelemetry("ERROR", "Non-standard/SEH exception during server rollback write");
+            }
         }
     }
 }
@@ -487,7 +546,11 @@ bool TelemetryReader::repair_vehicle(VehicleTelemetryData& telemetry) {
             }
             if (ww >= 0.0f && ww <= 1.0f) m_baseline_wear_wheels = ww;
             // Trailer baseline wear is deliberately untouched
-        } catch (...) {}
+        } catch (const std::exception& e) {
+            LogTelemetry("ERROR", "Standard exception reading baseline component wear during vehicle repair: %s", e.what());
+        } catch (...) {
+            LogTelemetry("ERROR", "Non-standard/SEH exception reading baseline component wear during vehicle repair");
+        }
 
         // Safely check if the mapped page is writable before writing to prevent ACCESS_VIOLATION CTD
         MEMORY_BASIC_INFORMATION mbi{};
@@ -517,7 +580,12 @@ bool TelemetryReader::repair_vehicle(VehicleTelemetryData& telemetry) {
                 m_baseline_wear_chassis = 0.0f;
                 m_baseline_wear_wheels = 0.0f;
                 // m_baseline_wear_trailer remains untouched
-            } catch (...) {}
+                LogTelemetry("INFO", "Repaired vehicle components (engine, transmission, cabin, chassis, wheels reset to 0%% wear)");
+            } catch (const std::exception& e) {
+                LogTelemetry("ERROR", "Standard exception resetting component wear during vehicle repair: %s", e.what());
+            } catch (...) {
+                LogTelemetry("ERROR", "Non-standard/SEH exception resetting component wear during vehicle repair");
+            }
         }
     }
 

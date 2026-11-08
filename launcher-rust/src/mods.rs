@@ -445,11 +445,10 @@ pub fn hash_file(file_path: &str) -> serde_json::Value {
     if !p.exists() {
         return serde_json::json!({ "success": false, "error": "Dosya bulunamadı" });
     }
-    match fs::read(p) {
-        Ok(bytes) => {
-            let hash = truckroad_shared::crypto::sha256(&bytes);
-            let md5_dummy = truckroad_shared::crypto::hex_encode(&hash[..16]);
-            serde_json::json!({ "success": true, "md5": md5_dummy })
+    match truckroad_shared::crypto::md5_file(p) {
+        Ok(digest) => {
+            let md5_hex = truckroad_shared::crypto::hex_encode(&digest);
+            serde_json::json!({ "success": true, "md5": md5_hex })
         }
         Err(e) => serde_json::json!({ "success": false, "error": e.to_string() }),
     }
@@ -460,19 +459,33 @@ pub fn hash_folder(folder_path: &str) -> serde_json::Value {
     if !p.exists() {
         return serde_json::json!({ "success": false, "error": "Klasör bulunamadı" });
     }
-    let mut combined = Vec::new();
+    let mut file_paths = Vec::new();
     if let Ok(entries) = fs::read_dir(p) {
         for entry in entries.flatten() {
-            if entry.path().is_file() {
-                if let Ok(b) = fs::read(entry.path()) {
-                    combined.extend_from_slice(&b);
-                }
+            let path = entry.path();
+            if path.is_file() {
+                file_paths.push(path);
             }
         }
     }
-    let hash = truckroad_shared::crypto::sha256(&combined);
-    let md5_dummy = truckroad_shared::crypto::hex_encode(&hash[..16]);
-    serde_json::json!({ "success": true, "md5": md5_dummy })
+    file_paths.sort();
+
+    let mut hasher = truckroad_shared::crypto::Md5Hasher::new();
+    let mut buffer = [0u8; 65536];
+    for path in file_paths {
+        if let Ok(mut f) = fs::File::open(&path) {
+            use std::io::Read;
+            while let Ok(n) = f.read(&mut buffer) {
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..n]);
+            }
+        }
+    }
+    let digest = hasher.finalize();
+    let md5_hex = truckroad_shared::crypto::hex_encode(&digest);
+    serde_json::json!({ "success": true, "md5": md5_hex })
 }
 
 pub fn download_mod(filename: &str, url: &str) -> serde_json::Value {
@@ -543,6 +556,30 @@ mod tests {
         assert!(!active.ends_with(".disabled"));
         assert!(disabled.ends_with(".disabled"));
         assert_eq!(disabled.trim_end_matches(".disabled"), active);
+    }
+
+    #[test]
+    fn test_hash_file_and_hash_folder_authentic_md5() {
+        let temp_dir = std::env::temp_dir().join(format!("trmp_mods_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let file_a = temp_dir.join("mod_a.scs");
+        let file_b = temp_dir.join("mod_b.scs");
+        fs::write(&file_a, b"abc").unwrap();
+        fs::write(&file_b, b"123").unwrap();
+
+        // Single file MD5 of "abc" is 900150983cd24fb0d6963f7d28e17f72
+        let res = hash_file(file_a.to_str().unwrap());
+        assert_eq!(res["success"], true);
+        assert_eq!(res["md5"], "900150983cd24fb0d6963f7d28e17f72");
+
+        // Folder MD5 (files sorted: mod_a.scs then mod_b.scs, content "abc" + "123" = "abc123")
+        // MD5("abc123") = e99a18c428cb38d5f260853678922e03
+        let folder_res = hash_folder(temp_dir.to_str().unwrap());
+        assert_eq!(folder_res["success"], true);
+        assert_eq!(folder_res["md5"], "e99a18c428cb38d5f260853678922e03");
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }
 

@@ -228,9 +228,50 @@ pub fn verify_password(password: &str, salt_hex: &str, expected_hash_hex: &str) 
     calculated_hex.eq_ignore_ascii_case(expected_hash_hex)
 }
 
+pub fn generate_secure_founder_password() -> String {
+    const CHARSET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut buf = [0u8; 24];
+    let res = unsafe {
+        BCryptGenRandom(
+            null_mut(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if res != 0 {
+        for (i, b) in buf.iter_mut().enumerate() {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let pid = std::process::id();
+            let mix = format!("{}:{}:{}:{}", now, pid, i, b as *const _ as usize);
+            let h = crypto::sha256(mix.as_bytes());
+            *b = h[0];
+        }
+    }
+    buf.iter().map(|&b| CHARSET[(b as usize) % CHARSET.len()] as char).collect()
+}
+
 pub fn ensure_founder_account(vault: &mut AccountVault) {
     if !vault.users.contains_key("yagome") {
-        let (salt_hex, hash_hex) = hash_password("TruckRoadFounder2026!");
+        let (founder_pass, was_generated) = if let Ok(val) = std::env::var("TRUCKROAD_FOUNDER_PASSWORD") {
+            let trimmed = val.trim().to_string();
+            if !trimmed.is_empty() {
+                (trimmed, false)
+            } else {
+                (generate_secure_founder_password(), true)
+            }
+        } else if let Ok(val) = std::env::var("TRUCKROAD_DEFAULT_ADMIN_PASS") {
+            let trimmed = val.trim().to_string();
+            if !trimmed.is_empty() {
+                (trimmed, false)
+            } else {
+                (generate_secure_founder_password(), true)
+            }
+        } else {
+            (generate_secure_founder_password(), true)
+        };
+
+        let (salt_hex, hash_hex) = hash_password(&founder_pass);
         vault.users.insert(
             "yagome".to_string(),
             AccountRecord {
@@ -257,6 +298,11 @@ pub fn ensure_founder_account(vault: &mut AccountVault) {
         );
         save_local_vault(vault);
         sync_account_to_server_json("76561198888313060", "YAGOME", "demir@truckroadmp.com");
+        if was_generated {
+            println!("[SECURITY] TRUCKROAD_FOUNDER_PASSWORD not set. Generated initial founder password: {}", founder_pass);
+        } else {
+            println!("[SECURITY] Founder account initialized from environment variable.");
+        }
     }
 }
 
@@ -443,6 +489,24 @@ mod tests {
         // 2026-11-07: unix day 20764
         assert_eq!(days_to_ymd(20764), (2026, 11, 7));
         assert_eq!(days_to_ymd(20765), (2026, 11, 8));
+    }
+
+    #[test]
+    fn test_generate_secure_founder_password() {
+        let pass = generate_secure_founder_password();
+        assert_eq!(pass.len(), 24);
+        assert!(pass.chars().all(|c| c.is_ascii_alphanumeric()));
+    }
+
+    #[test]
+    fn test_ensure_founder_account_dynamic() {
+        let mut vault = AccountVault::default();
+        ensure_founder_account(&mut vault);
+        assert!(vault.users.contains_key("yagome"));
+        let rec = vault.users.get("yagome").unwrap();
+        assert_eq!(rec.user.username, "YAGOME");
+        assert_eq!(rec.salt_hex.len(), 32);
+        assert_eq!(rec.hash_hex.len(), 64);
     }
 }
 

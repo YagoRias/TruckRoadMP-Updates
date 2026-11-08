@@ -386,16 +386,17 @@ fn handle_packet(
                     HandshakeStatus::Ok
                 };
 
+                let base_player_name = truckroad_shared::packet::extract_base_username(&req.player_name).to_string();
+
                 // Ultra-Secure Cryptographic Ticket & Anti-Impersonation Protection
                 if status == HandshakeStatus::Ok {
                     if !req.session_ticket.is_empty() {
                         let effective_secret = truckroad_shared::crypto::get_effective_master_secret();
-                        let base_player_name = truckroad_shared::packet::extract_base_username(&req.player_name);
                         let ticket_res = truckroad_shared::crypto::verify_ticket(
                             &effective_secret,
                             &req.session_ticket,
                             req.steam_id,
-                            base_player_name,
+                            &base_player_name,
                             300,
                         ).or_else(|_| {
                             truckroad_shared::crypto::verify_ticket(
@@ -427,7 +428,7 @@ fn handle_packet(
                 }
 
                 let assigned_id = if status == HandshakeStatus::Ok {
-                    sessions.register(src_addr, req.player_name.clone(), req.steam_id)
+                    sessions.register(src_addr, req.player_name.clone(), base_player_name, req.steam_id)
                 } else {
                     0
                 };
@@ -566,28 +567,40 @@ fn handle_packet(
         PacketType::ChatMessage => {
             if let Some(chat) = ChatPacket::deserialize(data) {
                 if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
-                    let (mut sender_name, sender_steam) = match sessions.get_by_id(sender_id) {
-                        Some(p) => (p.name.clone(), p.steam_id),
-                        None => ("Unknown".to_string(), 0),
+                    let sender_session = match sessions.get_by_id(sender_id) {
+                        Some(p) => p.clone(),
+                        None => return,
                     };
 
-                    // Dynamic Tag & Name Synchronization:
                     let raw_sender = chat.sender_name.trim();
-                    if !raw_sender.is_empty() && raw_sender.len() <= 31 && raw_sender != sender_name {
-                        // Ensure base username belongs to the same authenticated player
-                        let base_sender = truckroad_shared::packet::extract_base_username(raw_sender);
-                        let base_current = truckroad_shared::packet::extract_base_username(&sender_name);
-                        if base_sender.eq_ignore_ascii_case(base_current) {
-                            sessions.update_name(sender_id, raw_sender.to_string());
-                            sender_name = raw_sender.to_string();
-                        }
+                    let candidate_base = truckroad_shared::packet::extract_base_username(raw_sender);
+
+                    // Strictly enforce that sender_name matches the session's authenticated base_username
+                    if !candidate_base.eq_ignore_ascii_case(&sender_session.base_username) {
+                        println!(
+                            "[SECURITY REJECT] Player ID {} ('{}') sender_name spoof rejected: '{}'",
+                            sender_id, sender_session.base_username, raw_sender
+                        );
+                        return;
                     }
 
                     let msg_trim = chat.message.trim();
+
                     if msg_trim == "/updatetag" {
+                        if !raw_sender.is_empty() && raw_sender.len() <= 31 {
+                            sessions.update_name(sender_id, raw_sender.to_string());
+                            println!(
+                                "[TAG-UPDATE] Player ID {} ('{}') updated nametag to '{}'",
+                                sender_id, sender_session.base_username, raw_sender
+                            );
+                        }
                         // Silent tag synchronization packet: name updated in session, no broadcast needed
                         return;
                     }
+
+                    // Authoritative sender name and credentials from session
+                    let sender_name = sender_session.name;
+                    let sender_steam = sender_session.steam_id;
 
                     println!("[CHAT] <{}> (ID: {}): {}", sender_name, sender_id, chat.message);
 
@@ -970,14 +983,23 @@ mod ctrlc {
         }
         #[cfg(not(windows))]
         {
-            extern "C" {
-                fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+            use std::sync::Mutex;
+            static POSIX_HANDLER: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+
+            if let Ok(mut lock) = POSIX_HANDLER.lock() {
+                *lock = Some(Box::new(f));
             }
 
             extern "C" fn posix_signal_handler(_sig: i32) {
-                if let Some(handler) = CTRL_HANDLER.lock().unwrap().take() {
-                    handler();
+                if let Ok(mut lock) = POSIX_HANDLER.lock() {
+                    if let Some(handler) = lock.take() {
+                        handler();
+                    }
                 }
+            }
+
+            extern "C" {
+                fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
             }
 
             unsafe {
