@@ -739,7 +739,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let appdata = if let Ok(appdata_var) = std::env::var("APPDATA") {
                 PathBuf::from(appdata_var).join("truckroad-launcher")
             } else {
-                vault::get_vault_path().parent().unwrap().to_path_buf()
+                vault::get_vault_path().parent().unwrap_or(Path::new(".")).to_path_buf()
             };
             let _ = std::fs::create_dir_all(&appdata);
             mods::open_folder(&appdata);

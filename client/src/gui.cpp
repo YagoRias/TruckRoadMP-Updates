@@ -504,6 +504,8 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
 }
 
 void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry) {
+    if (m_cinema_mode) return;
+
     ImGui::SetNextWindowPos(ImVec2(15.0f, 15.0f), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.65f);
 
@@ -516,7 +518,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.3.0 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.2 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -2096,6 +2098,7 @@ void GuiOverlay::render_tag_modal(NetworkClient& net) {
         if (ImGui::Button(loc("[KAYDET & UYGULA]", "[SAVE & APPLY]"), ImVec2(185.0f, 30.0f))) {
             set_custom_tag(preview_tag, m_custom_tag_color);
             net.set_player_name(m_driver_name);
+            net.send_chat(2, "/updatetag");
             net.add_local_system_chat(loc(
                 "[TruckRoad] Surucu etiketiniz basariyla kaydedildi: [" + preview_tag + "]",
                 "[TruckRoad] Custom driver tag successfully applied: [" + preview_tag + "]"
@@ -2110,6 +2113,7 @@ void GuiOverlay::render_tag_modal(NetworkClient& net) {
         if (ImGui::Button(loc("[ETIKETI KALDIR]", "[REMOVE TAG]"), ImVec2(120.0f, 30.0f))) {
             remove_custom_tag();
             net.set_player_name(m_driver_name);
+            net.send_chat(2, "/updatetag");
             net.add_local_system_chat(loc("[TruckRoad] Surucu etiketiniz kaldirildi.", "[TruckRoad] Custom driver tag removed."));
             m_show_tag_modal = false;
             if (!m_show_tab) m_cursor_mode = false;
@@ -2224,6 +2228,74 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             net.trigger_test_bot_voice();
                         } else if (_stricmp(trimmed.c_str(), "/botchat") == 0) {
                             net.trigger_test_bot_chat();
+                        } else if (_strnicmp(trimmed.c_str(), "/tag ", 5) == 0) {
+                            std::string new_tag = trimmed.substr(5);
+                            size_t tf = new_tag.find_first_not_of(" \t");
+                            size_t tl = new_tag.find_last_not_of(" \t");
+                            if (tf != std::string::npos) new_tag = new_tag.substr(tf, tl - tf + 1);
+                            else new_tag.clear();
+
+                            if (!new_tag.empty()) {
+                                set_custom_tag(new_tag, m_custom_tag_color);
+                                net.set_player_name(m_driver_name);
+                                net.send_chat(2, "/updatetag");
+                                net.add_local_system_chat(loc(
+                                    "[TruckRoad] Surucu etiketiniz basariyla kaydedildi: [" + std::string(m_custom_tag) + "]",
+                                    "[TruckRoad] Custom driver tag successfully applied: [" + std::string(m_custom_tag) + "]"
+                                ));
+                            } else {
+                                remove_custom_tag();
+                                net.set_player_name(m_driver_name);
+                                net.send_chat(2, "/updatetag");
+                                net.add_local_system_chat(loc(
+                                    "[TruckRoad] Surucu etiketiniz kaldirildi.",
+                                    "[TruckRoad] Custom driver tag removed."
+                                ));
+                            }
+                        } else if (_stricmp(trimmed.c_str(), "/tag") == 0) {
+                            remove_custom_tag();
+                            net.set_player_name(m_driver_name);
+                            net.send_chat(2, "/updatetag");
+                            net.add_local_system_chat(loc(
+                                "[TruckRoad] Surucu etiketiniz kaldirildi.",
+                                "[TruckRoad] Custom driver tag removed."
+                            ));
+                        } else if (_strnicmp(trimmed.c_str(), "/tagcolor ", 10) == 0 ||
+                                   _strnicmp(trimmed.c_str(), "/renk ", 6) == 0) {
+                            std::string col = (_strnicmp(trimmed.c_str(), "/tagcolor ", 10) == 0) ? trimmed.substr(10) : trimmed.substr(6);
+                            size_t cf = col.find_first_not_of(" \t");
+                            size_t cl = col.find_last_not_of(" \t");
+                            if (cf != std::string::npos) col = col.substr(cf, cl - cf + 1);
+                            for (char& c : col) c = (char)tolower(c);
+
+                            ImVec4 c_val = m_custom_tag_color;
+                            if (col == "cyan" || col == "turkuaz" || col == "mavi") c_val = ImVec4(0.35f, 0.85f, 1.0f, 1.0f);
+                            else if (col == "gold" || col == "altin" || col == "sari") c_val = ImVec4(1.0f, 0.85f, 0.25f, 1.0f);
+                            else if (col == "green" || col == "yesil") c_val = ImVec4(0.35f, 0.95f, 0.45f, 1.0f);
+                            else if (col == "red" || col == "kirmizi") c_val = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                            else if (col == "purple" || col == "mor") c_val = ImVec4(0.85f, 0.45f, 1.0f, 1.0f);
+                            else if (col == "white" || col == "beyaz") c_val = ImVec4(0.95f, 0.95f, 0.95f, 1.0f);
+
+                            set_custom_tag(m_custom_tag, c_val);
+                            net.set_player_name(m_driver_name);
+                            net.send_chat(2, "/updatetag");
+                            net.add_local_system_chat(loc(
+                                "[TruckRoad] Etiket rengi guncellendi.",
+                                "[TruckRoad] Custom tag color updated."
+                            ));
+                        } else if (_stricmp(trimmed.c_str(), "/help") == 0 ||
+                                   _stricmp(trimmed.c_str(), "/yardim") == 0 ||
+                                   _stricmp(trimmed.c_str(), "!help") == 0 ||
+                                   _stricmp(trimmed.c_str(), "!yardim") == 0) {
+                            net.add_local_system_chat("[TruckRoadMP] Kullanilabilir Komutlar:");
+                            net.add_local_system_chat("  /tag <metin>  : Ozel surucu etiketini belirler (or. /tag KAPLAN)");
+                            net.add_local_system_chat("  /tag          : Ozel surucu etiketini kaldirir");
+                            net.add_local_system_chat("  /renk <renk>  : Etiket rengini degistirir (mavi, altin, yesil, kirmizi, mor, beyaz)");
+                            net.add_local_system_chat("  /fix / /tamir : Araci ve dorseyi ucretsiz onarir (60s bekleme)");
+                            net.add_local_system_chat("  /job / /yuk   : Konvoy yuk dagiticisi ekranini acar");
+                            net.add_local_system_chat("  /weather <0-3>: Sunucu hava durumunu degistirir (0=Gunesli, 1=Bulutlu, 2=Yagmur, 3=Firtina)");
+                            net.add_local_system_chat("  /time <saat>  : Sunucu saatini ayarlar (or. /time 14:00)");
+                            net.add_local_system_chat("  F10           : Sinematik / Temiz Ekran Modu (HUD gizleme)");
                         } else {
                             net.send_chat(static_cast<uint8_t>(m_current_channel), trimmed);
                         }
@@ -2240,6 +2312,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
             set_chat_open(false);
         }
     } else {
+        if (m_cinema_mode) return;
         // Passive In-Game Chat HUD Overlay (when chat input window is closed)
         auto history = net.get_chat_history();
         if (!history.empty()) {
@@ -2813,6 +2886,7 @@ static void DrawProjectedVehicle3DBox(
 }
 
 void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry) {
+    if (m_cinema_mode) return;
     const auto& players = m_cached_snapshot;
     const auto& ai_vehicles = m_cached_ai_snapshot;
     if (players.empty() && ai_vehicles.empty()) return;

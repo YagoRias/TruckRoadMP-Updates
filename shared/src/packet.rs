@@ -773,6 +773,25 @@ impl PlayerTuningPacket {
     }
 }
 
+/// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver".
+/// If no brackets exist or the name is only a tag, returns the trimmed original string.
+pub fn extract_base_username(full_name: &str) -> &str {
+    let mut curr = full_name.trim();
+    while curr.starts_with('[') {
+        if let Some(close_idx) = curr.find(']') {
+            let after = curr[close_idx + 1..].trim();
+            if !after.is_empty() {
+                curr = after;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    curr
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1026,6 +1045,16 @@ mod tests {
         assert_eq!(a0, 101);
         assert_eq!(a1, 205);
         assert_eq!(&brand_slice[..6], b"scania");
+    }
+
+    #[test]
+    fn test_extract_base_username() {
+        assert_eq!(extract_base_username("[TRMP] Demir"), "Demir");
+        assert_eq!(extract_base_username("[KAPLAN] YAGOME"), "YAGOME");
+        assert_eq!(extract_base_username("  [TR]   [VTC]  Ahmet  "), "Ahmet");
+        assert_eq!(extract_base_username("Mehmet"), "Mehmet");
+        assert_eq!(extract_base_username("[SOLO]"), "[SOLO]");
+        assert_eq!(extract_base_username(""), "");
     }
 }
 

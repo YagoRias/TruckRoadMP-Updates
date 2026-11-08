@@ -147,6 +147,8 @@ public:
         m_show_tag_modal = !m_show_tag_modal;
         if (m_show_tag_modal) m_cursor_mode = true;
     }
+    bool is_cinema_mode() const { return m_cinema_mode; }
+    void toggle_cinema_mode() { m_cinema_mode = !m_cinema_mode; }
     void set_custom_tag(const std::string& tag, const ImVec4& color);
     void remove_custom_tag();
     void load_custom_tag_preferences();
@@ -282,6 +284,7 @@ private:
     char m_tag_input_buffer[32] = "";
     ImVec4 m_custom_tag_color = ImVec4(0.35f, 0.85f, 1.0f, 1.0f);
     bool m_has_custom_tag_color = false;
+    bool m_cinema_mode = false;
 
     // In-Game DirectX 11 Settings (Sound, CB Radio, Graphics LOD, TAB Opacity)
     float m_lod_distance = 450.0f;

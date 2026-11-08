@@ -78,6 +78,14 @@ impl SessionManager {
         self.players.get(&id)
     }
 
+    pub fn update_name(&mut self, player_id: u32, new_name: String) -> bool {
+        if let Some(player) = self.players.get_mut(&player_id) {
+            player.name = new_name;
+            return true;
+        }
+        false
+    }
+
     pub fn get_by_id_mut(&mut self, id: u32) -> Option<&mut PlayerSession> {
         self.players.get_mut(&id)
     }

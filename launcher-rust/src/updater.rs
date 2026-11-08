@@ -125,7 +125,7 @@ where
         return serde_json::json!({ "success": false, "error": "İndirme URL'si boş" });
     }
 
-    let temp_zip_path = std::env::temp_dir().join(format!("trmp_patch_{}.tmp", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()));
+    let temp_zip_path = std::env::temp_dir().join(format!("trmp_patch_{}.tmp", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
 
     progress_fn(5);
 

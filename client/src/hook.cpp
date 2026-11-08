@@ -288,6 +288,15 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     g_gui.toggle_streamer_mode();
                     return true;
                 }
+            } else if (wParam == VK_F10) {
+                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+                    g_gui.toggle_cinema_mode();
+                    bool active = g_gui.is_cinema_mode();
+                    g_net_client.add_local_system_chat(active ?
+                        "[TruckRoad] Sinematik / Temiz Ekran Modu: AKTIF (HUD ve 3D isimlikler gizlendi. Geri almak icin F10'a basin)." :
+                        "[TruckRoad] Sinematik / Temiz Ekran Modu: DEVRE DISI (HUD ve 3D isimlikler gosteriliyor).");
+                    return true;
+                }
             } else if (wParam == VK_F3) {
                 if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
                     g_gui.cycle_f3_state();

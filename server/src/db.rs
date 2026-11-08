@@ -303,20 +303,21 @@ impl AccountDatabase {
 
     pub fn register_or_update(&mut self, steam_id: u64, username: &str, email: &str, email_hash: &str, now_secs: u64) -> Result<(), String> {
         let uname_clean = username.trim();
-        let uname_lower = uname_clean.to_ascii_lowercase();
-        if uname_lower.len() < 3 {
+        let base_name = truckroad_shared::packet::extract_base_username(uname_clean);
+        let base_lower = base_name.to_ascii_lowercase();
+        if base_lower.len() < 3 {
             return Err("Kullanıcı adı çok kısa (en az 3 karakter olmalı)!".to_string());
         }
 
-        // Owner protection: "yagome", "founder", "owner", "admin" reserved
-        if (uname_lower == "yagome" || uname_lower == "founder" || uname_lower == "owner") && steam_id != 76561198888313060 {
+        // Owner protection: "yagome", "founder", "owner", "admin" reserved against impostors (even with tags)
+        if (base_lower == "yagome" || base_lower == "founder" || base_lower == "owner") && steam_id != 76561198888313060 {
             return Err(format!(
                 "Kullanıcı adı '{}' sunucu kurucusuna (SteamID: 76561198888313060) aittir ve başkası tarafından kullanılamaz!",
                 uname_clean
             ));
         }
 
-        if let Some(existing) = self.accounts.get(&uname_lower) {
+        if let Some(existing) = self.accounts.get(&base_lower) {
             if existing.steam_id != steam_id {
                 return Err(format!(
                     "Hesap ele geçirme engellendi! '{}' kullanıcı adı SteamID {} hesabına bağlıdır. SteamID {} ile kullanılamaz!",
@@ -325,11 +326,12 @@ impl AccountDatabase {
             }
         }
 
-        // Check if this SteamID already has an account registered under a different username
+        // Check if this SteamID already has an account registered under a different base username
         // (Enforces strict 1-to-1 account binding; exempts test bot range 76561198000000000..76561198000000099)
         if steam_id >= 76561198000000100 {
             for rec in self.accounts.values() {
-                if rec.steam_id == steam_id && rec.username.to_ascii_lowercase() != uname_lower {
+                let rec_base_lower = truckroad_shared::packet::extract_base_username(&rec.username).to_ascii_lowercase();
+                if rec.steam_id == steam_id && rec_base_lower != base_lower {
                     return Err(format!(
                         "Bu SteamID ({}) zaten '{}' kullanıcı adına bağlıdır! Başka bir kullanıcı adı ('{}') ile giriş yapılamaz.",
                         steam_id, rec.username, uname_clean
@@ -338,9 +340,9 @@ impl AccountDatabase {
             }
         }
 
-        let entry = self.accounts.entry(uname_lower).or_insert_with(|| AccountRecord {
+        let entry = self.accounts.entry(base_lower).or_insert_with(|| AccountRecord {
             steam_id,
-            username: uname_clean.to_string(),
+            username: base_name.to_string(),
             email: email.to_string(),
             email_hash: email_hash.to_string(),
             registered_at: now_secs,
@@ -595,6 +597,14 @@ mod tests {
         // Legit driver logging in again with same SteamID: succeeds and updates last_seen
         let legit_relogin = acc_db.register_or_update(legit_sid, "Mehmet42", "mehmet@domain.com", "hash_mehmet", 2000);
         assert!(legit_relogin.is_ok());
+
+        // Legit driver logging in with a custom tag "[TRMP] Mehmet42": SUCCEEDS!
+        let legit_tag_login = acc_db.register_or_update(legit_sid, "[TRMP] Mehmet42", "mehmet@domain.com", "hash_mehmet", 2010);
+        assert!(legit_tag_login.is_ok(), "Custom tag prepended to legit driver should succeed without hijack trigger");
+
+        // Attacker trying to bypass owner protection using a custom tag "[VIP] YAGOME": BLOCKED!
+        let fake_owner_tag = acc_db.register_or_update(fake_steam_id, "[VIP] YAGOME", "fake@fake.com", "fakehash", 2020);
+        assert!(fake_owner_tag.is_err(), "Attacker should NOT be able to spoof owner name using custom tag");
 
         // Same driver trying to register a second username "MehmetClone" with same SteamID: BLOCKED!
         let second_name = acc_db.register_or_update(legit_sid, "MehmetClone", "mehmet2@domain.com", "hash_mehmet2", 2050);

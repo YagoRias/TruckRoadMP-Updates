@@ -6,6 +6,8 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <iomanip>
+#include <sstream>
 
 static HMODULE g_module = nullptr;
 
@@ -44,6 +46,59 @@ static void LogClient(const std::string& msg) {
     }
 }
 
+static LONG WINAPI TruckRoadCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
+    if (!pExceptionInfo || !pExceptionInfo->ExceptionRecord) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    DWORD code = pExceptionInfo->ExceptionRecord->ExceptionCode;
+    PVOID addr = pExceptionInfo->ExceptionRecord->ExceptionAddress;
+
+    std::ostringstream ss;
+    ss << "\n=======================================================\n";
+    ss << "[TruckRoad Crash Guard] CRITICAL CRASH DETECTED IN PROCESS!\n";
+    ss << "Exception Code: 0x" << std::hex << std::uppercase << code << "\n";
+    ss << "Fault Address:  0x" << std::hex << (uintptr_t)addr << "\n";
+
+    HMODULE hMod = nullptr;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)addr, &hMod) && hMod) {
+        char modPath[MAX_PATH] = { 0 };
+        GetModuleFileNameA(hMod, modPath, sizeof(modPath));
+        ss << "Faulting Module: " << modPath << "\n";
+        ss << "Module Base:     0x" << std::hex << (uintptr_t)hMod << "\n";
+        ss << "Relative Offset: 0x" << std::hex << ((uintptr_t)addr - (uintptr_t)hMod) << "\n";
+    }
+
+    if (pExceptionInfo->ContextRecord) {
+#if defined(_M_X64) || defined(__x86_64__)
+        ss << "Registers (x64):\n";
+        ss << "  RAX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rax;
+        ss << "  RBX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rbx << "\n";
+        ss << "  RCX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rcx;
+        ss << "  RDX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rdx << "\n";
+        ss << "  RSI: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsi;
+        ss << "  RDI: 0x" << std::hex << pExceptionInfo->ContextRecord->Rdi << "\n";
+        ss << "  RSP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsp;
+        ss << "  RBP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rbp << "\n";
+        ss << "  RIP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rip << "\n";
+#endif
+    }
+    ss << "=======================================================\n";
+
+    std::string report = ss.str();
+    LogClient(report);
+
+    try {
+        std::ofstream cfs("trmp_crash.log", std::ios::app);
+        if (cfs.is_open()) {
+            cfs << report << std::endl;
+        }
+    } catch (...) {}
+
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 DWORD WINAPI MainThread(LPVOID lpParam) {
     LogClient("[Client] MainThread started in game process! PID: " + std::to_string(GetCurrentProcessId()));
 
@@ -63,7 +118,8 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     case DLL_PROCESS_ATTACH:
         g_module = hModule;
         DisableThreadLibraryCalls(hModule);
-        LogClient("[Client] DllMain: DLL_PROCESS_ATTACH - Module loaded successfully!");
+        SetUnhandledExceptionFilter(TruckRoadCrashHandler);
+        LogClient("[Client] DllMain: DLL_PROCESS_ATTACH - Module loaded successfully (Crash Guard active)!");
         CreateThread(nullptr, 0, MainThread, hModule, 0, nullptr);
         break;
 
