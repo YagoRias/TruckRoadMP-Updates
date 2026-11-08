@@ -3,44 +3,44 @@
 const NEWS_DATA = [
     {
         id: 'release-v032',
-        tag: 'GÜNCEL SÜRÜM',
-        title: 'TruckRoadMP v0.3.3 Yayında: Özel Sürücü Etiketleri & Canlı Ping Göstergesi!',
-        snippet: 'DirectX 11 TAB menüsünde ve 3D tır isimliklerinde serbest etiket tanımlama, dinamik renk kodlamalı canlı ping ve Avrupa Dedicated sunucu altyapısıyla yola çıkın!',
-        date: '8 Kasım 2026',
-        author: 'TruckRoad Geliştirici Ekibi',
+        tag: 'GÃœNCEL SÃœRÃœM',
+        title: 'TruckRoadMP v0.3.4 YayÄ±nda: Ã–zel SÃ¼rÃ¼cÃ¼ Etiketleri & CanlÄ± Ping GÃ¶stergesi!',
+        snippet: 'DirectX 11 TAB menÃ¼sÃ¼nde ve 3D tÄ±r isimliklerinde serbest etiket tanÄ±mlama, dinamik renk kodlamalÄ± canlÄ± ping ve Avrupa Dedicated sunucu altyapÄ±sÄ±yla yola Ã§Ä±kÄ±n!',
+        date: '8 KasÄ±m 2026',
+        author: 'TruckRoad GeliÅŸtirici Ekibi',
         fullText: `
-            <p>TruckRoadMP topluluğunun beklediği <strong>v0.3.3 Üretim Sürümü</strong> resmi olarak yayınlandı!</p>
+            <p>TruckRoadMP topluluÄŸunun beklediÄŸi <strong>v0.3.4 Ãœretim SÃ¼rÃ¼mÃ¼</strong> resmi olarak yayÄ±nlandÄ±!</p>
             <br>
-            <p><strong>v0.3.3 ile Gelen Yenilikler & İyileştirmeler:</strong></p>
+            <p><strong>v0.3.4 ile Gelen Yenilikler & Ä°yileÅŸtirmeler:</strong></p>
             <ul style="margin-left: 20px; line-height: 1.8;">
-                <li><strong>Özel Sürücü Etiketi (Custom Driver Tag):</strong> Oyuncular artık herhangi bir VTC şartı olmaksızın diledikleri etiketi (örn: [TRMP], [KAPLAN], [V8], [TÜRKİYE]) serbestçe yazabilir, istedikleri özel rengi (Mavi, Yeşil, Altın, Kırmızı, Mor vb.) seçebilirler.</li>
-                <li><strong>3D Tır Üstü İsimlikte Renkli Tag:</strong> Karşıdan veya arkadan yaklaşan tüm sürücülerin tırları üzerinde kendi seçtikleri özel etiket, belirledikleri parlayan renkle anlık olarak gösterilir.</li>
-                <li><strong>Canlı Ping & Renk Kodlaması:</strong> TAB menüsünde hem sizin hem de çevrenizdeki tüm sürücülerin anlık sunucu gecikmesi yeşil (&lt;80ms), sarı (80-140ms) ve kırmızı (&gt;140ms) renklerle hassas olarak listelenir.</li>
-                <li><strong>Dedicated HidenCloud Sunucu (olivia.hidencloud.com:24699):</strong> 60 Hz yüksek tick oranlı, sıfır gecikmeli Dedicated sunucumuz Avrupa lokasyonunda 7/24 kesintisiz hizmet vermektedir.</li>
-                <li><strong>CB Telsiz & Hızlı Yük Dağıtıcı:</strong> Kanal 19 üzerinden 500 metre menzilli gerçek telsiz mandal sesleri ve tek tıkla konvoy yük rotası eşitleme özellikleri devrededir.</li>
+                <li><strong>Ã–zel SÃ¼rÃ¼cÃ¼ Etiketi (Custom Driver Tag):</strong> Oyuncular artÄ±k herhangi bir VTC ÅŸartÄ± olmaksÄ±zÄ±n diledikleri etiketi (Ã¶rn: [TRMP], [KAPLAN], [V8], [TÃœRKÄ°YE]) serbestÃ§e yazabilir, istedikleri Ã¶zel rengi (Mavi, YeÅŸil, AltÄ±n, KÄ±rmÄ±zÄ±, Mor vb.) seÃ§ebilirler.</li>
+                <li><strong>3D TÄ±r ÃœstÃ¼ Ä°simlikte Renkli Tag:</strong> KarÅŸÄ±dan veya arkadan yaklaÅŸan tÃ¼m sÃ¼rÃ¼cÃ¼lerin tÄ±rlarÄ± Ã¼zerinde kendi seÃ§tikleri Ã¶zel etiket, belirledikleri parlayan renkle anlÄ±k olarak gÃ¶sterilir.</li>
+                <li><strong>CanlÄ± Ping & Renk KodlamasÄ±:</strong> TAB menÃ¼sÃ¼nde hem sizin hem de Ã§evrenizdeki tÃ¼m sÃ¼rÃ¼cÃ¼lerin anlÄ±k sunucu gecikmesi yeÅŸil (&lt;80ms), sarÄ± (80-140ms) ve kÄ±rmÄ±zÄ± (&gt;140ms) renklerle hassas olarak listelenir.</li>
+                <li><strong>Dedicated HidenCloud Sunucu (olivia.hidencloud.com:24699):</strong> 60 Hz yÃ¼ksek tick oranlÄ±, sÄ±fÄ±r gecikmeli Dedicated sunucumuz Avrupa lokasyonunda 7/24 kesintisiz hizmet vermektedir.</li>
+                <li><strong>CB Telsiz & HÄ±zlÄ± YÃ¼k DaÄŸÄ±tÄ±cÄ±:</strong> Kanal 19 Ã¼zerinden 500 metre menzilli gerÃ§ek telsiz mandal sesleri ve tek tÄ±kla konvoy yÃ¼k rotasÄ± eÅŸitleme Ã¶zellikleri devrededir.</li>
             </ul>
         `
     },
     {
         id: 'grand-convoy',
-        tag: 'BÜYÜK ETKİNLİK',
-        title: 'Büyük Türkiye & Balkanlar Açılış Konvoyu',
-        snippet: 'İstanbul\'dan Münih\'e uzanan dev konvoyumuza katılın. Resmi eskort araçları ve hız rehberleri eşliğinde yüzlerce sürücü bir arada.',
-        date: 'Bu Cumartesi • 21:00 TSİ',
+        tag: 'BÃœYÃœK ETKÄ°NLÄ°K',
+        title: 'BÃ¼yÃ¼k TÃ¼rkiye & Balkanlar AÃ§Ä±lÄ±ÅŸ Konvoyu',
+        snippet: 'Ä°stanbul\'dan MÃ¼nih\'e uzanan dev konvoyumuza katÄ±lÄ±n. Resmi eskort araÃ§larÄ± ve hÄ±z rehberleri eÅŸliÄŸinde yÃ¼zlerce sÃ¼rÃ¼cÃ¼ bir arada.',
+        date: 'Bu Cumartesi â€¢ 21:00 TSÄ°',
         author: 'TruckRoad Etkinlik Ekibi',
         fullText: `
-            <p>TruckRoadMP topluluğunun açılışı şerefine düzenlediğimiz ilk büyük uluslararası konvoy başlıyor!</p>
+            <p>TruckRoadMP topluluÄŸunun aÃ§Ä±lÄ±ÅŸÄ± ÅŸerefine dÃ¼zenlediÄŸimiz ilk bÃ¼yÃ¼k uluslararasÄ± konvoy baÅŸlÄ±yor!</p>
             <br>
-            <p><strong>Rota & Buluşma Detayları:</strong></p>
+            <p><strong>Rota & BuluÅŸma DetaylarÄ±:</strong></p>
             <ul style="margin-left: 20px; line-height: 1.8;">
-                <li><strong>Buluşma Noktası:</strong> İstanbul (Lojistik Parkı & Otogar Çevresi)</li>
-                <li><strong>Güzergah:</strong> Edirne Kapıkule &rarr; Sofya &rarr; Belgrad &rarr; Viyana &rarr; Münih</li>
-                <li><strong>Toplam Mesafe:</strong> Yaklaşık 1.450 km</li>
+                <li><strong>BuluÅŸma NoktasÄ±:</strong> Ä°stanbul (Lojistik ParkÄ± & Otogar Ã‡evresi)</li>
+                <li><strong>GÃ¼zergah:</strong> Edirne KapÄ±kule &rarr; Sofya &rarr; Belgrad &rarr; Viyana &rarr; MÃ¼nih</li>
+                <li><strong>Toplam Mesafe:</strong> YaklaÅŸÄ±k 1.450 km</li>
                 <li><strong>Sunucu:</strong> TruckRoad Europe #1 (Simulation)</li>
-                <li><strong>Gerekli Ekipman:</strong> Tam depo yakıt, hasarsız çekici ve konvoy rotası</li>
+                <li><strong>Gerekli Ekipman:</strong> Tam depo yakÄ±t, hasarsÄ±z Ã§ekici ve konvoy rotasÄ±</li>
             </ul>
             <br>
-            <p>Konvoy boyunca TruckRoad eskort ekibi kavşakları ve tünelleri koordine edecektir. Tüm sürücülerimizi aramızda görmekten mutluluk duyarız!</p>
+            <p>Konvoy boyunca TruckRoad eskort ekibi kavÅŸaklarÄ± ve tÃ¼nelleri koordine edecektir. TÃ¼m sÃ¼rÃ¼cÃ¼lerimizi aramÄ±zda gÃ¶rmekten mutluluk duyarÄ±z!</p>
         `
     }
 ];
@@ -58,15 +58,15 @@ function openNewsModal(newsId) {
     const body = document.getElementById('newsModalBody');
 
     if (title) title.innerText = item.title;
-    if (meta) meta.innerText = `${item.date} • ${item.author}`;
+    if (meta) meta.innerText = `${item.date} â€¢ ${item.author}`;
     if (body) body.innerHTML = item.fullText;
 
     const actionContainer = document.getElementById('newsModalActionContainer');
     if (actionContainer) {
         if (newsId === 'grand-convoy') {
             actionContainer.innerHTML = `
-                <button class="btn-cockpit-action" style="padding:6px 16px; font-size:12px;" onclick="handleEventRsvp('grand-convoy', 'Büyük Türkiye & Balkanlar Açılış Konvoyu')">
-                    <svg class="inline-svg" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg> Konvoya Katıl (Kayıt Ol)
+                <button class="btn-cockpit-action" style="padding:6px 16px; font-size:12px;" onclick="handleEventRsvp('grand-convoy', 'BÃ¼yÃ¼k TÃ¼rkiye & Balkanlar AÃ§Ä±lÄ±ÅŸ Konvoyu')">
+                    <svg class="inline-svg" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg> Konvoya KatÄ±l (KayÄ±t Ol)
                 </button>
             `;
         } else {

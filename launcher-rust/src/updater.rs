@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipArchive;
 
-const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.2";
+const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.4";
 
 pub fn get_current_version(root_dir: &Path) -> String {
     let ver_file = root_dir.join("version.json");

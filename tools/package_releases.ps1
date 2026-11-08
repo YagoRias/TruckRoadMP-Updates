@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
-$releaseVersion = "v0.3.3"
+$releaseVersion = "v0.3.4"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
 $vjJson = ($vj | ConvertTo-Json)
 [IO.File]::WriteAllText("D:\TruckRoadMP\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
@@ -9,7 +9,7 @@ if (Test-Path "D:\TruckRoadMP\launcher-dist\resources\app") {
     [IO.File]::WriteAllText("D:\TruckRoadMP\launcher-dist\resources\app\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
 }
 
-Write-Host "Creating Release Packages for v0.3.3 (Native Rust AAA Launcher)..." -ForegroundColor Cyan
+Write-Host "Creating Release Packages for v0.3.4 (Native Rust AAA Launcher)..." -ForegroundColor Cyan
 
 $stageRoot = "D:\TruckRoadMP\target\packaging_stage"
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
@@ -80,9 +80,9 @@ g++ -O3 -municode -mwindows -static -static-libgcc -static-libstdc++ D:\TruckRoa
 if ($LASTEXITCODE -ne 0) { throw "GameHelper build failed with code $LASTEXITCODE" }
 
 # -------------------------------------------------------------
-# 4. Package Full Client v0.3.3 ZIP (Pure Native Rust - Zero Electron!)
+# 4. Package Full Client v0.3.4 ZIP (Pure Native Rust - Zero Electron!)
 # -------------------------------------------------------------
-Write-Host "Staging Full Client v0.3.3 package (Zero Electron)..." -ForegroundColor Yellow
+Write-Host "Staging Full Client v0.3.4 package (Zero Electron)..." -ForegroundColor Yellow
 $clientStage = "$stageRoot\full\TruckRoadMP"
 New-Item -ItemType Directory -Path "$clientStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\src" -Force | Out-Null
@@ -121,8 +121,8 @@ Copy-Item "D:\TruckRoadMP\bin\truckroad-server-linux" -Destination "$clientStage
 Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$clientStage\tools\" -Force
 Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$clientStage\tools\" -Force
 
-$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.3.3.zip"
-$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.3.3.zip"
+$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.3.4.zip"
+$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.3.4.zip"
 if (Test-Path $clientZipDest) { Remove-Item $clientZipDest -Force }
 if (Test-Path $clientZipLocal) { Remove-Item $clientZipLocal -Force }
 
@@ -132,9 +132,9 @@ $clientSizeMb = [math]::Round((Get-Item $clientZipDest).Length / 1MB, 2)
 Write-Host "[OK] Created $clientZipDest and $clientZipLocal (Size: $clientSizeMb MB)" -ForegroundColor Green
 
 # -------------------------------------------------------------
-# 5. Package Patch v0.3.3 ZIP (For Native Auto-Updater)
+# 5. Package Patch v0.3.4 ZIP (For Native Auto-Updater)
 # -------------------------------------------------------------
-Write-Host "Staging Patch v0.3.3 package..." -ForegroundColor Yellow
+Write-Host "Staging Patch v0.3.4 package..." -ForegroundColor Yellow
 $patchStage = "$stageRoot\patch"
 New-Item -ItemType Directory -Path "$patchStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$patchStage\src" -Force | Out-Null
@@ -158,8 +158,8 @@ Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$patchStage\laun
 Copy-Item "D:\TruckRoadMP\src\*" -Destination "$patchStage\launcher-dist\resources\app\src\" -Recurse -Force
 Copy-Item "D:\TruckRoadMP\version.json" -Destination "$patchStage\launcher-dist\resources\app\version.json" -Force
 
-$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.3.zip"
-$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.3.zip"
+$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.4.zip"
+$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.4.zip"
 if (Test-Path $patchZipTarget) { Remove-Item $patchZipTarget -Force }
 if (Test-Path $patchZipDesktop) { Remove-Item $patchZipDesktop -Force }
 
@@ -196,7 +196,7 @@ if (Test-Path $desktopInstall) {
         Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\launcher-dist\resources\app\src\" -Recurse -Force
         Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\launcher-dist\resources\app\version.json" -Force
     }
-    Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.3!" -ForegroundColor Green
+    Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.4!" -ForegroundColor Green
 }
 
 # Cleanup stage
@@ -206,7 +206,7 @@ Remove-Item $stageRoot -Recurse -Force
 python -c "import ctypes; ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, 0, 0)" 2>$null
 
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host "AAA Native Rust Migration & Packaging Complete for v0.3.3!" -ForegroundColor Green
+Write-Host "AAA Native Rust Migration & Packaging Complete for v0.3.4!" -ForegroundColor Green
 Write-Host "Full Client ZIP Size: $clientSizeMb MB (drastically reduced from 186 MB!)" -ForegroundColor Green
 Write-Host "Patch ZIP Size:       $patchSizeMb MB" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
