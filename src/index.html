@@ -116,28 +116,26 @@
     <!-- View: KOKPİT (Main Dashboard) -->
     <section id="view-play" class="view-section active">
       <!-- Panoramic Scania Branded Showcase Display -->
-      <div class="windshield-hero" style="background-image: url('assets/truck_scania_branded.jpg'); height: 485px;" onclick="openNewsModal('grand-convoy')">
+      <div class="windshield-hero" style="background-image: url('assets/truck_scania_branded.jpg'); height: 485px;">
         <div class="windshield-hud-card">
           <div class="hud-pill-tag">
-            <span class="blink-led"></span> RESMİ AÇILIŞ SEFERİ
+            <span class="blink-led"></span> ÇOK OYUNCULU SİSTEMİ
           </div>
-          <h2 class="windshield-title">Büyük Türkiye & Balkanlar Açılış Konvoyu</h2>
+          <h2 class="windshield-title">TruckRoad Çok Oyunculu Simülasyon Ağı</h2>
           <div class="windshield-route-line">
-            <span class="route-point"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg> İstanbul</span>
-            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
-            <span class="route-point">Sofya</span>
-            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
-            <span class="route-point">Belgrad</span>
-            <span class="route-arrow"><svg class="route-arrow-svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></span>
-            <span class="route-point">Münih</span>
-            <span class="route-dist">2,450 km • Cumartesi 21:00 TSİ</span>
+            <span class="route-point"><svg class="inline-svg" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg> 60 Hz Senkronizasyon</span>
+            <span class="route-arrow">•</span>
+            <span class="route-point">Sunucu Yetkili Anti-Hile</span>
+            <span class="route-arrow">•</span>
+            <span class="route-point">Canlı Dünya &amp; AI Trafik</span>
+            <span class="route-dist">v0.2.8 Kararlı</span>
           </div>
           <div class="windshield-action-row">
-            <button class="btn-cockpit-action" onclick="event.stopPropagation(); openNewsModal('grand-convoy')">
-              <svg class="inline-svg" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg> Sefer Planı &amp; Rota <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:middle; margin-left:3px;"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+            <button class="btn-cockpit-action" onclick="event.stopPropagation(); switchTab('servers')">
+              <svg class="inline-svg" viewBox="0 0 24 24"><path d="M4 1h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V3c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2zm0 8h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2z"/></svg> Canlı Sunucu Durumu
             </button>
             <button class="btn-cockpit-action-secondary" onclick="event.stopPropagation(); openNewsModal('alpha-launch')">
-              v0.2.0 Beta Notları
+              Sürüm Notları
             </button>
           </div>
         </div>

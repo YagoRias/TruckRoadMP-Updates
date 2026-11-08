@@ -160,6 +160,18 @@ where
     // Deploy scs-telemetry.dll
     ensure_telemetry_installed(&target_exe, root_dir);
 
+    // Reset live_session.json to 0 for a clean new driving session
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let live_path = PathBuf::from(&appdata).join("truckroad-launcher").join("live_session.json");
+        let initial_json = serde_json::json!({
+            "sessionDistanceKm": 0.0,
+            "speedKph": 0.0,
+            "isMoving": false,
+            "connected": false
+        });
+        let _ = fs::write(live_path, serde_json::to_string_pretty(&initial_json).unwrap_or_default());
+    }
+
     // Auto-install cabin live radio streams (live_streams.sii)
     let _ = crate::radio::install_live_streams();
 

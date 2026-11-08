@@ -402,88 +402,28 @@ function initCommunityLinks() {
 }
 
 // --------------------------------------------------------------------------
-// Events & Cargo Logistics Fleet Data (AAA Photorealistic Showcase)
+// Events & Cargo Logistics Fleet Data (Zero Placeholders)
 // --------------------------------------------------------------------------
-const DEFAULT_EVENTS = [
-    {
-        id: 'grand-convoy-balkan',
-        title: 'Büyük Türkiye & Balkanlar Açılış Konvoyu',
-        date: 'Bu Cumartesi • 21:00 TSİ',
-        departure: 'İstanbul (TR)',
-        destination: 'Münih (DE)',
-        distance: '2,450 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Ağır İş Makineleri (45T Paletli Ekskavatör)',
-        image: 'assets/cargo_excavator.jpg',
-        status: 'Kayıt Açık'
-    },
-    {
-        id: 'chemical-adr-night',
-        title: 'Gece Lojistiği: Tehlikeli Kimyasal (ADR) Taşımacılığı',
-        date: 'Pazar • 20:00 TSİ',
-        departure: 'Rotterdam (NL)',
-        destination: 'Hamburg (DE)',
-        distance: '480 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Sıvı Kimyasal & Yanıcı Madde (ADR Tanker)',
-        image: 'assets/cargo_adr_chemical.jpg',
-        status: 'Kayıt Açık'
-    },
-    {
-        id: 'nordic-express-scania',
-        title: 'İskandinav Ekspres: Scania V8 Fabrika Sevkiyatı',
-        date: 'Çarşamba • 21:30 TSİ',
-        departure: 'Södertälje (SE)',
-        destination: 'Oslo (NO)',
-        distance: '520 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Scania V8 Dizel Motor Blokları & Şanzıman',
-        image: 'assets/cargo_engine_parts.jpg',
-        status: 'Kayıt Açık'
-    },
-    {
-        id: 'luxury-auto-convoy',
-        title: 'Alp Dağları Geçişi: Lüks Otomobil Taşıma Konvoyu',
-        date: 'Gelecek Cuma • 21:00 TSİ',
-        departure: 'Stuttgart (DE)',
-        destination: 'Milano (IT)',
-        distance: '510 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Sıfır Km Spor Otomobiller (Çift Katlı Dorse)',
-        image: 'assets/cargo_car_transporter.jpg',
-        status: 'Hazırlık Aşamasında'
-    },
-    {
-        id: 'cold-chain-balkan',
-        title: 'Akdeniz Frigo Hattı: Taze Gıda & Soğuk Zincir',
-        date: 'Cumartesi • 19:00 TSİ',
-        departure: 'İzmir (TR)',
-        destination: 'Selanik (GR)',
-        distance: '760 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Dondurulmuş Gıda & İlaç (-25°C Frigo Dorse)',
-        image: 'assets/cargo_refrigerated.jpg',
-        status: 'Kayıt Açık'
-    },
-    {
-        id: 'high-tech-data-center',
-        title: 'Frankfurt - Paris Yüksek Teknoloji Sunucu Transferi',
-        date: 'Pazar • 22:00 TSİ',
-        departure: 'Frankfurt (DE)',
-        destination: 'Paris (FR)',
-        distance: '570 km',
-        server: 'Europe #1 [Simulation]',
-        cargoName: 'Hassas Bulut Sunucu Kabinleri (Pnömatik Dorse)',
-        image: 'assets/cargo_servers.jpg',
-        status: 'Kayıt Açık'
-    }
-];
+const DEFAULT_EVENTS = [];
 
 function renderEvents(eventsList = null) {
     const container = document.getElementById('eventsGridContainer');
     if (!container) return;
 
     const list = (eventsList && eventsList.length > 0) ? eventsList : DEFAULT_EVENTS;
+
+    if (list.length === 0) {
+        container.innerHTML = `
+            <div style="text-align: center; padding: 50px 24px; background: rgba(13, 22, 38, 0.6); border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; margin-top: 14px;">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="#94a3b8" style="margin-bottom: 14px; opacity: 0.5;"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
+                <div style="font-size: 16px; font-weight: 600; color: #fff; margin-bottom: 6px;">Planlanmış Resmi Konvoy Bulunmuyor</div>
+                <div style="font-size: 12.5px; color: #94a3b8; max-width: 480px; margin: 0 auto; line-height: 1.5;">
+                    Şu anda planlanmış aktif bir topluluk etkinliği veya resmi konvoy seferi bulunmamaktadır. Yeni seferler ve resmi konvoy takvimi belirlendiğinde bu ekrandan duyurulacaktır.
+                </div>
+            </div>
+        `;
+        return;
+    }
 
     container.innerHTML = `
         <div class="events-grid-layout">
@@ -579,12 +519,15 @@ function updateDriverStatsUI(stats) {
 
     // Aylık toplam mesafe
     const monthKm = (stats.monthDistanceKm !== undefined) ? stats.monthDistanceKm : (stats.totalDistanceKm || 0);
-    if (monthKmEl) monthKmEl.innerText = Number(Math.round(monthKm)).toLocaleString('tr-TR') + ' km';
+    if (monthKmEl) {
+        const displayMonth = (monthKm > 0 && monthKm < 10) ? (Math.round(monthKm * 10) / 10).toFixed(1) : Math.round(monthKm).toLocaleString('tr-TR');
+        monthKmEl.innerText = displayMonth + ' km';
+    }
 
     // Bu oturumda (oyunu açıp kapatmada) yapılan mesafe
     const sessionKm = stats.sessionDistanceKm || 0;
     if (sessionKmEl) {
-        const displayVal = (sessionKm > 0 && sessionKm < 10) ? (Math.round(sessionKm * 10) / 10).toFixed(1) : Math.round(sessionKm);
+        const displayVal = (sessionKm > 0 && sessionKm < 10) ? (Math.round(sessionKm * 10) / 10).toFixed(1) : Math.round(sessionKm).toLocaleString('tr-TR');
         sessionKmEl.innerText = displayVal + ' km';
     }
 

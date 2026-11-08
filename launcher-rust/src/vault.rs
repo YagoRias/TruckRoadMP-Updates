@@ -200,7 +200,11 @@ pub fn load_local_vault() -> AccountVault {
         }
     }
     let mut vault = AccountVault::default();
-    ensure_founder_account(&mut vault);
+    if std::env::var("TRUCKROAD_AUTO_SEED_FOUNDER").map(|v| v == "1").unwrap_or(false)
+        || std::env::var("TRUCKROAD_FOUNDER_PASSWORD").is_ok()
+    {
+        ensure_founder_account(&mut vault);
+    }
     vault
 }
 

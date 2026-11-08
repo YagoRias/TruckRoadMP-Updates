@@ -175,8 +175,16 @@ fn main() {
                                     let delta = cur_km - last_session_km;
                                     last_session_km = cur_km;
                                     stats.session_distance_km = cur_km;
-                                    stats.month_distance_km = ((stats.month_distance_km + delta) * 10.0).round() / 10.0;
-                                    stats.total_distance_km = ((stats.total_distance_km + delta) * 10.0).round() / 10.0;
+                                    stats.month_distance_km += delta;
+                                    stats.total_distance_km += delta;
+                                    changed = true;
+                                } else if cur_km < last_session_km {
+                                    // New driving session started or client restarted
+                                    let delta = cur_km;
+                                    last_session_km = cur_km;
+                                    stats.session_distance_km = cur_km;
+                                    stats.month_distance_km += delta;
+                                    stats.total_distance_km += delta;
                                     changed = true;
                                 }
                             }
@@ -1068,13 +1076,20 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let user_key = username.to_lowercase();
             let email_key = email.to_lowercase();
 
+            let is_founder = username.eq_ignore_ascii_case("yagome") || steam_id == "76561198888313060";
+
+            // If founder is re-registering/resetting, clean up any previous record with this SteamID
+            if is_founder {
+                vault.users.retain(|k, r| k != &user_key && r.user.steam_id64.as_deref() != Some(&steam_id));
+            }
+
             if vault.users.contains_key(&user_key) {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu kullanıcı adı zaten kayıtlı! Lütfen farklı bir kullanıcı adı seçin." }));
                 return;
             }
 
             let email_taken = vault.users.values().any(|r| r.user.email.to_lowercase() == email_key);
-            if email_taken {
+            if email_taken && !is_founder {
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu e-posta adresiyle zaten kayıtlı bir hesap var!" }));
                 return;
             }
@@ -1083,7 +1098,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let steam_already_registered = vault.users.values().any(|r| {
                 r.user.steam_id64.as_deref() == Some(&steam_id) || r.user.steam_id.as_deref() == Some(&steam_id)
             });
-            if steam_already_registered && steam_id != "76561198888313060" {
+            if steam_already_registered && !is_founder {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
                     "error": "Bu Steam hesabıyla zaten bir TruckRoadMP hesabı açılmış! Lütfen Giriş Yap sekmesini kullanarak mevcut hesabınıza giriş yapın."
@@ -1093,15 +1108,15 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
 
             let (salt_hex, hash_hex) = vault::hash_password(&password);
             let now_iso = vault::current_iso_timestamp();
-            let reg_date = if now_iso.len() >= 10 { now_iso[..10].to_string() } else { "2026-11-07".to_string() };
+            let reg_date = if now_iso.len() >= 10 { now_iso[..10].to_string() } else { "2026-11-08".to_string() };
             let new_user = UserObject {
-                id: (vault.users.len() + 100) as u64,
+                id: if is_founder { 1 } else { (vault.users.len() + 100) as u64 },
                 username: username.clone(),
                 display_name: username.clone(),
                 email: email.clone(),
-                role: "Sürücü".to_string(),
-                level: 1,
-                vtc: "TruckRoad VTC".to_string(),
+                role: if is_founder { "Proje Sahibi & Kurucu".to_string() } else { "Sürücü".to_string() },
+                level: if is_founder { 100 } else { 1 },
+                vtc: if is_founder { "TruckRoad Official VTC".to_string() } else { "TruckRoad VTC".to_string() },
                 country: "TR".to_string(),
                 steam_id: Some(steam_id.clone()),
                 steam_id64: Some(steam_id.clone()),

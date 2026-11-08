@@ -136,9 +136,16 @@ function renderCuratedModsGrid() {
     }
 
     if (mods.length === 0) {
+        const isSearch = Boolean(curatedSearchQuery || activeModCategory !== 'all');
+        const emptyMsg = isSearch
+            ? (isEn ? 'No approved mods found matching your criteria.' : 'Arama kriterlerinize uygun onaylı mod bulunamadı.')
+            : (isEn ? 'No official server mod packages are active. TruckRoadMP runs vanilla simulation with full local mod compatibility.' : 'Şu anda sunucu tarafından yayınlanan aktif zorunlu veya ekstra mod paketi bulunmamaktadır. Sunucularımız saf ETS2 / ATS simülasyonu ile tam uyumludur. Bilgisayarınızdaki modları yandaki sekmeden yönetebilirsiniz.');
+
         grid.innerHTML = `
-            <div style="grid-column: 1 / -1; padding: 32px; text-align: center; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.1); border-radius: 12px; color: #94a3b8; font-size: 13px;">
-                ${isEn ? 'No approved mods found matching your criteria.' : 'Arama kriterlerinize uygun onaylı mod bulunamadı.'}
+            <div style="grid-column: 1 / -1; padding: 48px 24px; text-align: center; background: rgba(13, 22, 38, 0.6); border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; color: #94a3b8; font-size: 13px;">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="#94a3b8" style="margin-bottom: 12px; opacity: 0.5;"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+                <div style="font-size: 16px; font-weight: 600; color: #fff; margin-bottom: 6px;">${isSearch ? (isEn ? 'No Results' : 'Sonuç Bulunamadı') : (isEn ? 'No Official Server Mods' : 'Aktif Resmi Mod Paketi Bulunmuyor')}</div>
+                <div style="font-size: 12.5px; color: #94a3b8; max-width: 480px; margin: 0 auto; line-height: 1.5;">${emptyMsg}</div>
             </div>
         `;
         return;
