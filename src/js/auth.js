@@ -106,10 +106,11 @@ function renderAuthUI(user) {
             el.addEventListener('click', (e) => {
                 e.preventDefault();
                 if (window.soundFX) window.soundFX.playClick();
-                const item = el.closest('.dropdown-item');
-                if (item) {
-                    item.classList.remove('is-open');
-                    delete item.dataset.pinned;
+                if (typeof window.closeAllDropdowns === 'function') {
+                    window.closeAllDropdowns();
+                } else {
+                    const item = el.closest('.dropdown-item');
+                    if (item) item.classList.remove('is-open');
                 }
                 const url = el.getAttribute('data-external');
                 if (url && window.api && window.api.openExternal) {
@@ -404,10 +405,13 @@ async function handleLogout(e) {
         e.preventDefault();
         e.stopPropagation();
     }
-    document.querySelectorAll('.dropdown-item').forEach(item => {
-        item.classList.remove('is-open');
-        delete item.dataset.pinned;
-    });
+    if (typeof window.closeAllDropdowns === 'function') {
+        window.closeAllDropdowns();
+    } else {
+        document.querySelectorAll('.dropdown-item').forEach(item => {
+            item.classList.remove('is-open');
+        });
+    }
     try {
         await window.api.authLogout();
         currentUser = null;

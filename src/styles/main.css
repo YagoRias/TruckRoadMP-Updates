@@ -186,19 +186,17 @@ body {
 .dropdown-menu::before {
   content: '';
   position: absolute;
-  top: -20px;
-  left: -40px;
-  right: -40px;
-  height: 26px;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 8px;
   background: transparent;
   display: block;
   pointer-events: auto !important;
   -webkit-app-region: no-drag !important;
 }
 
-.dropdown-item:hover .dropdown-menu,
-.dropdown-item.is-open .dropdown-menu,
-.dropdown-item:focus-within .dropdown-menu {
+.dropdown-item.is-open .dropdown-menu {
   display: flex;
 }
 

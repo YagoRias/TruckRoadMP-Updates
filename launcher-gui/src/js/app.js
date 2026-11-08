@@ -338,48 +338,78 @@ function closeVerifyModal() {
 // --------------------------------------------------------------------------
 // Top Community & Social Media Links (Click-to-Toggle & Anti-Flicker Hover)
 // --------------------------------------------------------------------------
-// Universal Dropdown Behavior Binder (Works for static & dynamic items)
+// Universal Dropdown Behavior Binder (Guaranteed Single-Active Instance)
 // --------------------------------------------------------------------------
+let activeDropdownItem = null;
+let dropdownCloseTimer = null;
+
+function closeAllDropdowns() {
+    if (dropdownCloseTimer) {
+        clearTimeout(dropdownCloseTimer);
+        dropdownCloseTimer = null;
+    }
+    document.querySelectorAll('.dropdown-item.is-open').forEach(el => {
+        el.classList.remove('is-open');
+        delete el.dataset.pinned;
+    });
+    activeDropdownItem = null;
+}
+window.closeAllDropdowns = closeAllDropdowns;
+
+function openDropdown(item) {
+    if (!item) return;
+    if (dropdownCloseTimer) {
+        clearTimeout(dropdownCloseTimer);
+        dropdownCloseTimer = null;
+    }
+    // Close any other open dropdown first!
+    if (activeDropdownItem && activeDropdownItem !== item) {
+        activeDropdownItem.classList.remove('is-open');
+        delete activeDropdownItem.dataset.pinned;
+    }
+    item.classList.add('is-open');
+    activeDropdownItem = item;
+}
+
+function scheduleCloseDropdown(item) {
+    if (!item) return;
+    if (dropdownCloseTimer) clearTimeout(dropdownCloseTimer);
+    dropdownCloseTimer = setTimeout(() => {
+        if (activeDropdownItem === item) {
+            item.classList.remove('is-open');
+            delete item.dataset.pinned;
+            activeDropdownItem = null;
+        }
+    }, 180);
+}
+
 window.bindDropdownBehavior = function(item) {
     if (!item || item.dataset.dropdownBound === 'true') return;
     item.dataset.dropdownBound = 'true';
 
     const btn = item.querySelector('.topbar-link-btn, .user-pill-btn');
-    let closeTimeout = null;
 
-    // 1. Click to toggle and lock/pin open
+    // 1. Click to toggle
     if (btn) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-            const isOpen = item.classList.contains('is-open');
-            document.querySelectorAll('.dropdown-item').forEach(other => {
-                other.classList.remove('is-open');
-                delete other.dataset.pinned;
-            });
-            if (!isOpen) {
-                item.classList.add('is-open');
-                item.dataset.pinned = 'true';
+            if (item.classList.contains('is-open')) {
+                closeAllDropdowns();
+            } else {
+                openDropdown(item);
             }
         });
     }
 
-    // 2. Anti-flicker hover with generous 350ms grace period
+    // 2. Mouse enter on item (button or its open menu)
     item.addEventListener('mouseenter', () => {
-        if (closeTimeout) {
-            clearTimeout(closeTimeout);
-            closeTimeout = null;
-        }
-        item.classList.add('is-open');
+        openDropdown(item);
     });
 
+    // 3. Mouse leave with smooth buffer
     item.addEventListener('mouseleave', () => {
-        // If pinned open by user click, keep open!
-        if (item.dataset.pinned === 'true') return;
-
-        closeTimeout = setTimeout(() => {
-            item.classList.remove('is-open');
-        }, 350);
+        scheduleCloseDropdown(item);
     });
 };
 
@@ -388,33 +418,17 @@ function initCommunityLinks() {
         window.bindDropdownBehavior(item);
     });
 
-    // Delegated click handler on topbar & user badge buttons (immediate toggle/pin fallback)
+    // Close on click outside
     document.addEventListener('click', (e) => {
-        const btn = e.target.closest('.topbar-link-btn, .user-pill-btn');
-        if (btn) {
-            e.stopPropagation();
-            const item = btn.closest('.dropdown-item');
-            if (item) {
-                if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-                const isOpen = item.classList.contains('is-open');
-                document.querySelectorAll('.dropdown-item').forEach(other => {
-                    other.classList.remove('is-open');
-                    delete other.dataset.pinned;
-                });
-                if (!isOpen) {
-                    item.classList.add('is-open');
-                    item.dataset.pinned = 'true';
-                }
-            }
-            return;
-        }
-
-        // Close on click outside (unpins all dropdowns)
         if (!e.target.closest('.dropdown-item')) {
-            document.querySelectorAll('.dropdown-item').forEach(item => {
-                item.classList.remove('is-open');
-                delete item.dataset.pinned;
-            });
+            closeAllDropdowns();
+        }
+    });
+
+    // Close on Escape key
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeAllDropdowns();
         }
     });
 
@@ -424,10 +438,7 @@ function initCommunityLinks() {
         if (ext) {
             e.preventDefault();
             if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-            document.querySelectorAll('.dropdown-item').forEach(item => {
-                item.classList.remove('is-open');
-                delete item.dataset.pinned;
-            });
+            closeAllDropdowns();
             const url = ext.getAttribute('data-external');
             if (url && window.api && window.api.openExternal) {
                 window.api.openExternal(url);
