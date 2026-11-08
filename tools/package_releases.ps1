@@ -74,9 +74,9 @@ if (Test-Path "D:\TruckRoadMP\client\build\bin\TruckRoadClient.dll") {
     Copy-Item "D:\TruckRoadMP\client\build\bin\TruckRoadClient.dll" "D:\TruckRoadMP\bin\dinput8.dll" -Force
 }
 
-# 3.5 Rebuild Silent Native GameHelper (Phase 1 Injector)
+# 3.5 Rebuild Silent Native GameHelper (Phase 1 Injector) - Fully Static, Zero MinGW DLL dependencies
 Write-Host "Compiling silent GameHelper (gamehelper.exe)..." -ForegroundColor Yellow
-g++ -O3 -municode -mwindows D:\TruckRoadMP\gamehelper\main.cpp -o D:\TruckRoadMP\bin\gamehelper.exe -lshlwapi -lpsapi
+g++ -O3 -municode -mwindows -static -static-libgcc -static-libstdc++ D:\TruckRoadMP\gamehelper\main.cpp -o D:\TruckRoadMP\bin\gamehelper.exe -lshlwapi -lpsapi
 if ($LASTEXITCODE -ne 0) { throw "GameHelper build failed with code $LASTEXITCODE" }
 
 # -------------------------------------------------------------
