@@ -163,8 +163,8 @@ impl Default for AntiCheatConfig {
     fn default() -> Self {
         Self {
             max_speed_kph: 130.0,
-            speed_tolerance: 1.03,
-            downhill_boost_kph: 5.0,
+            speed_tolerance: 1.05,
+            downhill_boost_kph: 12.0,
             position_slack_m: 2.0,
             burst_budget_secs: 1.5,
 
@@ -555,7 +555,7 @@ impl AntiCheatEngine {
             0.0
         };
 
-        let effective_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + 5.0) * KPH_TO_MPS);
+        let effective_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + cfg.downhill_boost_kph) * KPH_TO_MPS);
 
         // 7) Bildirilen hız kontrolü (Speed Unlocker)
         if v.abs() > effective_vmax {

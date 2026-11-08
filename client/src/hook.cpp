@@ -128,14 +128,6 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
         if (raw->header.dwType == RIM_TYPEKEYBOARD) {
             USHORT vkey = raw->data.keyboard.VKey;
             USHORT scan = raw->data.keyboard.MakeCode;
-            // 130 km/h Authoritative Speed Limiter: Cut 'W' / Up in raw input at >= 130 km/h
-            if (g_telemetry_data.speed_kph >= 130.0f) {
-                if (vkey == 'W' || vkey == VK_UP || scan == 0x11) {
-                    raw->data.keyboard.VKey = 0;
-                    raw->data.keyboard.MakeCode = 0;
-                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
-                }
-            }
             // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
             if (vkey == VK_F9 || scan == 0x43) {
                 if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
@@ -152,7 +144,7 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             }
         } else if (raw->header.dwType == RIM_TYPEMOUSE) {
-            if (g_initialized && g_gui.is_cursor_mode()) {
+            if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
                 // UI / Cursor mode: ZERO OUT raw mouse motion deltas so ETS2 camera NEVER spins
                 raw->data.mouse.lLastX = 0;
                 raw->data.mouse.lLastY = 0;
@@ -174,7 +166,7 @@ typedef unsigned __int64 QWORD;
 static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT cbSizeHeader) {
     UINT res = oGetRawInputBuffer ? oGetRawInputBuffer(pData, pcbSize, cbSizeHeader) : 0;
     if (res != (UINT)-1 && res > 0 && pData != nullptr) {
-        if (g_initialized && g_gui.is_cursor_mode()) {
+        if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
             PRAWINPUT pri = pData;
             for (UINT i = 0; i < res; ++i) {
                 if (pri->header.dwType == RIM_TYPEMOUSE) {
@@ -224,7 +216,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 
         // Right-Click (RMB): In TAB menu / Modals / Chat, ensure cursor stays free and active
         if (uMsg == WM_RBUTTONDOWN) {
-            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+            if (!g_telemetry_data.game_paused && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                 g_gui.set_cursor_mode(true);
                 ClipCursor(nullptr);
                 while (ShowCursor(TRUE) < 0);
@@ -233,7 +225,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 return true;
             }
         } else if (uMsg == WM_RBUTTONUP) {
-            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+            if (!g_telemetry_data.game_paused && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                 return true;
             }
         }
@@ -243,17 +235,13 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             g_gui.reset_mouse_look();
         }
 
-        // 130 km/h Authoritative Speed Limiter: Cut acceleration ('W' / VK_UP) when exceeding limit
-        if (g_telemetry_data.speed_kph >= 130.0f && (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)) {
-            if (wParam == 'W' || wParam == 'w' || wParam == VK_UP) {
-                return true;
-            }
-        }
-
         if (uMsg == WM_KEYDOWN) {
             if (wParam == VK_TAB) {
                 if (lParam & (1 << 30)) {
                     return true;
+                }
+                if (g_telemetry_data.game_paused) {
+                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
                 }
 
                 // TAB is a true toggle: opening TAB immediately frees the cursor in driving or menu mode!
@@ -632,16 +620,6 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     }
     UpdateSessionDistance(g_telemetry_data);
 
-    // Client-side Authoritative Speed Limiter (130 km/h maximum cap)
-    // If downhill momentum pushes truck past 130.5 km/h, gently pulse engine brake to maintain 130 km/h
-    if (is_driving && g_telemetry_data.speed_kph > 130.5f) {
-        HWND hTarget = g_hwnd ? g_hwnd : GetForegroundWindow();
-        if (hTarget) {
-            PostMessage(hTarget, WM_KEYDOWN, 'B', 0x00300001); // Engine brake pulse
-            PostMessage(hTarget, WM_KEYUP, 'B', 0xC0300001);
-        }
-    }
-
     // 2. Transmit sync packet at 60 Hz (dynamic based on server tick rate, 16.6ms at 60Hz)
     // Strictly transmit sync ONLY when actively in-game and driving with valid world coordinates
     auto now = std::chrono::steady_clock::now();
@@ -666,7 +644,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         g_d3d_context->OMGetRenderTargets(1, prev_rtvs, &prev_dsv);
 
         ImGuiIO& io = ImGui::GetIO();
-        bool cursor_active = g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open();
+        bool cursor_active = !g_telemetry_data.game_paused && (g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open());
 
         if (cursor_active) {
             ClipCursor(nullptr);
