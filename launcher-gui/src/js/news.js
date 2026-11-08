@@ -4,14 +4,14 @@ const NEWS_DATA = [
     {
         id: 'release-v032',
         tag: 'GÜNCEL SÜRÜM',
-        title: 'TruckRoadMP v0.3.2 Yayında: Özel Sürücü Etiketleri & Canlı Ping Göstergesi!',
+        title: 'TruckRoadMP v0.3.3 Yayında: Özel Sürücü Etiketleri & Canlı Ping Göstergesi!',
         snippet: 'DirectX 11 TAB menüsünde ve 3D tır isimliklerinde serbest etiket tanımlama, dinamik renk kodlamalı canlı ping ve Avrupa Dedicated sunucu altyapısıyla yola çıkın!',
         date: '8 Kasım 2026',
         author: 'TruckRoad Geliştirici Ekibi',
         fullText: `
-            <p>TruckRoadMP topluluğunun beklediği <strong>v0.3.2 Üretim Sürümü</strong> resmi olarak yayınlandı!</p>
+            <p>TruckRoadMP topluluğunun beklediği <strong>v0.3.3 Üretim Sürümü</strong> resmi olarak yayınlandı!</p>
             <br>
-            <p><strong>v0.3.2 ile Gelen Yenilikler & İyileştirmeler:</strong></p>
+            <p><strong>v0.3.3 ile Gelen Yenilikler & İyileştirmeler:</strong></p>
             <ul style="margin-left: 20px; line-height: 1.8;">
                 <li><strong>Özel Sürücü Etiketi (Custom Driver Tag):</strong> Oyuncular artık herhangi bir VTC şartı olmaksızın diledikleri etiketi (örn: [TRMP], [KAPLAN], [V8], [TÜRKİYE]) serbestçe yazabilir, istedikleri özel rengi (Mavi, Yeşil, Altın, Kırmızı, Mor vb.) seçebilirler.</li>
                 <li><strong>3D Tır Üstü İsimlikte Renkli Tag:</strong> Karşıdan veya arkadan yaklaşan tüm sürücülerin tırları üzerinde kendi seçtikleri özel etiket, belirledikleri parlayan renkle anlık olarak gösterilir.</li>
