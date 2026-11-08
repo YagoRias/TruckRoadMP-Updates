@@ -4,7 +4,8 @@
   "description": "TruckRoad Dedicated Multiplayer Server & Community Discord Bot",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "bot": "node bot.js"
   },
   "dependencies": {
     "discord.js": "^14.16.3"

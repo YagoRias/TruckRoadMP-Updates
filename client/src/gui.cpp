@@ -363,18 +363,6 @@ uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
 void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     m_active_telemetry = const_cast<VehicleTelemetryData*>(&telemetry);
 
-    // If player is in the ETS2 Main Menu, Profile Select, or game is explicitly paused:
-    // Completely hide all multiplayer overlays, top bar, chat, and nametags to keep the menu screen 100% clean!
-    if (!telemetry.in_game || telemetry.game_paused) {
-        if (m_show_tab || is_modal_open() || m_show_chat) {
-            m_show_tab = false;
-            m_show_chat = false;
-            close_all_modals();
-            m_cursor_mode = false;
-        }
-        return;
-    }
-
     // F12 Streamer / Cinematic Mode: Hides all multiplayer UI for 100% clean video & screenshots
     if (m_streamer_mode) {
         uint64_t cur_tick = GetTickCount64();
@@ -453,9 +441,13 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     }
 
     render_watermark(net, telemetry);
-    render_nametags(net, telemetry);
-    render_gps_dots(net, telemetry);
-    render_voice_hud(net, telemetry);
+
+    // Only render 3D in-world elements when actively driving
+    if (telemetry.in_game && !telemetry.game_paused) {
+        render_nametags(net, telemetry);
+        render_gps_dots(net, telemetry);
+        render_voice_hud(net, telemetry);
+    }
 
     if (m_show_tab) {
         render_tab_menu(net, telemetry);

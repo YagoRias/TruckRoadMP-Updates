@@ -485,7 +485,12 @@ void TelemetryReader::apply_server_rollback(double x, double y, double z, float 
                     *reinterpret_cast<double*>(wraw + 0x70) = z;
                     *reinterpret_cast<float*>(wraw + 0x40) = speed_kph / 3.6f;
                 }
-                LogTelemetry("INFO", "Applied authoritative server rollback to (%.2f, %.2f, %.2f) at %.1f km/h", x, y, z, speed_kph);
+                static auto s_last_rb_log = std::chrono::steady_clock::now();
+                auto now_rb = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::seconds>(now_rb - s_last_rb_log).count() >= 3) {
+                    s_last_rb_log = now_rb;
+                    LogTelemetry("INFO", "Applied authoritative server rollback to (%.2f, %.2f, %.2f) at %.1f km/h", x, y, z, speed_kph);
+                }
             } catch (const std::exception& e) {
                 LogTelemetry("ERROR", "Standard exception during server rollback write: %s", e.what());
             } catch (...) {

@@ -128,6 +128,14 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
         if (raw->header.dwType == RIM_TYPEKEYBOARD) {
             USHORT vkey = raw->data.keyboard.VKey;
             USHORT scan = raw->data.keyboard.MakeCode;
+            // 130 km/h Authoritative Speed Limiter: Cut 'W' / Up in raw input at >= 130 km/h
+            if (g_telemetry_data.speed_kph >= 130.0f) {
+                if (vkey == 'W' || vkey == VK_UP || scan == 0x11) {
+                    raw->data.keyboard.VKey = 0;
+                    raw->data.keyboard.MakeCode = 0;
+                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                }
+            }
             // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
             if (vkey == VK_F9 || scan == 0x43) {
                 if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
@@ -214,22 +222,18 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             return true;
         }
 
-        // Right-Click (RMB): In TAB menu, toggles free mouse cursor on/off (TruckersMP style)
+        // Right-Click (RMB): In TAB menu / Modals / Chat, ensure cursor stays free and active
         if (uMsg == WM_RBUTTONDOWN) {
-            if (g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_gui.is_chat_open()) {
-                g_gui.toggle_cursor_mode();
-                if (g_gui.is_cursor_mode()) {
-                    ClipCursor(nullptr);
-                    while (ShowCursor(TRUE) < 0);
-                    ImGui::GetIO().MouseDrawCursor = true;
-                    ReleaseCapture();
-                } else {
-                    ImGui::GetIO().MouseDrawCursor = false;
-                }
+            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+                g_gui.set_cursor_mode(true);
+                ClipCursor(nullptr);
+                while (ShowCursor(TRUE) < 0);
+                ImGui::GetIO().MouseDrawCursor = true;
+                ReleaseCapture();
                 return true;
             }
         } else if (uMsg == WM_RBUTTONUP) {
-            if (g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_gui.is_chat_open()) {
+            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
                 return true;
             }
         }
@@ -237,6 +241,13 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         // Middle Mouse Button: resets camera look offset
         if (uMsg == WM_MBUTTONDOWN) {
             g_gui.reset_mouse_look();
+        }
+
+        // 130 km/h Authoritative Speed Limiter: Cut acceleration ('W' / VK_UP) when exceeding limit
+        if (g_telemetry_data.speed_kph >= 130.0f && (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)) {
+            if (wParam == 'W' || wParam == 'w' || wParam == VK_UP) {
+                return true;
+            }
         }
 
         if (uMsg == WM_KEYDOWN) {
@@ -330,7 +341,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         ImGuiIO& io = ImGui::GetIO();
-        bool in_cursor_mode = g_gui.is_cursor_mode();
+        bool in_cursor_mode = g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open();
 
         if (in_cursor_mode) {
             // Free Windows cursor from any game-window constraint
@@ -596,8 +607,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
     // Auto-switch to Interior Cabin Camera (Camera 1) as requested by user upon entering drive mode
     static bool s_was_driving = false;
+    static auto s_ghost_until = std::chrono::steady_clock::now();
     bool is_driving = g_telemetry_data.in_game && !g_telemetry_data.game_paused;
     if (is_driving && !s_was_driving) {
+        s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         HWND hTarget = g_hwnd ? g_hwnd : GetForegroundWindow();
         if (hTarget) {
             PostMessage(hTarget, WM_KEYDOWN, '1', 0x00020001);
@@ -605,6 +618,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         }
     }
     s_was_driving = is_driving;
+
+    if (std::chrono::steady_clock::now() < s_ghost_until) {
+        g_telemetry_data.flags |= FLAG_GHOST_MODE;
+    }
 
     PlayerSyncPacket rb_pkt{};
     if (g_net_client.consume_pending_rollback(rb_pkt)) {
@@ -616,19 +633,23 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     UpdateSessionDistance(g_telemetry_data);
 
     // Client-side Authoritative Speed Limiter (130 km/h maximum cap)
-    if (g_telemetry_data.speed_kph > 130.5f) {
-        g_telemetry_reader.apply_server_rollback(
-            g_telemetry_data.pos_x, g_telemetry_data.pos_y, g_telemetry_data.pos_z,
-            g_telemetry_data.heading, 130.0f, &g_telemetry_data
-        );
+    // If downhill momentum pushes truck past 130.5 km/h, gently pulse engine brake to maintain 130 km/h
+    if (is_driving && g_telemetry_data.speed_kph > 130.5f) {
+        HWND hTarget = g_hwnd ? g_hwnd : GetForegroundWindow();
+        if (hTarget) {
+            PostMessage(hTarget, WM_KEYDOWN, 'B', 0x00300001); // Engine brake pulse
+            PostMessage(hTarget, WM_KEYUP, 'B', 0xC0300001);
+        }
     }
 
     // 2. Transmit sync packet at 60 Hz (dynamic based on server tick rate, 16.6ms at 60Hz)
+    // Strictly transmit sync ONLY when actively in-game and driving with valid world coordinates
     auto now = std::chrono::steady_clock::now();
     uint32_t interval_us = g_net_client.get_sync_interval_us();
     if (std::chrono::duration_cast<std::chrono::microseconds>(now - g_last_sync_time).count() >= interval_us) {
         g_last_sync_time = now;
-        if (!g_telemetry_data.game_paused) {
+        if (g_telemetry_data.in_game && !g_telemetry_data.game_paused &&
+            (std::abs(g_telemetry_data.pos_x) > 0.001 || std::abs(g_telemetry_data.pos_z) > 0.001)) {
             g_net_client.send_sync(g_telemetry_data);
         }
     }
@@ -645,9 +666,24 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         g_d3d_context->OMGetRenderTargets(1, prev_rtvs, &prev_dsv);
 
         ImGuiIO& io = ImGui::GetIO();
-        if (g_gui.is_cursor_mode()) {
+        bool cursor_active = g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open();
+
+        if (cursor_active) {
             ClipCursor(nullptr);
+            while (ShowCursor(TRUE) < 0);
             io.MouseDrawCursor = true;
+
+            // Direct hardware cursor polling to bypass DirectInput / RawInput RIDEV_NOLEGACY suppression
+            POINT pt;
+            if (GetCursorPos(&pt) && g_hwnd) {
+                ScreenToClient(g_hwnd, &pt);
+                io.AddMousePosEvent(static_cast<float>(pt.x), static_cast<float>(pt.y));
+            }
+
+            // Direct hardware mouse button polling
+            io.AddMouseButtonEvent(0, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+            io.AddMouseButtonEvent(1, (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
+            io.AddMouseButtonEvent(2, (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0);
         } else {
             io.MouseDrawCursor = false;
         }
@@ -669,7 +705,9 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         if (prev_dsv) prev_dsv->Release();
     }
 
-    HRESULT hr = oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : E_FAIL;
+    // Enforce V-Sync (at least 1 vertical blank) to stop GPU/CPU from rendering 1000 FPS and blasting fans
+    UINT sync = (SyncInterval == 0) ? 1 : SyncInterval;
+    HRESULT hr = oPresent ? oPresent(pSwapChain, sync, Flags) : E_FAIL;
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         HRESULT reason = g_d3d_device ? g_d3d_device->GetDeviceRemovedReason() : hr;
         HookLog("DirectX device removed/lost: 0x" + std::to_string(reason));

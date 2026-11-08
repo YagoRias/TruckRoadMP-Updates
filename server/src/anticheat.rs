@@ -163,8 +163,8 @@ impl Default for AntiCheatConfig {
     fn default() -> Self {
         Self {
             max_speed_kph: 130.0,
-            speed_tolerance: 1.05,
-            downhill_boost_kph: 310.0,
+            speed_tolerance: 1.03,
+            downhill_boost_kph: 5.0,
             position_slack_m: 2.0,
             burst_budget_secs: 1.5,
 
@@ -514,11 +514,13 @@ impl AntiCheatEngine {
             return (Action::Drop, Some(viol));
         }
 
-        // 5) Taban çizgisi yoksa (ilk paket / authorize_teleport sonrası) bu paket taban olur.
+        // 5) Taban çizgisi yoksa veya spawn/ghost/uzun ara (loading screen / garaj geçişi) sonrası bu paket yeni taban olur.
+        let dt_gap = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
+        let is_ghost_or_resume = (p.flags & (1 << 14)) != 0 || dt_gap > 1.5;
         let lv_opt = st.last_valid;
         let lv = match lv_opt {
-            Some(lv) => lv,
-            None => {
+            Some(lv) if !is_ghost_or_resume => lv,
+            _ => {
                 self.rebaseline(st, p, now_us, v);
                 return (Action::Accept, None);
             }
@@ -553,7 +555,7 @@ impl AntiCheatEngine {
             0.0
         };
 
-        let effective_vmax = vmax + downhill_bonus_mps;
+        let effective_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + 5.0) * KPH_TO_MPS);
 
         // 7) Bildirilen hız kontrolü (Speed Unlocker)
         if v.abs() > effective_vmax {
@@ -857,46 +859,22 @@ mod tests {
     }
 
     #[test]
-    fn downhill_gravity_allows_higher_speed() {
+    fn speed_above_130_is_rejected_by_server_authoritative_limiter() {
         let (e, base) = engine();
-        // 175 km/s hız (~48.6 m/s), dik iniş (eğim %15): dy = -0.15 * dx
-        for i in 0..50u32 {
-            let t = i * 33;
-            let x = 48.0 * f64::from(t) / 1000.0;
-            let y = -0.15 * x; // Yokuş aşağı
-            let p = pkt(i + 1, 5000 + t, x, y, 0.0, 175.0);
-            let a = e.validate(1, &p, at(base, u64::from(t)));
-            assert!(matches!(a, Action::Accept), "Downhill tick {i} at 175 km/h should be accepted");
-        }
-    }
+        // 130 km/s hız (~36.1 m/s) kabul edilmeli
+        let p_ok = pkt(1, 5000, 36.0, 0.0, 0.0, 130.0);
+        let a_ok = e.validate(1, &p_ok, at(base, 0));
+        assert!(matches!(a_ok, Action::Accept), "Legit 130 km/h must be accepted");
 
-    #[test]
-    fn steep_40_percent_downhill_with_full_throttle_allows_extreme_speed() {
-        let (e, base) = engine();
-        // %40 dik iniş (dy = -0.40 * x), gaza basarak 260 km/s (~72.2 m/s) ile iniş
-        for i in 0..50u32 {
-            let t = i * 33;
-            let x = 72.0 * f64::from(t) / 1000.0;
-            let y = -0.40 * x; // %40 eğimli dik iniş
-            let p = pkt(i + 1, 5000 + t, x, y, 0.0, 260.0);
-            let a = e.validate(1, &p, at(base, u64::from(t)));
-            assert!(matches!(a, Action::Accept), "40% slope downhill tick {i} at 260 km/h with throttle should be accepted");
-        }
-    }
+        // 175 km/s hız (~48.6 m/s) hız limiti aşımı nedeniyle reddedilmeli / rollback verilmeli
+        let p_fast = pkt(2, 5033, 84.6, 0.0, 0.0, 175.0);
+        let a_fast = e.validate(1, &p_fast, at(base, 33));
+        assert!(matches!(a_fast, Action::Rollback(_)), "175 km/h exceeding 130 km/h limit must trigger rollback");
 
-    #[test]
-    fn steep_90_percent_cliff_downhill_with_full_throttle_allows_extreme_speed() {
-        let (e, base) = engine();
-        // %90 aşırı dik uçurum/maden inişi (dy = -0.90 * x), tam gazla 420 km/s (~116.6 m/s) iniş
-        // 116.6 m/s 3D hız için cos(42°) ≈ 0.743 -> x = 86.6 m/s, y = -0.90 * x ≈ -78.0 m/s
-        for i in 0..50u32 {
-            let t = i * 33;
-            let x = 86.6 * f64::from(t) / 1000.0;
-            let y = -0.90 * x; // %90 dik iniş
-            let p = pkt(i + 1, 5000 + t, x, y, 0.0, 420.0);
-            let a = e.validate(1, &p, at(base, u64::from(t)));
-            assert!(matches!(a, Action::Accept), "90% slope cliff downhill tick {i} at 420 km/h with throttle should be accepted");
-        }
+        // 260 km/s hız reddedilmeli
+        let p_extreme = pkt(3, 5066, 156.6, 0.0, 0.0, 260.0);
+        let a_extreme = e.validate(1, &p_extreme, at(base, 66));
+        assert!(matches!(a_extreme, Action::Rollback(_)), "260 km/h must trigger rollback");
     }
 
     #[test]

@@ -457,6 +457,9 @@ fn handle_packet(
                 if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
                     sync.player_id = player_id; // Guarantee authoritative ID
                     let now = Instant::now();
+                    if let Some(player) = sessions.get_by_id_mut(player_id) {
+                        player.last_seen = now;
+                    }
 
                     // NCZ geçiş tespiti (doğrulamadan ÖNCE): F7 + Enter ile servise ışınlanma
                     // yalnızca kayıtlı `service` bölgesine meşrudur ve cooldown ile sınırlıdır.
