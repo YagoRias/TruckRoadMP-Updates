@@ -896,13 +896,21 @@ input:checked + .slider:before { transform: translateX(20px); }
 }
 
 .user-dropdown {
-  min-width: 200px;
+  min-width: 220px;
   right: 0;
   left: auto;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+}
+
+.user-dropdown * {
+  -webkit-app-region: no-drag !important;
 }
 
 .user-dropdown-header {
   padding: 10px 14px 6px 14px;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
 }
 
 .user-dh-name {

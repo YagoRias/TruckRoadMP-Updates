@@ -95,11 +95,22 @@ function renderAuthUI(user) {
             </div>
         `;
 
+        // Bind dropdown hover/pin behavior immediately to dynamically injected badge
+        const badgeItem = container.querySelector('.dropdown-item');
+        if (badgeItem && typeof window.bindDropdownBehavior === 'function') {
+            window.bindDropdownBehavior(badgeItem);
+        }
+
         // Bind external link handlers inside user dropdown
         container.querySelectorAll('[data-external]').forEach(el => {
             el.addEventListener('click', (e) => {
                 e.preventDefault();
                 if (window.soundFX) window.soundFX.playClick();
+                const item = el.closest('.dropdown-item');
+                if (item) {
+                    item.classList.remove('is-open');
+                    delete item.dataset.pinned;
+                }
                 const url = el.getAttribute('data-external');
                 if (url && window.api && window.api.openExternal) {
                     window.api.openExternal(url);
@@ -389,7 +400,14 @@ async function handleRegisterSubmit(e) {
 }
 
 async function handleLogout(e) {
-    if (e) e.preventDefault();
+    if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    document.querySelectorAll('.dropdown-item').forEach(item => {
+        item.classList.remove('is-open');
+        delete item.dataset.pinned;
+    });
     try {
         await window.api.authLogout();
         currentUser = null;

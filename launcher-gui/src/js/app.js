@@ -303,60 +303,101 @@ function closeVerifyModal() {
 // --------------------------------------------------------------------------
 // Top Community & Social Media Links (Click-to-Toggle & Anti-Flicker Hover)
 // --------------------------------------------------------------------------
+// Universal Dropdown Behavior Binder (Works for static & dynamic items)
+// --------------------------------------------------------------------------
+window.bindDropdownBehavior = function(item) {
+    if (!item || item.dataset.dropdownBound === 'true') return;
+    item.dataset.dropdownBound = 'true';
+
+    const btn = item.querySelector('.topbar-link-btn, .user-pill-btn');
+    let closeTimeout = null;
+
+    // 1. Click to toggle and lock/pin open
+    if (btn) {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
+            const isOpen = item.classList.contains('is-open');
+            document.querySelectorAll('.dropdown-item').forEach(other => {
+                other.classList.remove('is-open');
+                delete other.dataset.pinned;
+            });
+            if (!isOpen) {
+                item.classList.add('is-open');
+                item.dataset.pinned = 'true';
+            }
+        });
+    }
+
+    // 2. Anti-flicker hover with generous 350ms grace period
+    item.addEventListener('mouseenter', () => {
+        if (closeTimeout) {
+            clearTimeout(closeTimeout);
+            closeTimeout = null;
+        }
+        item.classList.add('is-open');
+    });
+
+    item.addEventListener('mouseleave', () => {
+        // If pinned open by user click, keep open!
+        if (item.dataset.pinned === 'true') return;
+
+        closeTimeout = setTimeout(() => {
+            item.classList.remove('is-open');
+        }, 350);
+    });
+};
+
 function initCommunityLinks() {
-    const dropdownItems = document.querySelectorAll('.dropdown-item');
+    document.querySelectorAll('.dropdown-item').forEach(item => {
+        window.bindDropdownBehavior(item);
+    });
 
-    dropdownItems.forEach(item => {
-        const btn = item.querySelector('.topbar-link-btn');
-        let closeTimeout = null;
-
-        // Toggle on click so user can click to keep open
+    // Delegated click handler on topbar & user badge buttons (immediate toggle/pin fallback)
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.topbar-link-btn, .user-pill-btn');
         if (btn) {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
+            e.stopPropagation();
+            const item = btn.closest('.dropdown-item');
+            if (item) {
                 if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
                 const isOpen = item.classList.contains('is-open');
-                dropdownItems.forEach(other => other.classList.remove('is-open'));
+                document.querySelectorAll('.dropdown-item').forEach(other => {
+                    other.classList.remove('is-open');
+                    delete other.dataset.pinned;
+                });
                 if (!isOpen) {
                     item.classList.add('is-open');
+                    item.dataset.pinned = 'true';
                 }
+            }
+            return;
+        }
+
+        // Close on click outside (unpins all dropdowns)
+        if (!e.target.closest('.dropdown-item')) {
+            document.querySelectorAll('.dropdown-item').forEach(item => {
+                item.classList.remove('is-open');
+                delete item.dataset.pinned;
             });
         }
-
-        // Anti-flicker hover with 250ms grace period
-        item.addEventListener('mouseenter', () => {
-            if (closeTimeout) {
-                clearTimeout(closeTimeout);
-                closeTimeout = null;
-            }
-            item.classList.add('is-open');
-        });
-
-        item.addEventListener('mouseleave', () => {
-            closeTimeout = setTimeout(() => {
-                item.classList.remove('is-open');
-            }, 250);
-        });
     });
 
-    // Close on click outside
+    // Handle external links inside dropdowns with event delegation
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('.dropdown-item')) {
-            dropdownItems.forEach(item => item.classList.remove('is-open'));
-        }
-    });
-
-    // Handle external links inside dropdowns
-    document.querySelectorAll('[data-external]').forEach(el => {
-        el.addEventListener('click', (e) => {
+        const ext = e.target.closest('[data-external]');
+        if (ext) {
             e.preventDefault();
             if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
-            dropdownItems.forEach(item => item.classList.remove('is-open'));
-            const url = el.getAttribute('data-external');
+            document.querySelectorAll('.dropdown-item').forEach(item => {
+                item.classList.remove('is-open');
+                delete item.dataset.pinned;
+            });
+            const url = ext.getAttribute('data-external');
             if (url && window.api && window.api.openExternal) {
                 window.api.openExternal(url);
             }
-        });
+        }
     });
 }
 

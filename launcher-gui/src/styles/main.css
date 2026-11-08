@@ -68,6 +68,7 @@ body {
   height: 1px;
   background: linear-gradient(90deg, rgba(255, 42, 68, 0.8) 0%, rgba(0, 210, 255, 0.5) 45%, rgba(46, 213, 115, 0.6) 100%);
   opacity: 0.85;
+  pointer-events: none !important;
 }
 
 .hud-left {
@@ -107,6 +108,8 @@ body {
 .dropdown-item {
   position: relative;
   padding-bottom: 6px;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
 }
 
 .topbar-link-btn {
@@ -171,18 +174,26 @@ body {
   z-index: 2500;
   backdrop-filter: blur(14px);
   margin-top: 1px;
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+}
+
+.dropdown-menu * {
+  -webkit-app-region: no-drag !important;
 }
 
 /* Invisible bridge so mouse cursor NEVER loses hover when moving down */
 .dropdown-menu::before {
   content: '';
   position: absolute;
-  top: -12px;
-  left: -10px;
-  right: -10px;
-  height: 14px;
+  top: -20px;
+  left: -40px;
+  right: -40px;
+  height: 26px;
   background: transparent;
   display: block;
+  pointer-events: auto !important;
+  -webkit-app-region: no-drag !important;
 }
 
 .dropdown-item:hover .dropdown-menu,
