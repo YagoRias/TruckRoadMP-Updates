@@ -28,7 +28,7 @@ cd /d "%~dp0\.."
 if not exist "bin" mkdir "bin"
 windres -i tools/launcher_bootstrap.rc -o tools/launcher_bootstrap_res.o
 windres -i gamehelper/gamehelper.rc -o gamehelper/gamehelper_res.o
-gcc -O2 -mwindows tools/launcher_bootstrap.c tools/launcher_bootstrap_res.o -lshlwapi -o TruckRoadLauncher.exe
+gcc -O2 -municode -mwindows tools/launcher_bootstrap.c tools/launcher_bootstrap_res.o -lshlwapi -o TruckRoadLauncher.exe
 g++ -O2 -municode -static-libgcc -static-libstdc++ gamehelper/main.cpp gamehelper/gamehelper_res.o -lshlwapi -lpsapi -o bin/gamehelper.exe
 
 copy /y "target\release\truckroad-server.exe" "bin\"

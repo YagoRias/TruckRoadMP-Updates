@@ -13,6 +13,7 @@ static inline uint64_t MakeGridKey(int gx, int gz) {
 }
 
 void RoadNetworkManager::load() {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_loaded) return;
 
     // Aday dosya konumları
@@ -91,6 +92,12 @@ bool RoadNetworkManager::load_from_file(const std::string& path) {
     m_grid.clear();
     for (uint32_t i = 0; i < m_segments.size(); ++i) {
         const auto& s = m_segments[i];
+        if (!std::isfinite(s.x1) || !std::isfinite(s.z1) || !std::isfinite(s.x2) || !std::isfinite(s.z2) ||
+            s.x1 < -1.0e8f || s.x1 > 1.0e8f || s.z1 < -1.0e8f || s.z1 > 1.0e8f ||
+            s.x2 < -1.0e8f || s.x2 > 1.0e8f || s.z2 < -1.0e8f || s.z2 > 1.0e8f) {
+            continue;
+        }
+
         int gx1 = static_cast<int>(std::floor(s.x1 / m_cell_size));
         int gz1 = static_cast<int>(std::floor(s.z1 / m_cell_size));
         int gx2 = static_cast<int>(std::floor(s.x2 / m_cell_size));
@@ -181,13 +188,31 @@ void RoadNetworkManager::populate_fallback_highways() {
     m_loaded = true;
 }
 
+bool RoadNetworkManager::is_loaded() const {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    return m_loaded;
+}
+
+size_t RoadNetworkManager::segment_count() const {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    return m_segments.size();
+}
+
 void RoadNetworkManager::query_segments(double center_x, double center_z, float radius_m, std::vector<RoadSegment>& out_segments) const {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (!m_loaded) {
         const_cast<RoadNetworkManager*>(this)->load();
     }
     if (!m_loaded || m_segments.empty()) return;
 
+    if (!std::isfinite(center_x) || !std::isfinite(center_z) || !std::isfinite(radius_m) || radius_m <= 0.0f ||
+        center_x < -1.0e8 || center_x > 1.0e8 || center_z < -1.0e8 || center_z > 1.0e8) {
+        return;
+    }
+
     int r_cells = static_cast<int>(std::ceil(radius_m / m_cell_size));
+    r_cells = (std::min)(r_cells, 50);
+
     int center_gx = static_cast<int>(std::floor(center_x / m_cell_size));
     int center_gz = static_cast<int>(std::floor(center_z / m_cell_size));
 

@@ -526,4 +526,30 @@ mod tests {
         assert!(sii.contains("trailer.scs_cistern") || sii.contains("trailer.scs.cistern"));
         assert!(sii.contains("urgency: 2"));
     }
+
+    #[test]
+    fn test_shared_memory_struct_size_and_null_dacl_roundtrip() {
+        assert_eq!(std::mem::size_of::<SharedMemoryJobData>(), 344, "SharedMemoryJobData must strictly be 344 bytes to match C++ struct layout");
+
+        #[cfg(windows)]
+        {
+            let contract = ConvoyContract {
+                source_city: "Berlin".to_string(),
+                source_company: "LKWLog".to_string(),
+                destination_city: "Calais".to_string(),
+                destination_company: "Tradeaux".to_string(),
+                cargo_token: "acid".to_string(),
+                cargo_name: "Acid ADR 8".to_string(),
+                weight_tons: 22.0,
+                urgency: 2,
+                trailer_model: "scs.cistern".to_string(),
+                teleport_loading_bay: false,
+            };
+
+            let written = write_job_shared_memory(&contract);
+            assert!(written, "Writing to named shared memory with NULL DACL must succeed");
+
+            clear_job_shared_memory();
+        }
+    }
 }

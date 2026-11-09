@@ -209,7 +209,13 @@ impl ZoneRegistry {
     /// (x, z) noktası civarındaki (belirtilen arama yarıçapı içindeki) tüm bölgeleri döner.
     #[allow(dead_code)]
     pub fn query_nearby(&self, x: f64, z: f64, radius: f64) -> Vec<&NczZone> {
-        let r_cells = (radius / self.cell_size).ceil() as i32;
+        if !x.is_finite() || !z.is_finite() || !radius.is_finite() || radius <= 0.0 {
+            return Vec::new();
+        }
+        if x < -1e8 || x > 1e8 || z < -1e8 || z > 1e8 {
+            return Vec::new();
+        }
+        let r_cells = ((radius / self.cell_size).ceil().min(50.0)) as i32;
         let center_gx = (x / self.cell_size).floor() as i32;
         let center_gz = (z / self.cell_size).floor() as i32;
 
@@ -219,8 +225,8 @@ impl ZoneRegistry {
         for dx in -r_cells..=r_cells {
             for dz in -r_cells..=r_cells {
                 let coord = GridCoord {
-                    gx: center_gx + dx,
-                    gz: center_gz + dz,
+                    gx: center_gx.saturating_add(dx),
+                    gz: center_gz.saturating_add(dz),
                 };
                 if let Some(indices) = self.grid.get(&coord) {
                     for &idx in indices {
@@ -332,6 +338,103 @@ mod tests {
         let z = match_zone.unwrap();
         assert_eq!(z.kind, ZoneKind::Service, "Service zone MUST be prioritized over loading zone so teleport is allowed!");
         assert!(z.kind.allows_teleport());
+    }
+
+    #[test]
+    fn test_real_ncz_zones_file_1161_and_all_136_service_loading_overlaps() {
+        let content = include_str!("../../bin/ncz_zones.txt");
+        let zones = ZoneRegistry::parse(content);
+        assert_eq!(zones.len(), 1161, "ncz_zones.txt must contain exactly 1,161 parsed zones");
+
+        let service_zones: Vec<&NczZone> = zones.iter().filter(|z| z.kind == ZoneKind::Service).collect();
+        let loading_zones: Vec<&NczZone> = zones.iter().filter(|z| z.kind == ZoneKind::Loading).collect();
+        assert_eq!(service_zones.len(), 158, "Must contain exactly 158 service zones");
+        assert_eq!(loading_zones.len(), 1003, "Must contain exactly 1,003 loading zones");
+
+        let reg = ZoneRegistry::from_zones(zones.clone(), 500.0);
+
+        // Verify bounds & non-finite coordinate handling for find()
+        assert!(reg.find(f64::NAN, 0.0).is_none());
+        assert!(reg.find(0.0, f64::INFINITY).is_none());
+        assert!(reg.find(f64::NEG_INFINITY, f64::NEG_INFINITY).is_none());
+        assert!(reg.find(1e15, 1e15).is_none());
+        assert!(reg.find(-1e15, -1e15).is_none());
+
+        // Verify bounds & non-finite coordinate handling for query_nearby()
+        assert!(reg.query_nearby(f64::NAN, 0.0, 500.0).is_empty());
+        assert!(reg.query_nearby(0.0, f64::INFINITY, 500.0).is_empty());
+        assert!(reg.query_nearby(0.0, 0.0, f64::INFINITY).is_empty());
+        assert!(reg.query_nearby(0.0, 0.0, -100.0).is_empty());
+        assert!(reg.query_nearby(1e15, 1e15, 500.0).is_empty());
+        assert!(reg.query_nearby(-1e15, -1e15, 500.0).is_empty());
+
+        // Query nearby at first service zone center should contain that service zone
+        let nearby_first = reg.query_nearby(service_zones[0].x, service_zones[0].z, service_zones[0].radius_m);
+        assert!(!nearby_first.is_empty());
+        assert!(nearby_first.iter().any(|z| z.name == service_zones[0].name));
+
+        // Find all overlapping service vs loading zones
+        let mut overlap_count = 0;
+        for s in &service_zones {
+            for l in &loading_zones {
+                let dx = s.x - l.x;
+                let dz = s.z - l.z;
+                let dist = (dx * dx + dz * dz).sqrt();
+                if dist <= s.radius_m + l.radius_m {
+                    overlap_count += 1;
+                    // Test query at the service center: even if inside loading zone, MUST resolve to Service
+                    let found = reg.find(s.x, s.z);
+                    assert!(found.is_some(), "Zone at service center ({}, {}) must be found", s.x, s.z);
+                    let found_zone = found.unwrap();
+                    assert_eq!(
+                        found_zone.kind,
+                        ZoneKind::Service,
+                        "Overlapping service {} and loading {} must strictly prioritize Service at service center ({}, {})",
+                        s.name, l.name, s.x, s.z
+                    );
+                    assert!(found_zone.kind.allows_teleport(), "F7 teleport must be permitted in service zone");
+
+                    // Test points halfway between center and edge of service zone towards the loading center
+                    if dist > 0.001 {
+                        let ratio = 0.5 * (s.radius_m / dist).min(0.9);
+                        let test_x = s.x + dx * ratio;
+                        let test_z = s.z + dz * ratio;
+                        if let Some(overlap_query) = reg.find(test_x, test_z) {
+                            // If the point is within any service zone, it MUST be prioritized as Service
+                            let in_service = service_zones.iter().any(|sz| {
+                                let sx = test_x - sz.x;
+                                let sz_d = test_z - sz.z;
+                                sx * sx + sz_d * sz_d <= sz.radius_m * sz.radius_m
+                            });
+                            if in_service {
+                                assert_eq!(
+                                    overlap_query.kind,
+                                    ZoneKind::Service,
+                                    "Point ({}, {}) inside service zone must be Service", test_x, test_z
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(overlap_count, 136, "Must strictly detect exactly 136 overlapping Service vs Loading areas");
+
+        // O(1) Spatial grid accuracy check against linear scan for 500 test points across Europe
+        for i in 0..500 {
+            let x = ((i * 383) % 120000) as f64 - 60000.0;
+            let z = ((i * 577) % 120000) as f64 - 60000.0;
+            let grid_res = reg.find(x, z);
+            let linear_has_service = service_zones.iter().any(|s| {
+                let dx = x - s.x;
+                let dz = z - s.z;
+                dx * dx + dz * dz <= s.radius_m * s.radius_m
+            });
+            if linear_has_service {
+                assert!(grid_res.is_some(), "Grid must find service zone at ({}, {})", x, z);
+                assert_eq!(grid_res.unwrap().kind, ZoneKind::Service);
+            }
+        }
     }
 }
 

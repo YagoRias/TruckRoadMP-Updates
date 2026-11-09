@@ -2484,14 +2484,14 @@ dependencies = [
 
 [[package]]
 name = "truckroad-server"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "truckroad-shared",
 ]
 
 [[package]]
 name = "truckroad-shared"
-version = "0.3.4"
+version = "0.3.5"
 
 [[package]]
 name = "typed-path"

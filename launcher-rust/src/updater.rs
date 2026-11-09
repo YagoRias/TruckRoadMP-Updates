@@ -41,7 +41,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
 
     for url in endpoints {
         let req = ureq::get(url)
-            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.2")
+            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.5")
             .header("Accept", "application/vnd.github.v3+json");
 
         if let Ok(res) = req.call() {
@@ -130,7 +130,7 @@ where
     progress_fn(5);
 
     let res = match ureq::get(download_url)
-        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.2")
+        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.5")
         .call()
     {
         Ok(r) => r,
@@ -297,12 +297,18 @@ pub fn verify_installation_files(root_dir: &Path, quick_mode: bool) -> serde_jso
     let start = std::time::Instant::now();
     let mut cache = crate::file_cache::get_global_file_cache().lock().unwrap();
 
+    let ncz_path = if root_dir.join("bin").join("ncz_zones.txt").exists() {
+        root_dir.join("bin").join("ncz_zones.txt")
+    } else {
+        root_dir.join("ncz_zones.txt")
+    };
+
     let candidates = [
         ("TruckRoadLauncher.exe", root_dir.join("TruckRoadLauncher.exe")),
         ("TruckRoadClient.dll", root_dir.join("bin").join("TruckRoadClient.dll")),
         ("truckroad-server.exe", root_dir.join("bin").join("truckroad-server.exe")),
         ("roads.bin", root_dir.join("bin").join("roads.bin")),
-        ("ncz_zones.txt", root_dir.join("ncz_zones.txt")),
+        ("ncz_zones.txt", ncz_path),
     ];
 
     let mut verified = 0;
@@ -359,9 +365,11 @@ mod tests {
 
     #[test]
     fn test_is_newer_version() {
+        assert!(is_newer_version("v0.3.5", "v0.3.4"));
         assert!(is_newer_version("v0.3.2", "v0.3.1"));
         assert!(is_newer_version("v0.4.0", "v0.3.9"));
         assert!(is_newer_version("1.0.0", "0.9.9"));
+        assert!(!is_newer_version("v0.3.5", "v0.3.5"));
         assert!(!is_newer_version("v0.3.1", "v0.3.1"));
         assert!(!is_newer_version("v0.3.0", "v0.3.1"));
         assert!(!is_newer_version("0.2.9", "0.3.0"));

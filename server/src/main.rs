@@ -37,7 +37,7 @@ const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.2-stable                        ");
+    println!("                       v0.3.5-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -1030,7 +1030,7 @@ fn write_server_status_json(
     out.push_str("{\n");
     out.push_str("  \"status\": \"online\",\n");
     out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
-    out.push_str("  \"version\": \"v0.3.2\",\n");
+    out.push_str("  \"version\": \"v0.3.5\",\n");
     out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
     out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
     out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));
