@@ -12,6 +12,8 @@
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
 
+#include <windowsx.h>
+
 #include <chrono>
 #include <iostream>
 #include <fstream>
@@ -90,6 +92,10 @@ static VehicleTelemetryData g_telemetry_data;
 static std::chrono::steady_clock::time_point g_last_sync_time = std::chrono::steady_clock::now();
 static bool s_swallow_next_chat_char = false;
 
+// Static cursor coordinates for liberating mouse in ETS2 RawInput (RIDEV_NOLEGACY)
+static float s_cursor_x = 960.0f;
+static float s_cursor_y = 540.0f;
+
 // Hook SetCursorPos: Prevent ETS2 from centering/locking cursor while user is interacting with UI
 static BOOL WINAPI HookedSetCursorPos(int X, int Y) {
     if (g_initialized && g_gui.is_cursor_mode()) {
@@ -111,7 +117,7 @@ static BOOL WINAPI HookedClipCursor(const RECT* lpRect) {
 static int WINAPI HookedShowCursor(BOOL bShow) {
     if (g_initialized && g_gui.is_cursor_mode()) {
         if (!bShow) {
-            return oShowCursor ? oShowCursor(TRUE) : 0;
+            return 0;
         }
     }
     return oShowCursor ? oShowCursor(bShow) : (bShow ? 1 : -1);
@@ -119,8 +125,11 @@ static int WINAPI HookedShowCursor(BOOL bShow) {
 
 // Raw Input hook:
 // 1) Blocks Ctrl+F9 / F9 teleport
-// 2) Zeros mouse movement deltas when UI cursor mode is active so camera NEVER spins
-// 3) Accumulates mouse look deltas when driving for 3D world projections
+// 2) Toggles cursor mode via RMB while TAB is open (supports RIDEV_NOLEGACY)
+// 3) Accumulates mouse movement into s_cursor_x/s_cursor_y when cursor mode is active so mouse moves smoothly
+// 4) Forwards mouse buttons to ImGui
+// 5) Zeros mouse movement deltas so ETS2 camera NEVER spins while cursor mode is active
+// 6) Accumulates mouse look deltas when driving for 3D world projections
 static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader) {
     UINT res = oGetRawInputData ? oGetRawInputData(hRawInput, uiCommand, pData, pcbSize, cbSizeHeader) : 0;
     if (res != (UINT)-1 && pData != nullptr && uiCommand == RID_INPUT) {
@@ -142,13 +151,63 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
+            } else if (g_initialized && (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
+                // Swallow raw keystrokes while typing in chat so truck controls don't fire
+                raw->data.keyboard.VKey = 0;
+                raw->data.keyboard.MakeCode = 0;
+                raw->data.keyboard.Flags |= RI_KEY_BREAK;
             }
         } else if (raw->header.dwType == RIM_TYPEMOUSE) {
+            // RMB toggle when TAB is open (handles RIDEV_NOLEGACY where WM_RBUTTONDOWN is not generated)
+            if ((raw->data.mouse.usButtonFlags & 0x0004 /*RI_MOUSE_RIGHT_BUTTON_DOWN*/) && g_gui.is_tab_open()) {
+                static auto s_last_rmb_raw = std::chrono::steady_clock::now();
+                auto now_rmb = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_raw).count() >= 250) {
+                    s_last_rmb_raw = now_rmb;
+                    g_gui.toggle_cursor_mode();
+                    ImGuiIO& io = ImGui::GetIO();
+                    if (g_gui.is_cursor_mode()) {
+                        ReleaseCapture();
+                        ClipCursor(nullptr);
+                        while (ShowCursor(TRUE) < 0);
+                        io.MouseDrawCursor = true;
+                        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
+                            s_cursor_x = io.DisplaySize.x * 0.5f;
+                            s_cursor_y = io.DisplaySize.y * 0.5f;
+                        }
+                    } else {
+                        while (ShowCursor(FALSE) >= 0);
+                        io.MouseDrawCursor = false;
+                        ClipCursor(nullptr);
+                    }
+                }
+            }
+
             if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
-                // UI / Cursor mode: ZERO OUT raw mouse motion deltas so ETS2 camera NEVER spins
+                // UI / Cursor mode: Read deltas, update ImGui cursor, and zero out deltas to ETS2
+                LONG dx = raw->data.mouse.lLastX;
+                LONG dy = raw->data.mouse.lLastY;
+                ImGuiIO& io = ImGui::GetIO();
+                float max_w = (io.DisplaySize.x > 100.0f) ? io.DisplaySize.x : 1920.0f;
+                float max_h = (io.DisplaySize.y > 100.0f) ? io.DisplaySize.y : 1080.0f;
+                s_cursor_x = std::clamp(s_cursor_x + static_cast<float>(dx), 0.0f, max_w);
+                s_cursor_y = std::clamp(s_cursor_y + static_cast<float>(dy), 0.0f, max_h);
+                io.AddMousePosEvent(s_cursor_x, s_cursor_y);
+
+                // Forward mouse buttons and wheel to ImGui
+                if (raw->data.mouse.usButtonFlags & 0x0001 /*RI_MOUSE_LEFT_BUTTON_DOWN*/) io.AddMouseButtonEvent(0, true);
+                if (raw->data.mouse.usButtonFlags & 0x0002 /*RI_MOUSE_LEFT_BUTTON_UP*/) io.AddMouseButtonEvent(0, false);
+                if (raw->data.mouse.usButtonFlags & 0x0010 /*RI_MOUSE_MIDDLE_BUTTON_DOWN*/) io.AddMouseButtonEvent(2, true);
+                if (raw->data.mouse.usButtonFlags & 0x0020 /*RI_MOUSE_MIDDLE_BUTTON_UP*/) io.AddMouseButtonEvent(2, false);
+                if (raw->data.mouse.usButtonFlags & 0x0400 /*RI_MOUSE_WHEEL*/) {
+                    short wheel_delta = static_cast<short>(raw->data.mouse.usButtonData);
+                    io.AddMouseWheelEvent(0.0f, static_cast<float>(wheel_delta) / 120.0f);
+                }
+
                 raw->data.mouse.lLastX = 0;
                 raw->data.mouse.lLastY = 0;
                 raw->data.mouse.usButtonFlags = 0;
+                raw->data.mouse.usButtonData = 0;
             } else if (g_initialized && !g_telemetry_data.game_paused) {
                 // Driving mode: Track mouse horizontal movement for 3D world projections
                 g_gui.accumulate_mouse_look(raw->data.mouse.lLastX, raw->data.mouse.lLastY);
@@ -166,16 +225,64 @@ typedef unsigned __int64 QWORD;
 static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT cbSizeHeader) {
     UINT res = oGetRawInputBuffer ? oGetRawInputBuffer(pData, pcbSize, cbSizeHeader) : 0;
     if (res != (UINT)-1 && res > 0 && pData != nullptr) {
-        if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
-            PRAWINPUT pri = pData;
-            for (UINT i = 0; i < res; ++i) {
-                if (pri->header.dwType == RIM_TYPEMOUSE) {
+        PRAWINPUT pri = pData;
+        ImGuiIO& io = ImGui::GetIO();
+        float max_w = (io.DisplaySize.x > 100.0f) ? io.DisplaySize.x : 1920.0f;
+        float max_h = (io.DisplaySize.y > 100.0f) ? io.DisplaySize.y : 1080.0f;
+        for (UINT i = 0; i < res; ++i) {
+            if (pri->header.dwType == RIM_TYPEMOUSE) {
+                if ((pri->data.mouse.usButtonFlags & 0x0004) && g_gui.is_tab_open()) {
+                    static auto s_last_rmb_raw2 = std::chrono::steady_clock::now();
+                    auto now_rmb = std::chrono::steady_clock::now();
+                    if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_raw2).count() >= 250) {
+                        s_last_rmb_raw2 = now_rmb;
+                        g_gui.toggle_cursor_mode();
+                        if (g_gui.is_cursor_mode()) {
+                            ReleaseCapture();
+                            ClipCursor(nullptr);
+                            while (ShowCursor(TRUE) < 0);
+                            io.MouseDrawCursor = true;
+                            if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
+                                s_cursor_x = io.DisplaySize.x * 0.5f;
+                                s_cursor_y = io.DisplaySize.y * 0.5f;
+                            }
+                        } else {
+                            while (ShowCursor(FALSE) >= 0);
+                            io.MouseDrawCursor = false;
+                            ClipCursor(nullptr);
+                        }
+                    }
+                }
+
+                if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
+                    LONG dx = pri->data.mouse.lLastX;
+                    LONG dy = pri->data.mouse.lLastY;
+                    s_cursor_x = std::clamp(s_cursor_x + static_cast<float>(dx), 0.0f, max_w);
+                    s_cursor_y = std::clamp(s_cursor_y + static_cast<float>(dy), 0.0f, max_h);
+                    io.AddMousePosEvent(s_cursor_x, s_cursor_y);
+
+                    if (pri->data.mouse.usButtonFlags & 0x0001) io.AddMouseButtonEvent(0, true);
+                    if (pri->data.mouse.usButtonFlags & 0x0002) io.AddMouseButtonEvent(0, false);
+                    if (pri->data.mouse.usButtonFlags & 0x0010) io.AddMouseButtonEvent(2, true);
+                    if (pri->data.mouse.usButtonFlags & 0x0020) io.AddMouseButtonEvent(2, false);
+                    if (pri->data.mouse.usButtonFlags & 0x0400) {
+                        short wheel_delta = static_cast<short>(pri->data.mouse.usButtonData);
+                        io.AddMouseWheelEvent(0.0f, static_cast<float>(wheel_delta) / 120.0f);
+                    }
+
                     pri->data.mouse.lLastX = 0;
                     pri->data.mouse.lLastY = 0;
                     pri->data.mouse.usButtonFlags = 0;
+                    pri->data.mouse.usButtonData = 0;
                 }
-                pri = NEXTRAWINPUTBLOCK(pri);
+            } else if (pri->header.dwType == RIM_TYPEKEYBOARD) {
+                if (g_initialized && (g_gui.is_chat_open() || io.WantTextInput)) {
+                    pri->data.keyboard.VKey = 0;
+                    pri->data.keyboard.MakeCode = 0;
+                    pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                }
             }
+            pri = NEXTRAWINPUTBLOCK(pri);
         }
     }
     return res;
@@ -183,6 +290,11 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
 
 LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     if (g_initialized) {
+        if (uMsg == WM_MOUSEMOVE) {
+            s_cursor_x = static_cast<float>(GET_X_LPARAM(lParam));
+            s_cursor_y = static_cast<float>(GET_Y_LPARAM(lParam));
+        }
+
         // Alt-Tab / Focus loss handling: Ensure cursor is unclipped when game loses focus
         if (uMsg == WM_ACTIVATE || uMsg == WM_ACTIVATEAPP || uMsg == WM_KILLFOCUS) {
             bool losing_focus = (uMsg == WM_KILLFOCUS) ||
@@ -214,18 +326,34 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             return true;
         }
 
-        // Right-Click (RMB): In TAB menu / Modals / Chat, ensure cursor stays free and active
+        // Right-Click (RMB): When TAB is open, toggle cursor mode (TruckersMP style)
         if (uMsg == WM_RBUTTONDOWN) {
-            if (!g_telemetry_data.game_paused && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
-                g_gui.set_cursor_mode(true);
-                ClipCursor(nullptr);
-                while (ShowCursor(TRUE) < 0);
-                ImGui::GetIO().MouseDrawCursor = true;
-                ReleaseCapture();
+            if (g_gui.is_tab_open()) {
+                static auto s_last_rmb_wnd = std::chrono::steady_clock::now();
+                auto now_rmb = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_wnd).count() >= 250) {
+                    s_last_rmb_wnd = now_rmb;
+                    g_gui.toggle_cursor_mode();
+                    ImGuiIO& io = ImGui::GetIO();
+                    if (g_gui.is_cursor_mode()) {
+                        ReleaseCapture();
+                        ClipCursor(nullptr);
+                        while (ShowCursor(TRUE) < 0);
+                        io.MouseDrawCursor = true;
+                        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
+                            s_cursor_x = io.DisplaySize.x * 0.5f;
+                            s_cursor_y = io.DisplaySize.y * 0.5f;
+                        }
+                    } else {
+                        while (ShowCursor(FALSE) >= 0);
+                        io.MouseDrawCursor = false;
+                        ClipCursor(nullptr);
+                    }
+                }
                 return true;
             }
         } else if (uMsg == WM_RBUTTONUP) {
-            if (!g_telemetry_data.game_paused && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
+            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
                 return true;
             }
         }
@@ -240,23 +368,17 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 if (lParam & (1 << 30)) {
                     return true;
                 }
-                if (g_telemetry_data.game_paused) {
-                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
-                }
 
-                // TAB is a true toggle: opening TAB immediately frees the cursor in driving or menu mode!
+                // TAB toggles between showing and closing the player list
                 if (g_gui.is_tab_open()) {
                     g_gui.set_tab_open(false);
                     g_gui.close_all_modals();
                     g_gui.set_cursor_mode(false);
                     ImGui::GetIO().MouseDrawCursor = false;
+                    ClipCursor(nullptr);
+                    while (ShowCursor(FALSE) >= 0);
                 } else {
                     g_gui.set_tab_open(true);
-                    g_gui.set_cursor_mode(true); // Opening TAB immediately frees the cursor!
-                    ClipCursor(nullptr);
-                    while (ShowCursor(TRUE) < 0);
-                    ImGui::GetIO().MouseDrawCursor = true;
-                    ReleaseCapture();
                 }
                 return true;
             } else if (wParam == 'T' || wParam == 't' || wParam == 'Y' || wParam == 'y') {
@@ -281,6 +403,8 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     g_gui.close_all_modals();
                     g_gui.set_cursor_mode(false);
                     ImGui::GetIO().MouseDrawCursor = false;
+                    ClipCursor(nullptr);
+                    while (ShowCursor(FALSE) >= 0);
                     return true;
                 }
             } else if (wParam == VK_F12) {
@@ -329,18 +453,12 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         ImGuiIO& io = ImGui::GetIO();
-        bool in_cursor_mode = g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open();
+        bool in_cursor_mode = g_gui.is_cursor_mode();
 
         if (in_cursor_mode) {
             // Free Windows cursor from any game-window constraint
             ClipCursor(nullptr);
             io.MouseDrawCursor = true;
-
-            // Block RawInput (WM_INPUT) so ETS2 camera does not rotate or steer while player uses menus
-            if (uMsg == WM_INPUT) {
-                DefWindowProc(hWnd, uMsg, wParam, lParam);
-                return 0;
-            }
 
             // Ensure arrow cursor is displayed
             if (uMsg == WM_SETCURSOR) {
@@ -644,19 +762,30 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         g_d3d_context->OMGetRenderTargets(1, prev_rtvs, &prev_dsv);
 
         ImGuiIO& io = ImGui::GetIO();
-        bool cursor_active = !g_telemetry_data.game_paused && (g_gui.is_cursor_mode() || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open());
+        static bool s_last_cursor_active = false;
+        bool cursor_active = !g_telemetry_data.game_paused && g_gui.is_cursor_mode();
+
+        if (cursor_active != s_last_cursor_active) {
+            s_last_cursor_active = cursor_active;
+            if (cursor_active) {
+                ReleaseCapture();
+                ClipCursor(nullptr);
+                while (ShowCursor(TRUE) < 0);
+                io.MouseDrawCursor = true;
+                if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
+                    s_cursor_x = io.DisplaySize.x * 0.5f;
+                    s_cursor_y = io.DisplaySize.y * 0.5f;
+                }
+            } else {
+                while (ShowCursor(FALSE) >= 0);
+                io.MouseDrawCursor = false;
+                ClipCursor(nullptr);
+            }
+        }
 
         if (cursor_active) {
-            ClipCursor(nullptr);
-            while (ShowCursor(TRUE) < 0);
-            io.MouseDrawCursor = true;
-
-            // Direct hardware cursor polling to bypass DirectInput / RawInput RIDEV_NOLEGACY suppression
-            POINT pt;
-            if (GetCursorPos(&pt) && g_hwnd) {
-                ScreenToClient(g_hwnd, &pt);
-                io.AddMousePosEvent(static_cast<float>(pt.x), static_cast<float>(pt.y));
-            }
+            // Feed liberated cursor coordinates (accumulated from RawInput & WM_MOUSEMOVE)
+            io.AddMousePosEvent(s_cursor_x, s_cursor_y);
 
             // Direct hardware mouse button polling
             io.AddMouseButtonEvent(0, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);

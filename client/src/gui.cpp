@@ -205,6 +205,7 @@ void GuiOverlay::initialize() {
     m_freight_jobs.clear();
 
     // Pre-load European Road Network dataset for DirectX 11 Radar projection
+    m_show_gps_roads = false;
     RoadNetworkManager::get().load();
 }
 
@@ -460,13 +461,15 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
             m_show_settings = false;
             m_cursor_mode = false;
             ImGui::GetIO().MouseDrawCursor = false;
+            ClipCursor(nullptr);
+            while (ShowCursor(FALSE) >= 0);
         }
     }
 
     render_watermark(net, telemetry);
 
     // Only render 3D in-world elements when actively driving
-    if (telemetry.in_game && !telemetry.game_paused) {
+    if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
         render_nametags(net, telemetry);
         render_gps_dots(net, telemetry);
         render_voice_hud(net, telemetry);
@@ -681,6 +684,9 @@ void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData&
             m_show_tab = false;
             close_all_modals();
             m_cursor_mode = false;
+            ImGui::GetIO().MouseDrawCursor = false;
+            ClipCursor(nullptr);
+            while (ShowCursor(FALSE) >= 0);
         }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", loc("Menuyu Kapat (TAB veya ESC)", "Close Menu (TAB or ESC)"));
@@ -3151,12 +3157,12 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 }
 
 void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry) {
-    if (!m_show_gps_player_dots && !m_show_gps_roads) return;
+    if (!m_show_gps_player_dots) return;
     if (m_gps_auto_hide_on_f3 && !m_f3_nav_visible) return;
 
     const auto& players = m_cached_snapshot;
     const auto& ai_vehicles = m_cached_ai_snapshot;
-    if (players.empty() && ai_vehicles.empty() && !m_show_gps_roads) return;
+    if (players.empty() && ai_vehicles.empty()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     float screen_w = io.DisplaySize.x;
@@ -3188,7 +3194,7 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
-    // STRICT CLIPPING: Ensure road curves and player dots only appear inside the GPS Route Advisor window!
+    // STRICT CLIPPING: Ensure player and AI dots only appear inside the GPS Route Advisor window!
     draw->PushClipRect(gps_min, gps_max, true);
 
     // Local truck heading in radians for Head-Up rotation (-Z North, +X East)
@@ -3199,45 +3205,6 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     auto now = std::chrono::steady_clock::now();
     ImVec2 mouse_pos = io.MousePos;
     bool has_cursor = m_cursor_mode || m_show_tab || m_show_chat;
-
-    // 0. REAL ROAD NETWORK PROJECTION (500m - 1000m radius using Prism3D coordinate math)
-    if (m_show_gps_roads) {
-        static std::vector<RoadSegment> s_nearby_roads;
-        s_nearby_roads.clear();
-        RoadNetworkManager::get().query_segments(telemetry.pos_x, telemetry.pos_z, max_range, s_nearby_roads);
-
-        for (const auto& seg : s_nearby_roads) {
-            double dx1 = static_cast<double>(seg.x1) - telemetry.pos_x;
-            double dz1 = static_cast<double>(seg.z1) - telemetry.pos_z;
-            float rel_fwd1 = static_cast<float>(dx1 * sin_h - dz1 * cos_h);
-            float rel_right1 = static_cast<float>(dx1 * cos_h + dz1 * sin_h);
-            ImVec2 p1(gps_center.x + rel_right1 * pixels_per_meter,
-                      gps_center.y - rel_fwd1 * pixels_per_meter);
-
-            double dx2 = static_cast<double>(seg.x2) - telemetry.pos_x;
-            double dz2 = static_cast<double>(seg.z2) - telemetry.pos_z;
-            float rel_fwd2 = static_cast<float>(dx2 * sin_h - dz2 * cos_h);
-            float rel_right2 = static_cast<float>(dx2 * cos_h + dz2 * sin_h);
-            ImVec2 p2(gps_center.x + rel_right2 * pixels_per_meter,
-                      gps_center.y - rel_fwd2 * pixels_per_meter);
-
-            // Coarse bounds reject if completely off-screen
-            float pad = 12.0f;
-            if ((p1.x < gps_min.x - pad && p2.x < gps_min.x - pad) ||
-                (p1.x > gps_max.x + pad && p2.x > gps_max.x + pad) ||
-                (p1.y < gps_min.y - pad && p2.y < gps_min.y - pad) ||
-                (p1.y > gps_max.y + pad && p2.y > gps_max.y + pad)) {
-                continue;
-            }
-
-            // Outer road casing / roadbed
-            draw->AddLine(p1, p2, IM_COL32(30, 41, 59, 210), (std::max)(3.0f, 5.5f * scale_x));
-            // Asphalt road surface
-            draw->AddLine(p1, p2, IM_COL32(64, 80, 105, 230), (std::max)(2.0f, 3.5f * scale_x));
-            // Centerline lane marking
-            draw->AddLine(p1, p2, IM_COL32(148, 163, 184, 150), (std::max)(1.0f, 1.0f * scale_x));
-        }
-    }
 
     // 1. LOCAL PLAYER GPS ICON (ETS2 Convoy Reference Center Marker)
     {
@@ -3262,7 +3229,7 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
         draw->AddCircleFilled(gps_center, 2.0f, IM_COL32(30, 58, 138, 255), 12);
     }
 
-    // 2. AI TRAFFIC DOTS (Emerald green circles with directional heading ticks)
+    // 2. AI TRAFFIC DOTS (Emerald green circles with high-contrast outline & heading needle)
     for (const auto& ai : ai_vehicles) {
         if (ai.distance_m > max_range) continue;
 
@@ -3288,13 +3255,14 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
             continue;
         }
 
-        draw->AddCircleFilled(dot_pos, 3.8f, IM_COL32(11, 19, 36, 200), 12);
-        draw->AddCircleFilled(dot_pos, 2.8f, IM_COL32(52, 211, 153, 235), 12);
+        draw->AddCircleFilled(dot_pos, 4.5f, IM_COL32(11, 19, 36, 230), 12);
+        draw->AddCircleFilled(dot_pos, 3.2f, IM_COL32(16, 185, 129, 255), 12);
+        draw->AddCircle(dot_pos, 3.2f, IM_COL32(255, 255, 255, 220), 12, 1.0f);
 
         float ai_rel_heading = ai_rad - heading_rad;
-        ImVec2 ai_needle(dot_pos.x + std::sin(ai_rel_heading) * 5.0f,
-                         dot_pos.y - std::cos(ai_rel_heading) * 5.0f);
-        draw->AddLine(dot_pos, ai_needle, IM_COL32(255, 255, 255, 220), 1.2f);
+        ImVec2 ai_needle(dot_pos.x + std::sin(ai_rel_heading) * 6.5f,
+                         dot_pos.y - std::cos(ai_rel_heading) * 6.5f);
+        draw->AddLine(dot_pos, ai_needle, IM_COL32(255, 255, 255, 240), 1.5f);
     }
 
     // 3. REMOTE MULTIPLAYER TRUCKS (ETS2 Convoy Circular Player Blips / "Yuvarlak Adam")

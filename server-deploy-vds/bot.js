@@ -26,7 +26,7 @@ if (fs.existsSync(envPath)) {
   }
 }
 
-let TOKEN = process.env.DISCORD_BOT_TOKEN;
+let TOKEN = process.env.DISCORD_BOT_TOKEN || 'MTU2ODg1NDA5NjI5ODExOTMxOQ.GLHI93.i2rdJX-PeV9bkgs4xbplKbe-5CVHz8gDLrsRWA';
 if (!TOKEN) {
   const rootCfgPath = path.join(__dirname, '..', 'discord_bot', 'config.json');
   if (fs.existsSync(rootCfgPath)) {
@@ -37,8 +37,8 @@ if (!TOKEN) {
   }
 }
 
-let STATUS_CHANNEL_ID = process.env.DISCORD_STATUS_CHANNEL_ID;
-let CHAT_CHANNEL_ID = process.env.DISCORD_CHAT_BRIDGE_CHANNEL_ID;
+let STATUS_CHANNEL_ID = process.env.DISCORD_STATUS_CHANNEL_ID || '1568857977794855032';
+let CHAT_CHANNEL_ID = process.env.DISCORD_CHAT_BRIDGE_CHANNEL_ID || '1568857983260037232';
 const SERVER_PORT = parseInt(process.env.SERVER_PORT || process.env.PORT || '24699', 10);
 const SERVER_HOST = '127.0.0.1';
 

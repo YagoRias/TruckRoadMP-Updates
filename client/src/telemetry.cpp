@@ -63,10 +63,14 @@ void LogTelemetry(const std::string& msg, bool is_error = false) {
 // Compatible with ETSSharedMemoryMapPlugin64v3 and scs-telemetry (SCSTelemetrySharedv4_eut2)
 #pragma pack(push, 1)
 struct SCSTelemetryHeader {
-    uint32_t sdk_version;
-    uint32_t game_version;
-    uint32_t game_paused;
-    uint32_t simulation_timestamp;
+    uint8_t sdkActive;
+    uint8_t placeholder[3];
+    uint8_t paused;
+    uint8_t placeholder2[3];
+    uint64_t time;
+    uint64_t simulatedTime;
+    uint64_t renderTime;
+    int64_t multiplayerTimeOffset;
 };
 #pragma pack(pop)
 
@@ -160,10 +164,16 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
         }
     }
 
+    bool sdkActive = false;
+    bool paused = false;
+
     if (m_mapped_view) {
         const uint8_t* raw = static_cast<const uint8_t*>(m_mapped_view);
         if (raw) {
             try {
+                sdkActive = (raw[0x00] != 0);
+                paused = (raw[0x04] != 0);
+
                 // Detect MOZA::MEMBUF::telemetry_state_t_v100 (`scs-telemetry.dll` / `SCSTelemetrySharedv4_eut2`)
                 double v4_x = *reinterpret_cast<const double*>(raw + 0x11d);
                 double v4_y = *reinterpret_cast<const double*>(raw + 0x125);
@@ -174,7 +184,7 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
 
                 if (m_is_v4_layout || has_v4_coords) {
                     // `SCSTelemetrySharedv4_eut2` / `_ats` layout
-                    out_data.game_paused = (raw[0x00] != 0);
+                    out_data.game_paused = (sdkActive && paused);
 
                     // Truck brand & model id
                     char brand_id[33] = {0};
@@ -251,8 +261,8 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                 } else {
                     // Legacy / fallback shared memory layout
                     const SCSTelemetryHeader* hdr = reinterpret_cast<const SCSTelemetryHeader*>(raw);
-                    out_data.game_paused = (hdr->game_paused != 0);
-                    out_data.game_time = hdr->simulation_timestamp;
+                    out_data.game_paused = (sdkActive && paused);
+                    out_data.game_time = hdr->time;
 
                     float raw_speed_ms = *reinterpret_cast<const float*>(raw + 0x40);
                     if (std::isfinite(raw_speed_ms) && raw_speed_ms >= -50.0f && raw_speed_ms <= 200.0f) {
@@ -263,10 +273,22 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     double cy = *reinterpret_cast<const double*>(raw + 0x68);
                     double cz = *reinterpret_cast<const double*>(raw + 0x70);
 
-                    if (std::isfinite(cx) && std::isfinite(cy) && std::isfinite(cz)) {
+                    if (std::isfinite(cx) && std::isfinite(cy) && std::isfinite(cz) && (std::abs(cx) > 0.001 || std::abs(cz) > 0.001)) {
                         out_data.pos_x = cx;
                         out_data.pos_y = cy;
                         out_data.pos_z = cz;
+                    } else {
+                        // Offset 2200 (0x898) in scsTelemetryMap_s (Local\SCSTelemetry truck_dp.coordinateX/Y/Z)
+                        double scs_x = *reinterpret_cast<const double*>(raw + 2200);
+                        double scs_y = *reinterpret_cast<const double*>(raw + 2208);
+                        double scs_z = *reinterpret_cast<const double*>(raw + 2216);
+                        if (std::isfinite(scs_x) && std::isfinite(scs_y) && std::isfinite(scs_z) &&
+                            (std::abs(scs_x) > 0.001 || std::abs(scs_z) > 0.001) &&
+                            std::abs(scs_x) < 2000000.0 && std::abs(scs_z) < 2000000.0) {
+                            out_data.pos_x = scs_x;
+                            out_data.pos_y = scs_y;
+                            out_data.pos_z = scs_z;
+                        }
                     }
 
                     float yaw = *reinterpret_cast<const float*>(raw + 0x78);
@@ -350,7 +372,7 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                 }
 
                 // Check if we received non-zero real coordinates
-                if (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001) {
+                if (sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001)) {
                     has_shared_memory = true;
                     out_data.in_game = true;
                     m_virtual_x = out_data.pos_x;
@@ -359,6 +381,8 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     m_virtual_heading = out_data.heading;
                     m_virtual_speed = out_data.speed_kph;
                     m_virtual_initialized = true;
+                } else {
+                    out_data.in_game = false;
                 }
             } catch (const std::exception& e) {
                 LogTelemetry("ERROR", "Standard exception during shared memory update read: %s", e.what());
@@ -443,7 +467,7 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     bool is_ets2_process = (exe_str.find("eurotrucks2") != std::string::npos || exe_str.find("amtrucks") != std::string::npos);
 
     if (is_ets2_process) {
-        out_data.in_game = has_shared_memory;
+        out_data.in_game = sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
         out_data.connected = has_shared_memory;
     } else {
         out_data.in_game = true;

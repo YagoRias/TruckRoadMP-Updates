@@ -34,15 +34,13 @@ foreach ($name in $mapNames) {
         Write-Host "  [FOUND] Successfully opened shared memory mapping: '$name'" -ForegroundColor Green
         $accessor = $mmf.CreateViewAccessor(0, 1024, [System.IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
         
-        $sdkVer = $accessor.ReadUInt32(0)
-        $gameVer = $accessor.ReadUInt32(4)
-        $paused = $accessor.ReadUInt32(8)
-        $simTime = $accessor.ReadUInt32(12)
+        $sdkActive = ($accessor.ReadByte(0) -ne 0)
+        $paused = ($accessor.ReadByte(4) -ne 0)
+        $timestamp = $accessor.ReadUInt64(8)
 
-        Write-Host "    - SDK Version:       $sdkVer" -ForegroundColor Gray
-        Write-Host "    - Game Version:      $gameVer" -ForegroundColor Gray
-        Write-Host "    - Paused:            $(if ($paused -ne 0) { 'YES' } else { 'NO' })" -ForegroundColor Gray
-        Write-Host "    - Sim Timestamp:     $simTime" -ForegroundColor Gray
+        Write-Host "    - SDK Active:        $(if ($sdkActive) { 'YES' } else { 'NO' })" -ForegroundColor Gray
+        Write-Host "    - Paused:            $(if ($paused) { 'YES' } else { 'NO' })" -ForegroundColor Gray
+        Write-Host "    - Telemetry Time:    $timestamp" -ForegroundColor Gray
 
         $mmf.Dispose()
         $found = $true

@@ -45,13 +45,7 @@ public:
     bool is_tab_open() const { return m_show_tab; }
     void set_tab_open(bool open) {
         m_show_tab = open;
-        if (open) {
-            m_cursor_mode = true;
-        } else {
-            if (!is_modal_open() && !m_show_chat) {
-                m_cursor_mode = false;
-            }
-        }
+        m_cursor_mode = false;
     }
 
     bool is_chat_open() const { return m_show_chat; }
@@ -307,7 +301,7 @@ private:
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;
     bool m_show_gps_player_dots = true;
-    bool m_show_gps_roads = true;
+    bool m_show_gps_roads = false;
     bool m_f3_nav_visible = true;
     bool m_gps_auto_hide_on_f3 = true;
     int  m_f3_advisor_step = 0;
