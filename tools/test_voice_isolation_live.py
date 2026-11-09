@@ -90,13 +90,14 @@ def main():
         assert cur_z > 500.0, f"Speaker must be beyond 500m (was {cur_z})"
         print(f"    [+] Speaker reached Z={cur_z:.1f}m (beyond 500m)")
 
-        # Flush any pending packets on sock1
-        sock1.settimeout(0.1)
-        while True:
+        # Flush any currently queued packets on sock1 non-blockingly
+        sock1.setblocking(False)
+        for _ in range(64):
             try:
                 sock1.recvfrom(2048)
-            except (socket.timeout, BlockingIOError):
+            except (BlockingIOError, socket.error):
                 break
+        sock1.setblocking(True)
 
         # Speaker transmits voice from > 500m
         v_pkt_far = create_voice(pid2, seq2 + 1, test_audio)

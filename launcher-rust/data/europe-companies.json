@@ -1,0 +1,7972 @@
+[
+  {
+    "uid": "6258b0583d065120",
+    "type": 6,
+    "x": 1452.7914477547035,
+    "y": 6579.017738829801,
+    "token": "ai",
+    "cityToken": "nurnberg",
+    "prefabUid": "49ce2298b88f0f14",
+    "nodeUid": "6258b0582106511f"
+  },
+  {
+    "uid": "6258b0584486511b",
+    "type": 6,
+    "x": 2666.6983905738552,
+    "y": 6264.458336380585,
+    "token": "kathode",
+    "cityToken": "nurnberg",
+    "prefabUid": "49ce22987d0f08b8",
+    "nodeUid": "6258b05acf86511a"
+  },
+  {
+    "uid": "6258b059398677fd",
+    "type": 6,
+    "x": 2494.286600024214,
+    "y": 6708.516378862038,
+    "token": "volvo_dlr",
+    "cityToken": "nurnberg",
+    "prefabUid": "621341d1e3860001",
+    "nodeUid": "6258b058288677fc"
+  },
+  {
+    "uid": "6258b059b1065823",
+    "type": 6,
+    "x": 1834.2224309771752,
+    "y": 7715.593465588249,
+    "token": "lkwlog",
+    "cityToken": "nurnberg",
+    "prefabUid": "4b0edd58062c0922",
+    "nodeUid": "6258b05aa7065822"
+  },
+  {
+    "uid": "6258b059fc865846",
+    "type": 6,
+    "x": 1598.9392768098908,
+    "y": 7728.373003767413,
+    "token": "cnp",
+    "cityToken": "nurnberg",
+    "prefabUid": "4b0edd58a3ac07c4",
+    "nodeUid": "6258b05aa7065845"
+  },
+  {
+    "uid": "6258b05afb065838",
+    "type": 6,
+    "x": 1853.5210616567388,
+    "y": 7886.563037998943,
+    "token": "dfh",
+    "cityToken": "nurnberg",
+    "prefabUid": "4b0edd586e6c0ac3",
+    "nodeUid": "6258b058ed065837"
+  },
+  {
+    "uid": "6258b05b08865109",
+    "type": 6,
+    "x": 2552.4591561986877,
+    "y": 5673.238280107237,
+    "token": "sanbuilders",
+    "cityToken": "nurnberg",
+    "prefabUid": "49ce229824cf06d9",
+    "nodeUid": "6258b05906865108"
+  },
+  {
+    "uid": "6258b05b1d065807",
+    "type": 6,
+    "x": 1082.479983662998,
+    "y": 5195.954504858602,
+    "token": "tree_et",
+    "cityToken": "nurnberg",
+    "prefabUid": "4aed3808362c0a95",
+    "nodeUid": "6258b059e2065806"
+  },
+  {
+    "uid": "6258b05b5006513a",
+    "type": 6,
+    "x": 2250.720355985751,
+    "y": 6589.84762278339,
+    "token": "sellplan",
+    "cityToken": "nurnberg",
+    "prefabUid": "49ce2298fd0f0aba",
+    "nodeUid": "6258b05b8b865139"
+  },
+  {
+    "uid": "6258b05b6506582f",
+    "type": 6,
+    "x": 1614.8339319860359,
+    "y": 7851.2312821973055,
+    "token": "rt_log",
+    "cityToken": "nurnberg",
+    "prefabUid": "4b0edd5840ac085e",
+    "nodeUid": "6258b0590b86582e"
+  },
+  {
+    "uid": "6258b05945866bcf",
+    "type": 6,
+    "x": 3452.9356905741806,
+    "y": 13616.587346173697,
+    "token": "kathode",
+    "cityToken": "munchen",
+    "prefabUid": "573123a7940f1125",
+    "nodeUid": "6258b05bff066bce"
+  },
+  {
+    "uid": "6258b05995066b93",
+    "type": 6,
+    "x": 3201.81114828826,
+    "y": 14164.684311692385,
+    "token": "bcp",
+    "cityToken": "munchen",
+    "prefabUid": "573123a4238f07cf",
+    "nodeUid": "6258b05806866b92"
+  },
+  {
+    "uid": "6258b059ec066ba0",
+    "type": 6,
+    "x": 3078.9518187394387,
+    "y": 13845.003670722097,
+    "token": "ika_bohag",
+    "cityToken": "munchen",
+    "prefabUid": "573123a45e8f0f5b",
+    "nodeUid": "6258b05992866b9f"
+  },
+  {
+    "uid": "6258b058be064b25",
+    "type": 6,
+    "x": 3222.0474904061502,
+    "y": 19564.231373151302,
+    "token": "trameri",
+    "cityToken": "innsbruck",
+    "prefabUid": "42bf29dc570f1ca1",
+    "nodeUid": "6258b05bd3064b24"
+  },
+  {
+    "uid": "6258b058f1064b59",
+    "type": 6,
+    "x": 2450.8170971045356,
+    "y": 19851.29423290694,
+    "token": "rt_log",
+    "cityToken": "innsbruck",
+    "prefabUid": "42bf29dc82cf20f0",
+    "nodeUid": "6258b05a4b864b58"
+  },
+  {
+    "uid": "6258b05995864b55",
+    "type": 6,
+    "x": 2991.8734233183354,
+    "y": 19856.130264869487,
+    "token": "eurogoodies",
+    "cityToken": "innsbruck",
+    "prefabUid": "42bf29dc71cf2256",
+    "nodeUid": "6258b059c9864b54"
+  },
+  {
+    "uid": "6258b05bfd064b89",
+    "type": 6,
+    "x": 1412.3272724508147,
+    "y": 19002.399569934438,
+    "token": "quarry",
+    "cityToken": "innsbruck",
+    "prefabUid": "42bf29dcf38f1a42",
+    "nodeUid": "6258b05b8b064b88"
+  },
+  {
+    "uid": "6258b0590006503e",
+    "type": 6,
+    "x": 2518.835550592579,
+    "y": -1731.7860405881836,
+    "token": "sellplan",
+    "cityToken": "erfurt",
+    "prefabUid": "49cdb580cfcf0898",
+    "nodeUid": "6258b0580386503d"
+  },
+  {
+    "uid": "6258b059eb065029",
+    "type": 6,
+    "x": 2624.41827650019,
+    "y": -2534.6272511813722,
+    "token": "stokes",
+    "cityToken": "erfurt",
+    "prefabUid": "49cdb5805f4f0835",
+    "nodeUid": "6258b05ba1865028"
+  },
+  {
+    "uid": "6258b05a1e0657cf",
+    "type": 6,
+    "x": 1298.1291800538495,
+    "y": -2836.9947727187555,
+    "token": "steinbr_str",
+    "cityToken": "erfurt",
+    "prefabUid": "4a425aeca3670001",
+    "nodeUid": "6258b058b40657ce"
+  },
+  {
+    "uid": "6258b05a35865023",
+    "type": 6,
+    "x": 1640.0362481928585,
+    "y": -2907.590294380093,
+    "token": "euroacres",
+    "cityToken": "erfurt",
+    "prefabUid": "49cdb5801dcf04e7",
+    "nodeUid": "6258b05a2b065022"
+  },
+  {
+    "uid": "6258b05aba066824",
+    "type": 6,
+    "x": 2821.923707463462,
+    "y": -7369.2700040934105,
+    "token": "euroacres",
+    "cityToken": "magdeburg",
+    "prefabUid": "54ce4bdeec0f0af3",
+    "nodeUid": "6258b05ad2066823"
+  },
+  {
+    "uid": "6258b058a1065b15",
+    "type": 6,
+    "x": 1089.235425002649,
+    "y": -15015.806380103812,
+    "token": "feldbinder",
+    "cityToken": "winsen",
+    "prefabUid": "4cd14de426263c6f",
+    "nodeUid": "6258b05a75065b14"
+  },
+  {
+    "uid": "6258b05a0d065bf3",
+    "type": 6,
+    "x": 1560.1169933298684,
+    "y": -15173.569824074431,
+    "token": "feldbinder_t",
+    "cityToken": "winsen",
+    "prefabUid": "4cd14de4e4263db0",
+    "nodeUid": "6258b05b05865bf2"
+  },
+  {
+    "uid": "6258b05983065b97",
+    "type": 6,
+    "x": 2907.2017223369658,
+    "y": -19469.651343331145,
+    "token": "marina",
+    "cityToken": "travemunde",
+    "prefabUid": "4cd14de4b0e672a8",
+    "nodeUid": "6258b05997865b96"
+  },
+  {
+    "uid": "6258b05b4b065b5a",
+    "type": 6,
+    "x": 2519.412227799284,
+    "y": -18706.624626982175,
+    "token": "rt_log",
+    "cityToken": "travemunde",
+    "prefabUid": "4cd14de467e682ba",
+    "nodeUid": "6258b059aa865b59"
+  },
+  {
+    "uid": "6258b0586a065ba5",
+    "type": 6,
+    "x": 355.1302743986881,
+    "y": -21301.770156756364,
+    "token": "ika_bohag",
+    "cityToken": "kiel",
+    "prefabUid": "4cd14de4b1664e1e",
+    "nodeUid": "6258b059db865ba4"
+  },
+  {
+    "uid": "6258b0597e865bff",
+    "type": 6,
+    "x": 1418.8449585231133,
+    "y": -21750.435592548925,
+    "token": "lkwlog",
+    "cityToken": "kiel",
+    "prefabUid": "4cd14de4eca65e6d",
+    "nodeUid": "6258b05812065bfe"
+  },
+  {
+    "uid": "6258b05a50065c1d",
+    "type": 6,
+    "x": 1459.4807023247847,
+    "y": -22481.35597264922,
+    "token": "ocean_sol",
+    "cityToken": "kiel",
+    "prefabUid": "4cd14de4f6e66d6b",
+    "nodeUid": "6258b05b7c865c1c"
+  },
+  {
+    "uid": "6258b05a77065bb9",
+    "type": 6,
+    "x": 984.2978215602591,
+    "y": -22089.40501895245,
+    "token": "polarislines",
+    "cityToken": "kiel",
+    "prefabUid": "4cd14de4c4264a76",
+    "nodeUid": "6258b0590d865bb8"
+  },
+  {
+    "uid": "6258b05b5a065b77",
+    "type": 6,
+    "x": 1417.407014414861,
+    "y": -20777.00261787165,
+    "token": "kaarfor",
+    "cityToken": "kiel",
+    "prefabUid": "4cd14de483666442",
+    "nodeUid": "6258b05a1b065b76"
+  },
+  {
+    "uid": "6258b05869066baa",
+    "type": 6,
+    "x": 4376.134475176781,
+    "y": 13970.389974598327,
+    "token": "transinet",
+    "cityToken": "munchen",
+    "prefabUid": "573123a5650f1ebb",
+    "nodeUid": "6258b05838066ba9"
+  },
+  {
+    "uid": "6258b059b4066bbe",
+    "type": 6,
+    "x": 4638.752437096514,
+    "y": 14929.228045427759,
+    "token": "sanbuild_bas",
+    "cityToken": "munchen",
+    "prefabUid": "573123a7060f20a8",
+    "nodeUid": "6258b05a03866bbd"
+  },
+  {
+    "uid": "6258b05a73066bd2",
+    "type": 6,
+    "x": 4847.797254593202,
+    "y": 13784.46078120646,
+    "token": "steinbr_str",
+    "cityToken": "munchen",
+    "prefabUid": "573123a7990f2193",
+    "nodeUid": "6258b0599a866bd1"
+  },
+  {
+    "uid": "6258b05ad6066be5",
+    "type": 6,
+    "x": 4311.808854139138,
+    "y": 13858.040941489218,
+    "token": "kaarfor",
+    "cityToken": "munchen",
+    "prefabUid": "573123a7f18f1e6c",
+    "nodeUid": "6258b05837866be4"
+  },
+  {
+    "uid": "6258b0593e064ba0",
+    "type": 6,
+    "x": 7572.389915876919,
+    "y": 19244.73792550041,
+    "token": "quarry",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dcf98f54fa",
+    "nodeUid": "6258b05abe864b9f"
+  },
+  {
+    "uid": "6258b05955064ae9",
+    "type": 6,
+    "x": 7525.686591420353,
+    "y": 18651.158457978672,
+    "token": "tree_et",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dc16cf51d3",
+    "nodeUid": "6258b059a8064ae8"
+  },
+  {
+    "uid": "6258b05a28060cb8",
+    "type": 6,
+    "x": 4852.051526245501,
+    "y": 30123.499276456634,
+    "token": "eurogoodies",
+    "cityToken": "venezia",
+    "prefabUid": "134405f80400155",
+    "nodeUid": "6258b05a97060cb7"
+  },
+  {
+    "uid": "6258b05aee060cae",
+    "type": 6,
+    "x": 4892.069654447008,
+    "y": 29995.93062287282,
+    "token": "sellplan",
+    "cityToken": "venezia",
+    "prefabUid": "1342d676c80009c",
+    "nodeUid": "6258b0598c860cad"
+  },
+  {
+    "uid": "6258b05bd1060ca3",
+    "type": 6,
+    "x": 5208.148333262845,
+    "y": 30046.020146894105,
+    "token": "lkwlog",
+    "cityToken": "venezia",
+    "prefabUid": "133355d70900018",
+    "nodeUid": "6258b05a4d060ca2"
+  },
+  {
+    "uid": "6258b05963066c34",
+    "type": 6,
+    "x": 7437.058367259235,
+    "y": -3024.3527460240825,
+    "token": "renat",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab89438fdee2",
+    "nodeUid": "6258b05b5d866c33"
+  },
+  {
+    "uid": "6258b05a9c066c3e",
+    "type": 6,
+    "x": 7501.6972625155695,
+    "y": -3173.6211436169415,
+    "token": "eurogoodies",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab89718fdb67",
+    "nodeUid": "6258b05a2c066c3d"
+  },
+  {
+    "uid": "6258b05bb1066c7d",
+    "type": 6,
+    "x": 6858.3311284106585,
+    "y": -2853.8024887919773,
+    "token": "sanbuild_bas",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab8a540fcc65",
+    "nodeUid": "6258b05843866c7c"
+  },
+  {
+    "uid": "6258b0581b06697b",
+    "type": 6,
+    "x": 4382.0741092192175,
+    "y": -7866.619211038206,
+    "token": "kaarfor",
+    "cityToken": "magdeburg",
+    "prefabUid": "555d2253961a0000",
+    "nodeUid": "6258b0580b86697a"
+  },
+  {
+    "uid": "6258b0586b066d18",
+    "type": 6,
+    "x": 4825.286694200657,
+    "y": -4928.616383770811,
+    "token": "tree_et",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab8be68fb19f",
+    "nodeUid": "6258b058f4066d17"
+  },
+  {
+    "uid": "6258b05aa8866c8f",
+    "type": 6,
+    "x": 7008.897040468261,
+    "y": -4154.049166519631,
+    "token": "fcp",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab8a7a0f065e",
+    "nodeUid": "6258b05ac3066c8e"
+  },
+  {
+    "uid": "6258b05b18066bf0",
+    "type": 6,
+    "x": 6632.110603713743,
+    "y": -4069.077842148575,
+    "token": "fle",
+    "cityToken": "leipzig",
+    "prefabUid": "5731ab88438f07f1",
+    "nodeUid": "6258b05b13066bef"
+  },
+  {
+    "uid": "6258b0584d066830",
+    "type": 6,
+    "x": 4365.278190699861,
+    "y": -8380.080341493815,
+    "token": "lkwlog",
+    "cityToken": "magdeburg",
+    "prefabUid": "54ce4bdf0f0f1067",
+    "nodeUid": "6258b05b3c06682f"
+  },
+  {
+    "uid": "6258b05aa986681d",
+    "type": 6,
+    "x": 4432.506178621212,
+    "y": -9151.693033620313,
+    "token": "steinbr_str",
+    "cityToken": "magdeburg",
+    "prefabUid": "54ce4bde2c8f050d",
+    "nodeUid": "6258b05a0c86681c"
+  },
+  {
+    "uid": "6258b05acf06683f",
+    "type": 6,
+    "x": 4754.043012162413,
+    "y": -8477.46307632535,
+    "token": "vitas_pwr",
+    "cityToken": "magdeburg",
+    "prefabUid": "54ce4bdfaa8f024a",
+    "nodeUid": "6258b0595c06683e"
+  },
+  {
+    "uid": "6258b05b95066814",
+    "type": 6,
+    "x": 4737.61041712451,
+    "y": -8218.110378045378,
+    "token": "granoro",
+    "cityToken": "magdeburg",
+    "prefabUid": "54ce4bddb70f039b",
+    "nodeUid": "6258b05b0a066813"
+  },
+  {
+    "uid": "6258b05977065b4f",
+    "type": 6,
+    "x": 5863.85032925799,
+    "y": -18992.62755921142,
+    "token": "marina",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de466269656",
+    "nodeUid": "6258b05b69065b4e"
+  },
+  {
+    "uid": "6258b05a93865b93",
+    "type": 6,
+    "x": 7140.472213445901,
+    "y": -18579.905872737938,
+    "token": "sellplan",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de4af66a282",
+    "nodeUid": "6258b05a9b865b92"
+  },
+  {
+    "uid": "6258b05b7f065bca",
+    "type": 6,
+    "x": 4052.6925922063556,
+    "y": -18869.28638915964,
+    "token": "euroacres",
+    "cityToken": "travemunde",
+    "prefabUid": "4cd14de4cae68874",
+    "nodeUid": "6258b05a67065bc9"
+  },
+  {
+    "uid": "6258b05898865bb4",
+    "type": 6,
+    "x": 6692.251206538155,
+    "y": -20556.542958225553,
+    "token": "vitas_pwr",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de4bce6b8bc",
+    "nodeUid": "6258b05ae6065bb3"
+  },
+  {
+    "uid": "6258b059d6065b3d",
+    "type": 6,
+    "x": 6971.050968008878,
+    "y": -20507.868608670702,
+    "token": "dfh",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de45ea6b92b",
+    "nodeUid": "6258b05a50065b3c"
+  },
+  {
+    "uid": "6258b05a0a865b2d",
+    "type": 6,
+    "x": 7779.12507867286,
+    "y": -20652.914141260204,
+    "token": "granoro",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de455e6b9d9",
+    "nodeUid": "6258b05953865b2c"
+  },
+  {
+    "uid": "6258b05a9d066d1e",
+    "type": 6,
+    "x": 6024.014854640029,
+    "y": -22683.8030382015,
+    "token": "konstnr_wind",
+    "cityToken": "gedser",
+    "prefabUid": "573cccd4e1c30001",
+    "nodeUid": "6258b0589a066d1d"
+  },
+  {
+    "uid": "6258b05b8f860fb0",
+    "type": 6,
+    "x": 6199.946764707565,
+    "y": -22014.98969268799,
+    "token": "polarislines",
+    "cityToken": "gedser",
+    "prefabUid": "32bea43f2d40004",
+    "nodeUid": "6258b05a0e860faf"
+  },
+  {
+    "uid": "6258b05b90865bea",
+    "type": 6,
+    "x": 6122.265206654032,
+    "y": -20072.198510364127,
+    "token": "rt_log",
+    "cityToken": "rostock",
+    "prefabUid": "4cd14de4e266ac02",
+    "nodeUid": "6258b05be2065be9"
+  },
+  {
+    "uid": "6258b059188610b5",
+    "type": 6,
+    "x": 4600.355785088252,
+    "y": -53446.80129268217,
+    "token": "polarislines",
+    "cityToken": "oslo",
+    "prefabUid": "4ab8a2bc0010001",
+    "nodeUid": "6258b059778610b4"
+  },
+  {
+    "uid": "6258b0599706714a",
+    "type": 6,
+    "x": 4735.352230731151,
+    "y": -52034.54417017907,
+    "token": "cont_port",
+    "cityToken": "oslo",
+    "prefabUid": "59e9a44034a70001",
+    "nodeUid": "6258b059d9067149"
+  },
+  {
+    "uid": "6258b05a4d060685",
+    "type": 6,
+    "x": 11176.727136611938,
+    "y": 2388.2556533813477,
+    "token": "quarry",
+    "cityToken": "prague",
+    "prefabUid": "2935debe204534",
+    "nodeUid": "6258b05974860684"
+  },
+  {
+    "uid": "6258b058dc064af3",
+    "type": 6,
+    "x": 8692.859980914156,
+    "y": 15788.194163685643,
+    "token": "sanbuilders",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dc280f6453",
+    "nodeUid": "6258b05a07064af2"
+  },
+  {
+    "uid": "6258b05b02864ca6",
+    "type": 6,
+    "x": 8751.836490406125,
+    "y": 15642.893803554969,
+    "token": "sellplan",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf3ec82a8f0150",
+    "nodeUid": "6258b05be3064ca5"
+  },
+  {
+    "uid": "6258b05ba7864b3c",
+    "type": 6,
+    "x": 9444.744705220424,
+    "y": 15706.220630844258,
+    "token": "rt_log",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dc5d8f74cd",
+    "nodeUid": "6258b05930864b3b"
+  },
+  {
+    "uid": "6258b05bba064ae3",
+    "type": 6,
+    "x": 9682.846553543139,
+    "y": 14366.197525383966,
+    "token": "renat",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dc0c4f6cf7",
+    "nodeUid": "6258b05b4b864ae2"
+  },
+  {
+    "uid": "6258b059cf064b74",
+    "type": 6,
+    "x": 9071.406570379191,
+    "y": 16574.96550414802,
+    "token": "shuttle",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dcaecf609e",
+    "nodeUid": "6258b05b1c064b73"
+  },
+  {
+    "uid": "6258b05b35064b37",
+    "type": 6,
+    "x": 10622.887269482722,
+    "y": 19840.5296570046,
+    "token": "sanbuild_hms",
+    "cityToken": "salzburg",
+    "prefabUid": "42bf29dc590f82f7",
+    "nodeUid": "6258b05b1f064b36"
+  },
+  {
+    "uid": "6258b058d6864b02",
+    "type": 6,
+    "x": 9493.056662995075,
+    "y": 20935.30718752782,
+    "token": "euroacres",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29dc2c8f8d06",
+    "nodeUid": "6258b05b5b064b01"
+  },
+  {
+    "uid": "6258b05bd6864b16",
+    "type": 6,
+    "x": 9588.48339510456,
+    "y": 22482.760349320397,
+    "token": "tree_et_log",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29dc46cfb38d",
+    "nodeUid": "6258b05bfb064b15"
+  },
+  {
+    "uid": "6258b0595a865225",
+    "type": 6,
+    "x": 10405.197849046655,
+    "y": 27722.23915208551,
+    "token": "cont_port_it",
+    "cityToken": "trieste",
+    "prefabUid": "4a12bccc38860c00",
+    "nodeUid": "6258b0596c865224"
+  },
+  {
+    "uid": "6258b058a6865489",
+    "type": 6,
+    "x": 11157.824645817016,
+    "y": 29082.106528855293,
+    "token": "cont_port",
+    "cityToken": "koper",
+    "prefabUid": "4a12bcccdb460068",
+    "nodeUid": "6258b05a37065488"
+  },
+  {
+    "uid": "6258b058ad865d33",
+    "type": 6,
+    "x": 11037.011685135358,
+    "y": 29589.11252792314,
+    "token": "eurogoodies",
+    "cityToken": "koper",
+    "prefabUid": "4db39d5486860001",
+    "nodeUid": "6258b05b76065d32"
+  },
+  {
+    "uid": "6258b059440653da",
+    "type": 6,
+    "x": 11184.121687621719,
+    "y": 29550.375988745367,
+    "token": "tdc_auto",
+    "cityToken": "koper",
+    "prefabUid": "4a12bcccac460869",
+    "nodeUid": "6258b05bae8653d9"
+  },
+  {
+    "uid": "6258b0584f066c07",
+    "type": 6,
+    "x": 11212.12944736995,
+    "y": -1609.8541413659661,
+    "token": "trameri",
+    "cityToken": "dresden",
+    "prefabUid": "5731ab89050f8543",
+    "nodeUid": "6258b05a88866c06"
+  },
+  {
+    "uid": "6258b059cd866c52",
+    "type": 6,
+    "x": 11596.943011346848,
+    "y": -2390.802113077976,
+    "token": "sellplan",
+    "cityToken": "dresden",
+    "prefabUid": "5731ab89be8f6275",
+    "nodeUid": "6258b05a64866c51"
+  },
+  {
+    "uid": "6258b05a2c866cec",
+    "type": 6,
+    "x": 11047.790771915694,
+    "y": -1855.552293088113,
+    "token": "ns_oil",
+    "cityToken": "dresden",
+    "prefabUid": "5731ab8b918f82aa",
+    "nodeUid": "6258b058b9066ceb"
+  },
+  {
+    "uid": "6258b05a3c866d01",
+    "type": 6,
+    "x": 10736.834764750143,
+    "y": -2272.215236104724,
+    "token": "euroacres",
+    "cityToken": "dresden",
+    "prefabUid": "5731ab8bc90f810b",
+    "nodeUid": "6258b05838066d00"
+  },
+  {
+    "uid": "6258b05a6b866c15",
+    "type": 6,
+    "x": 11205.0193526174,
+    "y": -1801.2224779205533,
+    "token": "dfh",
+    "cityToken": "dresden",
+    "prefabUid": "5731ab89168f8418",
+    "nodeUid": "6258b059e5866c14"
+  },
+  {
+    "uid": "6258b05872066cc2",
+    "type": 6,
+    "x": 10603.645669309728,
+    "y": -10950.703636644144,
+    "token": "nbfc",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab8b078f48c7",
+    "nodeUid": "6258b058ac066cc1"
+  },
+  {
+    "uid": "6258b059bb066caf",
+    "type": 6,
+    "x": 10292.88479201879,
+    "y": -10775.77245897687,
+    "token": "dfh",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab8acb0f3bec",
+    "nodeUid": "6258b05a30866cae"
+  },
+  {
+    "uid": "6258b05a0c866c89",
+    "type": 6,
+    "x": 11269.334757258534,
+    "y": -11172.06408207545,
+    "token": "sanbuild_win",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab8a5a8f9a28",
+    "nodeUid": "6258b05946866c88"
+  },
+  {
+    "uid": "6258b05b41866c60",
+    "type": 6,
+    "x": 9921.36474526777,
+    "y": -10606.931819263627,
+    "token": "eurogoodies",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab89d78f3619",
+    "nodeUid": "6258b05995066c5f"
+  },
+  {
+    "uid": "6258b05b60866cbb",
+    "type": 6,
+    "x": 10312.656733924528,
+    "y": -10922.405733568248,
+    "token": "ns_oil",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab8ae98f3fb1",
+    "nodeUid": "6258b05b10066cba"
+  },
+  {
+    "uid": "6258b05906060860",
+    "type": 6,
+    "x": 14145.335548400879,
+    "y": 3609.7796502113342,
+    "token": "eurogoodies",
+    "cityToken": "prague",
+    "prefabUid": "2935deef104d84",
+    "nodeUid": "6258b05b6c86085f"
+  },
+  {
+    "uid": "6258b059aa860845",
+    "type": 6,
+    "x": 15605.68373682822,
+    "y": 1777.5335828409773,
+    "token": "skoda",
+    "cityToken": "prague",
+    "prefabUid": "2935deea00bf62",
+    "nodeUid": "6258b05925860844"
+  },
+  {
+    "uid": "6258b059dd860744",
+    "type": 6,
+    "x": 14046.603838684174,
+    "y": 3729.84618555375,
+    "token": "sellplan",
+    "cityToken": "prague",
+    "prefabUid": "2935ded1c04d31",
+    "nodeUid": "6258b0595a860743"
+  },
+  {
+    "uid": "6258b05a0b8601c0",
+    "type": 6,
+    "x": 14633.36041181185,
+    "y": 3813.663757138598,
+    "token": "tradeaux",
+    "cityToken": "prague",
+    "prefabUid": "2935de3c004dcc",
+    "nodeUid": "6258b0593e0601bf"
+  },
+  {
+    "uid": "6258b05885064bef",
+    "type": 6,
+    "x": 14078.258186684643,
+    "y": 14153.484741143133,
+    "token": "itcc_scrap",
+    "cityToken": "linz",
+    "prefabUid": "42bf29e0564f356c",
+    "nodeUid": "6258b0590d064bee"
+  },
+  {
+    "uid": "6258b058fa064c59",
+    "type": 6,
+    "x": 13593.641856681483,
+    "y": 14106.485484896017,
+    "token": "rt_log",
+    "cityToken": "linz",
+    "prefabUid": "42bf29e0c4cf2c6a",
+    "nodeUid": "6258b05b9e864c58"
+  },
+  {
+    "uid": "6258b05a19864bb3",
+    "type": 6,
+    "x": 15984.814609187531,
+    "y": 14897.709857357917,
+    "token": "domdepo",
+    "cityToken": "linz",
+    "prefabUid": "42bf29e006cf51b0",
+    "nodeUid": "6258b059cf864bb2"
+  },
+  {
+    "uid": "6258b05a8b064c51",
+    "type": 6,
+    "x": 14694.725084912969,
+    "y": 13671.945360185613,
+    "token": "posped",
+    "cityToken": "linz",
+    "prefabUid": "42bf29e09f4f4270",
+    "nodeUid": "6258b05a8a864c50"
+  },
+  {
+    "uid": "6258b05bda064c4f",
+    "type": 6,
+    "x": 14366.318568173225,
+    "y": 14191.035905961697,
+    "token": "itcc",
+    "cityToken": "linz",
+    "prefabUid": "42bf29e09c4f1238",
+    "nodeUid": "6258b05a58064c4e"
+  },
+  {
+    "uid": "6258b05be7064d01",
+    "type": 6,
+    "x": 15651.176177784128,
+    "y": 17378.43244534404,
+    "token": "euroacres",
+    "cityToken": "graz",
+    "prefabUid": "42f7e9103fc50001",
+    "nodeUid": "6258b058c1064d00"
+  },
+  {
+    "uid": "6258b05843064d98",
+    "type": 6,
+    "x": 15406.347680473831,
+    "y": 22503.008818932543,
+    "token": "sellplan",
+    "cityToken": "klagenfurt",
+    "prefabUid": "438c8fe03c050001",
+    "nodeUid": "6258b05aaa064d97"
+  },
+  {
+    "uid": "6258b05984064b95",
+    "type": 6,
+    "x": 14160.343728544925,
+    "y": 23184.406471553917,
+    "token": "eurogoodies",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29dcf60faa9e",
+    "nodeUid": "6258b05a67064b94"
+  },
+  {
+    "uid": "6258b05ad4064c0f",
+    "type": 6,
+    "x": 15549.64179206751,
+    "y": 22881.199903722198,
+    "token": "trameri",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29e07d4f0bdf",
+    "nodeUid": "6258b05b29064c0e"
+  },
+  {
+    "uid": "6258b05adc064bca",
+    "type": 6,
+    "x": 15324.72325205324,
+    "y": 22709.581826826463,
+    "token": "tradeaux",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29e0148f0949",
+    "nodeUid": "6258b05aad864bc9"
+  },
+  {
+    "uid": "6258b05b2b864b30",
+    "type": 6,
+    "x": 14083.501569728624,
+    "y": 23219.89270556404,
+    "token": "kathode",
+    "cityToken": "klagenfurt",
+    "prefabUid": "42bf29dc580faa89",
+    "nodeUid": "6258b05949064b2f"
+  },
+  {
+    "uid": "6258b058450652e7",
+    "type": 6,
+    "x": 15089.313823345145,
+    "y": 25784.03141074356,
+    "token": "villco_mkt",
+    "cityToken": "ljubljana",
+    "prefabUid": "4a12bccc65c6379f",
+    "nodeUid": "6258b059288652e6"
+  },
+  {
+    "uid": "6258b0587c865720",
+    "type": 6,
+    "x": 15397.12342338481,
+    "y": 26029.56470585707,
+    "token": "brawen",
+    "cityToken": "ljubljana",
+    "prefabUid": "4a12bcd84b060488",
+    "nodeUid": "6258b05a9b06571f"
+  },
+  {
+    "uid": "6258b059a6865684",
+    "type": 6,
+    "x": 12771.438157286595,
+    "y": 24190.748590517807,
+    "token": "itcc",
+    "cityToken": "ljubljana",
+    "prefabUid": "4a12bcd43b061dae",
+    "nodeUid": "6258b05ae6065683"
+  },
+  {
+    "uid": "6258b05a72865462",
+    "type": 6,
+    "x": 15449.350243485273,
+    "y": 25915.874179355327,
+    "token": "ai",
+    "cityToken": "ljubljana",
+    "prefabUid": "4a12bcccd4863830",
+    "nodeUid": "6258b05b52065461"
+  },
+  {
+    "uid": "6258b05b9e0658b6",
+    "type": 6,
+    "x": 15387.865074507414,
+    "y": 26163.157543115136,
+    "token": "balkan_loco",
+    "cityToken": "ljubljana",
+    "prefabUid": "4ba410b08d5d0001",
+    "nodeUid": "6258b059590658b5"
+  },
+  {
+    "uid": "6258b05941865c42",
+    "type": 6,
+    "x": 14019.08984375,
+    "y": 30123.445313090055,
+    "token": "adrica",
+    "cityToken": "rijeka",
+    "prefabUid": "4cdf99ecf6e700db",
+    "nodeUid": "6258b058d8865c41"
+  },
+  {
+    "uid": "6258b059b8865c35",
+    "type": 6,
+    "x": 14096.57709866725,
+    "y": 30215.119308896457,
+    "token": "cont_port",
+    "cityToken": "rijeka",
+    "prefabUid": "4cdf99ec13e702b4",
+    "nodeUid": "6258b05852865c34"
+  },
+  {
+    "uid": "6258b05b020651ec",
+    "type": 6,
+    "x": 15467.801693851156,
+    "y": 29215.23042434888,
+    "token": "ika_bohag",
+    "cityToken": "rijeka",
+    "prefabUid": "4a12bccc24860dd0",
+    "nodeUid": "6258b05a0d0651eb"
+  },
+  {
+    "uid": "6258b05beb865618",
+    "type": 6,
+    "x": 15915.230663128472,
+    "y": 29694.393672120357,
+    "token": "eurogoodies",
+    "cityToken": "rijeka",
+    "prefabUid": "4a12bcd0be46f5fc",
+    "nodeUid": "6258b058ee065617"
+  },
+  {
+    "uid": "6258b0597f866c23",
+    "type": 6,
+    "x": 12652.717144012451,
+    "y": -9933.993732452393,
+    "token": "fcp",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab89198f904f",
+    "nodeUid": "6258b05a71066c22"
+  },
+  {
+    "uid": "6258b05b99066ccd",
+    "type": 6,
+    "x": 12669.11381149292,
+    "y": -10196.393394470215,
+    "token": "sanbuilders",
+    "cityToken": "berlin",
+    "prefabUid": "5731ab8b0d0f9408",
+    "nodeUid": "6258b05856066ccc"
+  },
+  {
+    "uid": "6258b05a4c86035a",
+    "type": 6,
+    "x": 15120.50577501869,
+    "y": -15296.04535943012,
+    "token": "eurogoodies",
+    "cityToken": "szczecin",
+    "prefabUid": "2935de64e03273",
+    "nodeUid": "6258b05988060359"
+  },
+  {
+    "uid": "6258b05b308607e0",
+    "type": 6,
+    "x": 15004.422767674017,
+    "y": -15255.694630091439,
+    "token": "transinet",
+    "cityToken": "szczecin",
+    "prefabUid": "2935dede903267",
+    "nodeUid": "6258b05a900607df"
+  },
+  {
+    "uid": "6258b05bd4860663",
+    "type": 6,
+    "x": 15042.399952102869,
+    "y": -15121.02564054865,
+    "token": "itcc",
+    "cityToken": "szczecin",
+    "prefabUid": "2935debd9035a2",
+    "nodeUid": "6258b05885860662"
+  },
+  {
+    "uid": "6258b05990864c03",
+    "type": 6,
+    "x": 17018.152583603285,
+    "y": 18343.617425932847,
+    "token": "tree_et",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e05d0f5f97",
+    "nodeUid": "6258b05b7b864c02"
+  },
+  {
+    "uid": "6258b05a96064c6e",
+    "type": 6,
+    "x": 17886.619571560048,
+    "y": 19303.829273781652,
+    "token": "quarry",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e0ec8f6bc3",
+    "nodeUid": "6258b05951864c6d"
+  },
+  {
+    "uid": "6258b05866064c1f",
+    "type": 6,
+    "x": 19016.592876838946,
+    "y": 20969.66861961259,
+    "token": "fcp",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e07f8f829e",
+    "nodeUid": "6258b05827864c1e"
+  },
+  {
+    "uid": "6258b05936865362",
+    "type": 6,
+    "x": 18916.17111534207,
+    "y": 23190.66686362623,
+    "token": "stokes",
+    "cityToken": "maribor",
+    "prefabUid": "4a12bccc94c60f86",
+    "nodeUid": "6258b059c7865361"
+  },
+  {
+    "uid": "6258b0596a8658ca",
+    "type": 6,
+    "x": 18669.871461507548,
+    "y": 23097.04756150096,
+    "token": "balkan_loco",
+    "cityToken": "maribor",
+    "prefabUid": "4badbe9cdb060001",
+    "nodeUid": "6258b05baa0658c9"
+  },
+  {
+    "uid": "6258b05a50865572",
+    "type": 6,
+    "x": 19266.978835792866,
+    "y": 23083.622192282965,
+    "token": "eumefa",
+    "cityToken": "maribor",
+    "prefabUid": "4a12bcd04f860d0a",
+    "nodeUid": "6258b05bda865571"
+  },
+  {
+    "uid": "6258b05a65864c2a",
+    "type": 6,
+    "x": 18343.200837148404,
+    "y": 20717.454674642155,
+    "token": "rt_log",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e0828f7f44",
+    "nodeUid": "6258b05a55864c29"
+  },
+  {
+    "uid": "6258b05b31064c75",
+    "type": 6,
+    "x": 18281.20088939217,
+    "y": 20644.390910009355,
+    "token": "lkwlog",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e0ee4f6efa",
+    "nodeUid": "6258b0598d064c74"
+  },
+  {
+    "uid": "6258b05baf0652ab",
+    "type": 6,
+    "x": 18860.435192726345,
+    "y": 22899.761342974358,
+    "token": "itcc",
+    "cityToken": "maribor",
+    "prefabUid": "4a12bccc5a06070a",
+    "nodeUid": "6258b05a2e8652aa"
+  },
+  {
+    "uid": "6258b05bd2064c18",
+    "type": 6,
+    "x": 17886.381999814876,
+    "y": 21268.58537831309,
+    "token": "steinbr_str",
+    "cityToken": "graz",
+    "prefabUid": "42bf29e07dcf7c59",
+    "nodeUid": "6258b05b35064c17"
+  },
+  {
+    "uid": "6258b058000602dc",
+    "type": 6,
+    "x": 21965.362714090068,
+    "y": 1208.263877854018,
+    "token": "quarry",
+    "cityToken": "wroclaw",
+    "prefabUid": "2935de57e03a0e",
+    "nodeUid": "6258b059260602db"
+  },
+  {
+    "uid": "6258b0589c86060a",
+    "type": 6,
+    "x": 20835.5129199028,
+    "y": 8116.492137908936,
+    "token": "euroacres",
+    "cityToken": "brno",
+    "prefabUid": "2935deb0104cbc",
+    "nodeUid": "6258b05b72860609"
+  },
+  {
+    "uid": "6258b05992864c33",
+    "type": 6,
+    "x": 20461.887505958366,
+    "y": 11877.502792966492,
+    "token": "euroacres",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0848f9b04",
+    "nodeUid": "6258b05964864c32"
+  },
+  {
+    "uid": "6258b05a4806075f",
+    "type": 6,
+    "x": 21940.328201293945,
+    "y": 9947.901191711426,
+    "token": "lkwlog",
+    "cityToken": "brno",
+    "prefabUid": "2935ded2003f26",
+    "nodeUid": "6258b0586706075e"
+  },
+  {
+    "uid": "6258b05a9c060015",
+    "type": 6,
+    "x": 21908.064168930054,
+    "y": 9850.654848098755,
+    "token": "trameri",
+    "cityToken": "brno",
+    "prefabUid": "2935de05703f24",
+    "nodeUid": "6258b05ab0060014"
+  },
+  {
+    "uid": "6258b05b48860294",
+    "type": 6,
+    "x": 22137.324508492704,
+    "y": 8890.685844642003,
+    "token": "sanbuilders",
+    "cityToken": "brno",
+    "prefabUid": "2935de4ed07336",
+    "nodeUid": "6258b05801860293"
+  },
+  {
+    "uid": "6258b05970864bfd",
+    "type": 6,
+    "x": 22147.647998054512,
+    "y": 15988.994243730838,
+    "token": "ns_oil",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0590fcc12",
+    "nodeUid": "6258b0587d064bfc"
+  },
+  {
+    "uid": "6258b059d5864c85",
+    "type": 6,
+    "x": 21972.628301729612,
+    "y": 15795.363153701273,
+    "token": "cnp",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0f1cfbc4f",
+    "nodeUid": "6258b0584e064c84"
+  },
+  {
+    "uid": "6258b05b88864c94",
+    "type": 6,
+    "x": 20705.27228306114,
+    "y": 15893.755026943154,
+    "token": "sellplan",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0f40faecf",
+    "nodeUid": "6258b05a39064c93"
+  },
+  {
+    "uid": "6258b0580d064c9c",
+    "type": 6,
+    "x": 21055.729155855308,
+    "y": 16630.18816797414,
+    "token": "stokes",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0f80fd7f3",
+    "nodeUid": "6258b058aa864c9b"
+  },
+  {
+    "uid": "6258b05857064bc7",
+    "type": 6,
+    "x": 20936.19079610498,
+    "y": 16122.176846799324,
+    "token": "eurogoodies",
+    "cityToken": "wien",
+    "prefabUid": "42bf29e0134fb238",
+    "nodeUid": "6258b05b28064bc6"
+  },
+  {
+    "uid": "6258b058a88601fe",
+    "type": 6,
+    "x": 23605.506950140432,
+    "y": -1805.5321322863701,
+    "token": "trameri",
+    "cityToken": "wroclaw",
+    "prefabUid": "2935de40b035b2",
+    "nodeUid": "6258b05adf0601fd"
+  },
+  {
+    "uid": "6258b0598a860585",
+    "type": 6,
+    "x": 23472.95261696634,
+    "y": -1725.2106926557115,
+    "token": "eurogoodies",
+    "cityToken": "wroclaw",
+    "prefabUid": "2935dea0a0346d",
+    "nodeUid": "6258b05b24060584"
+  },
+  {
+    "uid": "6258b05be00603a1",
+    "type": 6,
+    "x": 22438.77917008768,
+    "y": -627.1985574738061,
+    "token": "euroacres",
+    "cityToken": "wroclaw",
+    "prefabUid": "2935de6bb039ac",
+    "nodeUid": "6258b059328603a0"
+  },
+  {
+    "uid": "6258b0599d060028",
+    "type": 6,
+    "x": 22823.35971984671,
+    "y": -9082.93905240957,
+    "token": "fcp",
+    "cityToken": "poznan",
+    "prefabUid": "2935de07903313",
+    "nodeUid": "6258b05b0e860027"
+  },
+  {
+    "uid": "6258b059da06004a",
+    "type": 6,
+    "x": 22655.579095687986,
+    "y": -9184.398025083663,
+    "token": "stokes",
+    "cityToken": "poznan",
+    "prefabUid": "2935de09503367",
+    "nodeUid": "6258b05b5c060049"
+  },
+  {
+    "uid": "6258b05a61060630",
+    "type": 6,
+    "x": 22778.76332473755,
+    "y": -9167.360622406006,
+    "token": "kaarfor",
+    "cityToken": "poznan",
+    "prefabUid": "2935deb350334a",
+    "nodeUid": "6258b0590086062f"
+  },
+  {
+    "uid": "53ebedcb0aa00001",
+    "type": 6,
+    "x": 21895.984375,
+    "y": -55796.31640625,
+    "token": "primel",
+    "cityToken": "gavle",
+    "prefabUid": "5873a58594a00000",
+    "nodeUid": "53ebedc8a5a00000"
+  },
+  {
+    "uid": "5a2896321f200001",
+    "type": 6,
+    "x": 24000.8515625,
+    "y": -52146.84375,
+    "token": "primel",
+    "cityToken": "uppsala",
+    "prefabUid": "5cec3ec9d2200001",
+    "nodeUid": "5a28963365200000"
+  },
+  {
+    "uid": "6258b05867866269",
+    "type": 6,
+    "x": 22394.047513283946,
+    "y": -55407.291709493664,
+    "token": "norr_food",
+    "cityToken": "gavle",
+    "prefabUid": "4f745344aa98008d",
+    "nodeUid": "6258b05a81866268"
+  },
+  {
+    "uid": "6258b05978866343",
+    "type": 6,
+    "x": 22437.26886769316,
+    "y": -55863.706484442715,
+    "token": "konstnr",
+    "cityToken": "gavle",
+    "prefabUid": "511dfff4d6a30001",
+    "nodeUid": "6258b058af866342"
+  },
+  {
+    "uid": "6258b05b59066272",
+    "type": 6,
+    "x": 22472.92085377387,
+    "y": -55489.344279807025,
+    "token": "bhv",
+    "cityToken": "gavle",
+    "prefabUid": "4f7453470a1800ae",
+    "nodeUid": "6258b05bea066271"
+  },
+  {
+    "uid": "6258b0583a0606d9",
+    "type": 6,
+    "x": 24480.893122680784,
+    "y": 14774.973715000364,
+    "token": "wgcc",
+    "cityToken": "bratislava",
+    "prefabUid": "2935dec7103e0c",
+    "nodeUid": "6258b05b5f0606d8"
+  },
+  {
+    "uid": "6258b0592a86022a",
+    "type": 6,
+    "x": 24669.06662478487,
+    "y": 12097.506069625804,
+    "token": "tree_et",
+    "cityToken": "bratislava",
+    "prefabUid": "2935de4400c2a2",
+    "nodeUid": "6258b05986060229"
+  },
+  {
+    "uid": "6258b05964060092",
+    "type": 6,
+    "x": 24878.39997470379,
+    "y": 14607.753923416138,
+    "token": "posped",
+    "cityToken": "bratislava",
+    "prefabUid": "2935de10503e28",
+    "nodeUid": "6258b05a59060091"
+  },
+  {
+    "uid": "6258b05b060602b4",
+    "type": 6,
+    "x": 24635.77378234671,
+    "y": 14804.41251009043,
+    "token": "bcp",
+    "cityToken": "bratislava",
+    "prefabUid": "2935de51e03de6",
+    "nodeUid": "6258b058480602b3"
+  },
+  {
+    "uid": "6258b05bc1860921",
+    "type": 6,
+    "x": 24078.71093595207,
+    "y": -10186.337504386902,
+    "token": "tree_et",
+    "cityToken": "poznan",
+    "prefabUid": "2935df0850f295",
+    "nodeUid": "6258b058e6860920"
+  },
+  {
+    "uid": "6258b058f2066a0b",
+    "type": 6,
+    "x": 24162.366871563183,
+    "y": -55636.3329482599,
+    "token": "skog_paper",
+    "cityToken": "gavle",
+    "prefabUid": "55b5e9fd71980001",
+    "nodeUid": "6258b059a8866a0a"
+  },
+  {
+    "uid": "6258b059120654e5",
+    "type": 6,
+    "x": 31440.902097095415,
+    "y": 28673.487248938658,
+    "token": "shuttle",
+    "cityToken": "osijek",
+    "prefabUid": "4a12bcccfbc6017b",
+    "nodeUid": "6258b059778654e4"
+  },
+  {
+    "uid": "6258b05a478656f2",
+    "type": 6,
+    "x": 31316.79091170017,
+    "y": 28465.028043734073,
+    "token": "villco_mkt",
+    "cityToken": "osijek",
+    "prefabUid": "4a12bcd80386f27f",
+    "nodeUid": "6258b05b668656f1"
+  },
+  {
+    "uid": "6258b05b30065709",
+    "type": 6,
+    "x": 31146.309400269653,
+    "y": 28545.377385527787,
+    "token": "syschema",
+    "cityToken": "osijek",
+    "prefabUid": "4a12bcd831c6dd21",
+    "nodeUid": "6258b05b8a065708"
+  },
+  {
+    "uid": "6258b05b84065496",
+    "type": 6,
+    "x": 31048.39718523296,
+    "y": 29625.32374446851,
+    "token": "slava",
+    "cityToken": "osijek",
+    "prefabUid": "4a12bcccdfc600b5",
+    "nodeUid": "6258b05b67865495"
+  },
+  {
+    "uid": "6258b0592706550b",
+    "type": 6,
+    "x": 35096.435987813784,
+    "y": 27521.349086142054,
+    "token": "vesna_mill",
+    "cityToken": "novi_sad",
+    "prefabUid": "4a12bcd00486476e",
+    "nodeUid": "6258b05abd06550a"
+  },
+  {
+    "uid": "6258b05af8860d21",
+    "type": 6,
+    "x": 35893.55978444806,
+    "y": 24445.979605704728,
+    "token": "euroacres",
+    "cityToken": "szeged",
+    "prefabUid": "14ff8c7c5c0002c",
+    "nodeUid": "6258b05a77860d20"
+  },
+  {
+    "uid": "6258b058dd060cda",
+    "type": 6,
+    "x": 36811.896770477295,
+    "y": 24602.949295043945,
+    "token": "lkwlog",
+    "cityToken": "szeged",
+    "prefabUid": "1457b9996000b18",
+    "nodeUid": "6258b05ad1860cd9"
+  },
+  {
+    "uid": "6258b05b0d060d2c",
+    "type": 6,
+    "x": 36641.80576515198,
+    "y": 24773.69921584822,
+    "token": "posped",
+    "cityToken": "szeged",
+    "prefabUid": "15acd8c7d600667",
+    "nodeUid": "6258b05983860d2b"
+  },
+  {
+    "uid": "6258b05b3c060cd2",
+    "type": 6,
+    "x": 37058.98297332912,
+    "y": 24706.974890605892,
+    "token": "trameri",
+    "cityToken": "szeged",
+    "prefabUid": "13b14cb04400127",
+    "nodeUid": "6258b05930060cd1"
+  },
+  {
+    "uid": "6258b059eb8651d1",
+    "type": 6,
+    "x": 42042.116268526464,
+    "y": 30213.53914291466,
+    "token": "vesna",
+    "cityToken": "beograd",
+    "prefabUid": "4a12bccc1b46181f",
+    "nodeUid": "6258b05b2f0651d0"
+  },
+  {
+    "uid": "6258b05a2486532b",
+    "type": 6,
+    "x": 40804.953320751134,
+    "y": 28976.62215157623,
+    "token": "vitas_pwr_co",
+    "cityToken": "beograd",
+    "prefabUid": "4a12bccc70c60278",
+    "nodeUid": "6258b0583586532a"
+  },
+  {
+    "uid": "6258b05bd586260e",
+    "type": 6,
+    "x": 40375.05221883247,
+    "y": -23638.60432049325,
+    "token": "zelenye_a",
+    "cityToken": "kaliningrad",
+    "prefabUid": "2991e6f004ce0001",
+    "nodeUid": "6258b05afc86260d"
+  },
+  {
+    "uid": "6258b058ea865320",
+    "type": 6,
+    "x": 45192.59212905744,
+    "y": 39503.72390753068,
+    "token": "ai",
+    "cityToken": "nis",
+    "prefabUid": "4a12bccc6f461580",
+    "nodeUid": "6258b05b4d86531f"
+  },
+  {
+    "uid": "6258b059d18651d9",
+    "type": 6,
+    "x": 46087.89598830678,
+    "y": 39698.338632442996,
+    "token": "radus",
+    "cityToken": "nis",
+    "prefabUid": "4a12bccc20860286",
+    "nodeUid": "6258b058390651d8"
+  },
+  {
+    "uid": "6258b05a180651b4",
+    "type": 6,
+    "x": 45520.75154746522,
+    "y": 36208.26474915876,
+    "token": "timberturtle",
+    "cityToken": "kragujevac",
+    "prefabUid": "4a12bccc0dc60f9e",
+    "nodeUid": "6258b059d20651b3"
+  },
+  {
+    "uid": "6258b05adc0651f6",
+    "type": 6,
+    "x": 44977.24139761977,
+    "y": 39932.6651100603,
+    "token": "fle",
+    "cityToken": "nis",
+    "prefabUid": "4a12bccc2886171b",
+    "nodeUid": "6258b058628651f5"
+  },
+  {
+    "uid": "6258b05b260654d2",
+    "type": 6,
+    "x": 45386.84228009088,
+    "y": 39491.24749648731,
+    "token": "cnp_str",
+    "cityToken": "nis",
+    "prefabUid": "4a12bcccf5c612c1",
+    "nodeUid": "6258b05b778654d1"
+  },
+  {
+    "uid": "6258b05baf8652dc",
+    "type": 6,
+    "x": 45075.333350915666,
+    "y": 39434.55418138577,
+    "token": "villco",
+    "cityToken": "nis",
+    "prefabUid": "4a12bccc628610c3",
+    "nodeUid": "6258b059db8652db"
+  },
+  {
+    "uid": "6258b05849865da6",
+    "type": 6,
+    "x": 45160.41810323933,
+    "y": 43939.84035868567,
+    "token": "jastuk",
+    "cityToken": "nis",
+    "prefabUid": "4dbe55b4572f0001",
+    "nodeUid": "6258b059d1865da5"
+  },
+  {
+    "uid": "6258b05aa586562d",
+    "type": 6,
+    "x": 46526.67027341575,
+    "y": 40477.3941474983,
+    "token": "eumefa",
+    "cityToken": "nis",
+    "prefabUid": "4a12bcd0d64617ec",
+    "nodeUid": "6258b0591886562c"
+  },
+  {
+    "uid": "6258b05b3c0656ca",
+    "type": 6,
+    "x": 44123.492246969945,
+    "y": 41119.240807240065,
+    "token": "syllurgy",
+    "cityToken": "nis",
+    "prefabUid": "4a12bcd4d8862f2e",
+    "nodeUid": "6258b058ba8656c9"
+  },
+  {
+    "uid": "6258b05a680657b5",
+    "type": 6,
+    "x": 45860.41554783069,
+    "y": 47272.708174818676,
+    "token": "ai",
+    "cityToken": "skopje",
+    "prefabUid": "4a12bcdcd7061eb9",
+    "nodeUid": "6258b05a098657b4"
+  },
+  {
+    "uid": "6258b05bc9865349",
+    "type": 6,
+    "x": 44387.307286201736,
+    "y": 47807.63387973531,
+    "token": "itcc",
+    "cityToken": "skopje",
+    "prefabUid": "4a12bccc8f460317",
+    "nodeUid": "6258b05940865348"
+  },
+  {
+    "uid": "6258b05b4386532d",
+    "type": 6,
+    "x": 45684.797645849445,
+    "y": 52207.081260436076,
+    "token": "subse",
+    "cityToken": "bitola",
+    "prefabUid": "4a12bccc74460b24",
+    "nodeUid": "6258b05b3606532c"
+  },
+  {
+    "uid": "5a7d1a0b3ba00001",
+    "type": 6,
+    "x": 51070.74609375,
+    "y": -62224.73046875,
+    "token": "tqg",
+    "cityToken": "lappeenranta",
+    "prefabUid": "5888970ff6200005",
+    "nodeUid": "5a7d1a0a1b200000"
+  },
+  {
+    "uid": "6258b059400620c5",
+    "type": 6,
+    "x": 48472.624764681364,
+    "y": -60525.67121785125,
+    "token": "sal_fi",
+    "cityToken": "kouvola",
+    "prefabUid": "258da284fb4a0001",
+    "nodeUid": "6258b05b1b8620c4"
+  },
+  {
+    "uid": "6258b05b4a862012",
+    "type": 6,
+    "x": 48567.11118242312,
+    "y": -60112.16804009297,
+    "token": "lintukainen",
+    "cityToken": "kouvola",
+    "prefabUid": "2582145005ca0001",
+    "nodeUid": "6258b05884862011"
+  },
+  {
+    "uid": "6258b05b4d061ffa",
+    "type": 6,
+    "x": 49119.70540338455,
+    "y": -60185.941938323354,
+    "token": "nch",
+    "cityToken": "kouvola",
+    "prefabUid": "25820c28608a0001",
+    "nodeUid": "6258b05800861ff9"
+  },
+  {
+    "uid": "6258b05b94062489",
+    "type": 6,
+    "x": 49847.00462379542,
+    "y": -60697.88306445441,
+    "token": "radus",
+    "cityToken": "kouvola",
+    "prefabUid": "26ce3dcc468a0001",
+    "nodeUid": "6258b05a35062488"
+  },
+  {
+    "uid": "6258b0580186223e",
+    "type": 6,
+    "x": 54916.02021988681,
+    "y": -60474.39596646228,
+    "token": "baltomors_ru",
+    "cityToken": "vyborg",
+    "prefabUid": "25b1c8e885cf0001",
+    "nodeUid": "6258b05b8b06223d"
+  },
+  {
+    "uid": "6258b059d386623d",
+    "type": 6,
+    "x": 53910.33532926241,
+    "y": -62409.891091571946,
+    "token": "sal_fi",
+    "cityToken": "lappeenranta",
+    "prefabUid": "4f7291374fb702bd",
+    "nodeUid": "6258b0590386623c"
+  },
+  {
+    "uid": "6258b05a3f06759e",
+    "type": 6,
+    "x": 53052.029761365346,
+    "y": -63211.033423258334,
+    "token": "viljo_paper",
+    "cityToken": "lappeenranta",
+    "prefabUid": "5c5dc25ca89e0001",
+    "nodeUid": "6258b059e806759d"
+  },
+  {
+    "uid": "6258b05b05862211",
+    "type": 6,
+    "x": 54386.80966438846,
+    "y": -60346.4829007331,
+    "token": "rosmark_ru",
+    "cityToken": "vyborg",
+    "prefabUid": "25a860304ecf0000",
+    "nodeUid": "6258b05947862210"
+  },
+  {
+    "uid": "6258b05b35061d59",
+    "type": 6,
+    "x": 55599.49521172945,
+    "y": -61339.80579766755,
+    "token": "kamen_ru",
+    "cityToken": "vyborg",
+    "prefabUid": "2412323cca860001",
+    "nodeUid": "6258b05b34861d58"
+  },
+  {
+    "uid": "6258b05b650669d8",
+    "type": 6,
+    "x": 52878.936328416254,
+    "y": -63507.18699646881,
+    "token": "lintukainen",
+    "cityToken": "lappeenranta",
+    "prefabUid": "55b5ab8c6a960001",
+    "nodeUid": "6258b05ac28669d7"
+  },
+  {
+    "uid": "6258b05b9a066224",
+    "type": 6,
+    "x": 52307.349692083255,
+    "y": -62967.77030611167,
+    "token": "suprema",
+    "cityToken": "lappeenranta",
+    "prefabUid": "4f729134b8370531",
+    "nodeUid": "6258b058ea066223"
+  },
+  {
+    "uid": "6258b05bd2866233",
+    "type": 6,
+    "x": 53046.51642390272,
+    "y": -61851.74880395744,
+    "token": "kivisydan",
+    "cityToken": "lappeenranta",
+    "prefabUid": "4f729136693700fc",
+    "nodeUid": "6258b05a07066232"
+  },
+  {
+    "uid": "6258b05bd88622a3",
+    "type": 6,
+    "x": 54242.657624906315,
+    "y": -60247.832731559516,
+    "token": "domdepo_ru",
+    "cityToken": "vyborg",
+    "prefabUid": "25cbd1fc7ac60000",
+    "nodeUid": "6258b0597b0622a2"
+  },
+  {
+    "uid": "6258b0584a0664b0",
+    "type": 6,
+    "x": 59261.38399842593,
+    "y": 51806.091013312056,
+    "token": "rock_eater",
+    "cityToken": "kavala",
+    "prefabUid": "52c030819886cc42",
+    "nodeUid": "6258b059cf8664af"
+  },
+  {
+    "uid": "6258b059010621ae",
+    "type": 6,
+    "x": 55961.95303923667,
+    "y": -43540.05381794662,
+    "token": "suprema_ru",
+    "cityToken": "pskov",
+    "prefabUid": "25a72f08cf090001",
+    "nodeUid": "6258b05a0d8621ad"
+  },
+  {
+    "uid": "6258b05ae78621b6",
+    "type": 6,
+    "x": 56461.76762065781,
+    "y": -42853.03287423437,
+    "token": "muromec",
+    "cityToken": "pskov",
+    "prefabUid": "25a7386c84c90001",
+    "nodeUid": "6258b05b9c8621b5"
+  },
+  {
+    "uid": "6258b058838621d3",
+    "type": 6,
+    "x": 56238.75847781284,
+    "y": -44447.02624248702,
+    "token": "blt_ru",
+    "cityToken": "pskov",
+    "prefabUid": "25a7800451890001",
+    "nodeUid": "6258b058558621d2"
+  },
+  {
+    "uid": "6258b05916062137",
+    "type": 6,
+    "x": 57554.84868447878,
+    "y": -44640.280631420086,
+    "token": "baltomors_ru",
+    "cityToken": "pskov",
+    "prefabUid": "25a1350018c90001",
+    "nodeUid": "6258b059dd862136"
+  },
+  {
+    "uid": "6258b05a16062129",
+    "type": 6,
+    "x": 58279.9341006563,
+    "y": -44636.62687122318,
+    "token": "ns_oil_ru",
+    "cityToken": "pskov",
+    "prefabUid": "25a1258c0d490001",
+    "nodeUid": "6258b05b4d062128"
+  },
+  {
+    "uid": "6258b059b68665d0",
+    "type": 6,
+    "x": 60085.410808038556,
+    "y": 51664.126195870966,
+    "token": "syschema",
+    "cityToken": "kavala",
+    "prefabUid": "52c030839006155d",
+    "nodeUid": "6258b0583d0665cf"
+  },
+  {
+    "uid": "6258b0585506202f",
+    "type": 6,
+    "x": 60320.3896948814,
+    "y": -50027.80217851721,
+    "token": "rosmark_ru",
+    "cityToken": "luga",
+    "prefabUid": "2582c58c770f0001",
+    "nodeUid": "6258b05a6986202e"
+  },
+  {
+    "uid": "6258b058ce062498",
+    "type": 6,
+    "x": 60652.085338791294,
+    "y": -50435.87932587177,
+    "token": "domdepo_ru",
+    "cityToken": "luga",
+    "prefabUid": "26d875a8008f0001",
+    "nodeUid": "6258b05b57862497"
+  },
+  {
+    "uid": "6258b0592c06201c",
+    "type": 6,
+    "x": 60204.59242709578,
+    "y": -50376.03829010646,
+    "token": "ns_chem_ru",
+    "cityToken": "luga",
+    "prefabUid": "2582b578dfcf0001",
+    "nodeUid": "6258b05af286201b"
+  },
+  {
+    "uid": "6258b05977062415",
+    "type": 6,
+    "x": 60151.702057207054,
+    "y": -51089.80593204786,
+    "token": "baltomors_ru",
+    "cityToken": "luga",
+    "prefabUid": "267f4b78bd010000",
+    "nodeUid": "6258b05a85862414"
+  },
+  {
+    "uid": "6258b05a9a86459a",
+    "type": 6,
+    "x": 63906.63954707192,
+    "y": -51731.71099671142,
+    "token": "pk_medved_ru",
+    "cityToken": "v_novgorod",
+    "prefabUid": "3d3e424008ca0001",
+    "nodeUid": "6258b05ba4864599"
+  },
+  {
+    "uid": "6258b05bfe864593",
+    "type": 6,
+    "x": 63698.315745507556,
+    "y": -51384.129387159315,
+    "token": "eskadra",
+    "cityToken": "v_novgorod",
+    "prefabUid": "3d3e41b8688a0001",
+    "nodeUid": "6258b05959864592"
+  },
+  {
+    "uid": "6258b058420625f6",
+    "type": 6,
+    "x": 61515.0082960968,
+    "y": -54820.64330078493,
+    "token": "nch_ru",
+    "cityToken": "petersburg",
+    "prefabUid": "29676ff8400d02e8",
+    "nodeUid": "6258b05af88625f5"
+  },
+  {
+    "uid": "6258b058e80625ff",
+    "type": 6,
+    "x": 61596.46298810911,
+    "y": -55014.02297567257,
+    "token": "daf_dlr",
+    "cityToken": "petersburg",
+    "prefabUid": "29676ff8e80d0299",
+    "nodeUid": "6258b058fa0625fe"
+  },
+  {
+    "uid": "6258b058c7061e39",
+    "type": 6,
+    "x": 61599.00531185505,
+    "y": -57274.72614810099,
+    "token": "ika_ru",
+    "cityToken": "petersburg",
+    "prefabUid": "250eeb209bc60001",
+    "nodeUid": "6258b05a5d061e38"
+  },
+  {
+    "uid": "6258b05a38061e74",
+    "type": 6,
+    "x": 62671.63587756529,
+    "y": -57624.80486353757,
+    "token": "zelenye",
+    "cityToken": "petersburg",
+    "prefabUid": "2514dd081a460001",
+    "nodeUid": "6258b058ab061e73"
+  },
+  {
+    "uid": "6258b05aa6061e6c",
+    "type": 6,
+    "x": 63761.13535087534,
+    "y": -58231.69114743907,
+    "token": "fintyre_ru",
+    "cityToken": "petersburg",
+    "prefabUid": "2514c580bc060001",
+    "nodeUid": "6258b059d4861e6b"
+  },
+  {
+    "uid": "6258b05b4e062627",
+    "type": 6,
+    "x": 62437.524195016624,
+    "y": -57836.18253171924,
+    "token": "radus_ru",
+    "cityToken": "petersburg",
+    "prefabUid": "299c497cd0460001",
+    "nodeUid": "6258b05959862626"
+  },
+  {
+    "uid": "6258b05b51861ebc",
+    "type": 6,
+    "x": 61061.54115646767,
+    "y": -56641.38134778566,
+    "token": "blt_ru",
+    "cityToken": "petersburg",
+    "prefabUid": "25348e9c2d460001",
+    "nodeUid": "6258b05879861ebb"
+  },
+  {
+    "uid": "6258b0582f064495",
+    "type": 6,
+    "x": 65867.57246661402,
+    "y": -59573.48517035455,
+    "token": "pk_medved_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3d2903a4df5c0001",
+    "nodeUid": "6258b05913064494"
+  },
+  {
+    "uid": "6258b058480644c0",
+    "type": 6,
+    "x": 66115.75252215304,
+    "y": -58457.44552148931,
+    "token": "suprema_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3d2d731c215c0001",
+    "nodeUid": "6258b058390644bf"
+  },
+  {
+    "uid": "6258b05917063d20",
+    "type": 6,
+    "x": 65996.3214224159,
+    "y": -57274.22081276945,
+    "token": "novoneft",
+    "cityToken": "kirishi",
+    "prefabUid": "3ab0ab8ceaa50001",
+    "nodeUid": "6258b05a80063d1f"
+  },
+  {
+    "uid": "6258b059c80646fd",
+    "type": 6,
+    "x": 64583.63072074451,
+    "y": -56649.90970810513,
+    "token": "vsk",
+    "cityToken": "kirishi",
+    "prefabUid": "3de08244c1560001",
+    "nodeUid": "6258b05bd28646fc"
+  },
+  {
+    "uid": "6258b05a3a064a5d",
+    "type": 6,
+    "x": 65864.367286077,
+    "y": -56103.874180195,
+    "token": "snl",
+    "cityToken": "kirishi",
+    "prefabUid": "420fbba859560543",
+    "nodeUid": "6258b05a11864a5c"
+  },
+  {
+    "uid": "6258b05a6386449e",
+    "type": 6,
+    "x": 65094.67646766843,
+    "y": -58526.636931683766,
+    "token": "ns_oil_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3d2908c06d1c0001",
+    "nodeUid": "6258b05a7806449d"
+  },
+  {
+    "uid": "6258b05a928644bd",
+    "type": 6,
+    "x": 65969.77724612407,
+    "y": -58629.88165225497,
+    "token": "domdepo_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3d2d6a2c42dc0001",
+    "nodeUid": "6258b059ae0644bc"
+  },
+  {
+    "uid": "6258b05b10064493",
+    "type": 6,
+    "x": 65988.12761286662,
+    "y": -59615.134980342096,
+    "token": "baltomors_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3d28fa88081c0001",
+    "nodeUid": "6258b05a29064492"
+  },
+  {
+    "uid": "6258b05b1a864488",
+    "type": 6,
+    "x": 65851.89502969026,
+    "y": -59767.0505855932,
+    "token": "finist",
+    "cityToken": "volkhov",
+    "prefabUid": "3d28a43897dc0001",
+    "nodeUid": "6258b05849064487"
+  },
+  {
+    "uid": "6258b05b4c064734",
+    "type": 6,
+    "x": 66130.85960049211,
+    "y": -58657.586401389046,
+    "token": "ns_chem_ru",
+    "cityToken": "volkhov",
+    "prefabUid": "3e0acc7cec160001",
+    "nodeUid": "6258b05b62864733"
+  },
+  {
+    "uid": "6258b05bb9063d12",
+    "type": 6,
+    "x": 65561.44609873254,
+    "y": -57030.414531448296,
+    "token": "radus_ru",
+    "cityToken": "kirishi",
+    "prefabUid": "3ab0aa64b4250001",
+    "nodeUid": "6258b05b59063d11"
+  },
+  {
+    "uid": "6258b05b8e065062",
+    "type": 6,
+    "x": -3901.9568051448164,
+    "y": 10008.078036098097,
+    "token": "bcp",
+    "cityToken": "stuttgart",
+    "prefabUid": "49cdd6b49e0f1210",
+    "nodeUid": "6258b05a4c065061"
+  },
+  {
+    "uid": "6258b05bc9865055",
+    "type": 6,
+    "x": -3760.938502227361,
+    "y": 10178.165831975966,
+    "token": "stokes",
+    "cityToken": "stuttgart",
+    "prefabUid": "49cdd6b47ecf1550",
+    "nodeUid": "6258b05ab7865054"
+  },
+  {
+    "uid": "6258b0582706037c",
+    "type": 6,
+    "x": -1344.1306435361846,
+    "y": 27990.422453640018,
+    "token": "euroacres",
+    "cityToken": "verona",
+    "prefabUid": "2935de67507c64",
+    "nodeUid": "6258b0596686037b"
+  },
+  {
+    "uid": "6258b058d3060827",
+    "type": 6,
+    "x": -342.0257887840271,
+    "y": 29604.023780822754,
+    "token": "bcp",
+    "cityToken": "verona",
+    "prefabUid": "2935dee6c07be7",
+    "nodeUid": "6258b05971860826"
+  },
+  {
+    "uid": "6258b05ab7061b91",
+    "type": 6,
+    "x": -473.6806825827706,
+    "y": 31441.45531543335,
+    "token": "ini",
+    "cityToken": "suzzara",
+    "prefabUid": "7a0af85ecbb0001",
+    "nodeUid": "6258b05b10061b90"
+  },
+  {
+    "uid": "6258b05b128606c4",
+    "type": 6,
+    "x": -155.7070484161377,
+    "y": 29581.00544345379,
+    "token": "posped",
+    "cityToken": "verona",
+    "prefabUid": "2935dec6007b9e",
+    "nodeUid": "6258b059780606c3"
+  },
+  {
+    "uid": "6258b05b438602ed",
+    "type": 6,
+    "x": -29.26332473754883,
+    "y": 29553.809841156006,
+    "token": "kaarfor",
+    "cityToken": "verona",
+    "prefabUid": "2935de58c07b98",
+    "nodeUid": "6258b0596b8602ec"
+  },
+  {
+    "uid": "6258b058360667e9",
+    "type": 6,
+    "x": -3479.5981500449684,
+    "y": -3867.131836708039,
+    "token": "transinet",
+    "cityToken": "kassel",
+    "prefabUid": "54ce3601ef8f276e",
+    "nodeUid": "6258b05b1f0667e8"
+  },
+  {
+    "uid": "6258b058bb866800",
+    "type": 6,
+    "x": -2084.772146698158,
+    "y": -3242.2804011412713,
+    "token": "tradeaux",
+    "cityToken": "kassel",
+    "prefabUid": "54ce3603e38f0e79",
+    "nodeUid": "6258b058c40667ff"
+  },
+  {
+    "uid": "6258b05b488667dc",
+    "type": 6,
+    "x": -3335.555556653372,
+    "y": -3973.661595384009,
+    "token": "ai",
+    "cityToken": "kassel",
+    "prefabUid": "54ce3600ef8f0471",
+    "nodeUid": "6258b05a3d0667db"
+  },
+  {
+    "uid": "6258b05b950667d0",
+    "type": 6,
+    "x": -1969.1522096876097,
+    "y": -3199.9675703446965,
+    "token": "eurogoodies",
+    "cityToken": "kassel",
+    "prefabUid": "54ce3600138f0d4d",
+    "nodeUid": "6258b05baa0667cf"
+  },
+  {
+    "uid": "6258b05bc28667d8",
+    "type": 6,
+    "x": -2345.4072177525386,
+    "y": -3350.2140491853697,
+    "token": "kaarfor",
+    "cityToken": "kassel",
+    "prefabUid": "54ce3600ca0f1450",
+    "nodeUid": "6258b0593b8667d7"
+  },
+  {
+    "uid": "6258b05800064e95",
+    "type": 6,
+    "x": -913.0994154273726,
+    "y": -9951.38365859648,
+    "token": "sanbuild_cem",
+    "cityToken": "hannover",
+    "prefabUid": "45f875f099ec0001",
+    "nodeUid": "6258b0588d864e94"
+  },
+  {
+    "uid": "6258b058bf064e38",
+    "type": 6,
+    "x": -2228.1373554390466,
+    "y": -9959.495807994592,
+    "token": "fcp",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b0482c28bb",
+    "nodeUid": "6258b05aac864e37"
+  },
+  {
+    "uid": "6258b059c1064e55",
+    "type": 6,
+    "x": -2291.9363965282582,
+    "y": -8039.568634969689,
+    "token": "han_expo",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b06c2c2df6",
+    "nodeUid": "6258b05bd6064e54"
+  },
+  {
+    "uid": "6258b059ea864e44",
+    "type": 6,
+    "x": -589.3280316558707,
+    "y": -9272.233023696484,
+    "token": "tradeaux",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b04dac179f",
+    "nodeUid": "6258b05a22064e43"
+  },
+  {
+    "uid": "6258b05a25864e2f",
+    "type": 6,
+    "x": -2837.125646536277,
+    "y": -9938.933042277144,
+    "token": "ai",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b0412c3c4c",
+    "nodeUid": "6258b05a3e064e2e"
+  },
+  {
+    "uid": "6258b05b46864e71",
+    "type": 6,
+    "x": -1244.1437936865361,
+    "y": -10340.60965347436,
+    "token": "scania_dlr",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b0c3ec352d",
+    "nodeUid": "6258b0587c864e70"
+  },
+  {
+    "uid": "6258b05be9864e61",
+    "type": 6,
+    "x": -599.9362415228946,
+    "y": -10066.188888033827,
+    "token": "quarry",
+    "cityToken": "hannover",
+    "prefabUid": "456b66b0862c0e6b",
+    "nodeUid": "6258b05b07864e60"
+  },
+  {
+    "uid": "6258b0589c865bf8",
+    "type": 6,
+    "x": -1321.9253006066567,
+    "y": -15924.412346683279,
+    "token": "ns_oil",
+    "cityToken": "hamburg",
+    "prefabUid": "4cd14de4e72604c0",
+    "nodeUid": "6258b05946865bf7"
+  },
+  {
+    "uid": "6258b05a8486678f",
+    "type": 6,
+    "x": -2700.659538007463,
+    "y": -13241.340445176857,
+    "token": "euroacres",
+    "cityToken": "bremen",
+    "prefabUid": "54ce1586cf0f0ae2",
+    "nodeUid": "6258b05ae206678e"
+  },
+  {
+    "uid": "6258b05852065b04",
+    "type": 6,
+    "x": -2365.174275729329,
+    "y": -16357.941205814797,
+    "token": "cont_port",
+    "cityToken": "hamburg",
+    "prefabUid": "4cd14de4056608f2",
+    "nodeUid": "6258b059bb865b03"
+  },
+  {
+    "uid": "6258b05920065c14",
+    "type": 6,
+    "x": -2675.8513731274793,
+    "y": -16530.603748946327,
+    "token": "rt_log",
+    "cityToken": "hamburg",
+    "prefabUid": "4cd14de4f5e60455",
+    "nodeUid": "6258b0590d065c13"
+  },
+  {
+    "uid": "6258b05a8f865b48",
+    "type": 6,
+    "x": -1045.5783194548035,
+    "y": -16606.74891985912,
+    "token": "ai",
+    "cityToken": "hamburg",
+    "prefabUid": "4cd14de465a604b7",
+    "nodeUid": "6258b05908865b47"
+  },
+  {
+    "uid": "6258b05b1e065bcc",
+    "type": 6,
+    "x": -1233.4383259913827,
+    "y": -16521.62490693039,
+    "token": "dfh",
+    "cityToken": "hamburg",
+    "prefabUid": "4cd14de4dce6035a",
+    "nodeUid": "6258b05aa9065bcb"
+  },
+  {
+    "uid": "6258b058bd0650a7",
+    "type": 6,
+    "x": -6696.426082372654,
+    "y": 1779.335506509014,
+    "token": "transinet",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de42acf2338",
+    "nodeUid": "6258b05ac28650a6"
+  },
+  {
+    "uid": "6258b058ed0650e3",
+    "type": 6,
+    "x": -6372.403377005609,
+    "y": 2821.895144757189,
+    "token": "sanbuild_cem",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de4b98f1560",
+    "nodeUid": "6258b05b878650e2"
+  },
+  {
+    "uid": "6258b059cc8650bc",
+    "type": 6,
+    "x": -5215.966184258662,
+    "y": 2645.559487611693,
+    "token": "domdepo",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de43f0f18c9",
+    "nodeUid": "6258b05bc70650bb"
+  },
+  {
+    "uid": "6258b059f98650ed",
+    "type": 6,
+    "x": -5540.644140694136,
+    "y": 3206.3746739000185,
+    "token": "ns_oil",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de4c24f2e08",
+    "nodeUid": "6258b0599b0650ec"
+  },
+  {
+    "uid": "6258b05a050650d3",
+    "type": 6,
+    "x": -6534.698678710248,
+    "y": 1723.624709878923,
+    "token": "ika_bohag",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de4828f0066",
+    "nodeUid": "6258b058998650d2"
+  },
+  {
+    "uid": "6258b05a6a06509b",
+    "type": 6,
+    "x": -5300.181194459609,
+    "y": 2871.8146124850396,
+    "token": "lkwlog",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de4160f1db5",
+    "nodeUid": "6258b0584806509a"
+  },
+  {
+    "uid": "6258b05bba8650af",
+    "type": 6,
+    "x": -7788.040068240374,
+    "y": 3174.548040720846,
+    "token": "wgcc",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de42c4f049e",
+    "nodeUid": "6258b05a758650ae"
+  },
+  {
+    "uid": "6258b0583e066d3e",
+    "type": 6,
+    "x": -6306.428652834195,
+    "y": 7558.342736067939,
+    "token": "tree_et",
+    "cityToken": "mannheim",
+    "prefabUid": "573d1a1e4f2c167a",
+    "nodeUid": "6258b05a15866d3d"
+  },
+  {
+    "uid": "6258b058bf066d54",
+    "type": 6,
+    "x": -7886.184504096565,
+    "y": 6793.999762916543,
+    "token": "sanbuild_hms",
+    "cityToken": "mannheim",
+    "prefabUid": "573d1a1ff32c1c9a",
+    "nodeUid": "6258b05999066d53"
+  },
+  {
+    "uid": "6258b0595b866d27",
+    "type": 6,
+    "x": -7868.658285596884,
+    "y": 6663.20108900567,
+    "token": "transinet",
+    "cityToken": "mannheim",
+    "prefabUid": "573d1a1dd7ac2e36",
+    "nodeUid": "6258b05bae866d26"
+  },
+  {
+    "uid": "6258b059c6066d4a",
+    "type": 6,
+    "x": -5359.836203173861,
+    "y": 7896.021087783288,
+    "token": "quarry",
+    "cityToken": "mannheim",
+    "prefabUid": "573d1a1f042c1642",
+    "nodeUid": "6258b05b7b866d49"
+  },
+  {
+    "uid": "6258b059cf065081",
+    "type": 6,
+    "x": -4648.14489513494,
+    "y": 11648.007107048643,
+    "token": "fle",
+    "cityToken": "stuttgart",
+    "prefabUid": "49cdd6b4f80f2eb0",
+    "nodeUid": "6258b05b66865080"
+  },
+  {
+    "uid": "6258b05bd5865073",
+    "type": 6,
+    "x": -4660.96001401074,
+    "y": 9685.591750884962,
+    "token": "sanbuild_bas",
+    "cityToken": "stuttgart",
+    "prefabUid": "49cdd6b4d7cf096a",
+    "nodeUid": "6258b05b6c065072"
+  },
+  {
+    "uid": "6258b05bea865f8e",
+    "type": 6,
+    "x": -4754.617150068511,
+    "y": 21013.803522166018,
+    "token": "quarry",
+    "cityToken": "zurich",
+    "prefabUid": "4e41131c214f0254",
+    "nodeUid": "6258b05904865f8d"
+  },
+  {
+    "uid": "6258b05b88861bbd",
+    "type": 6,
+    "x": -7338.213210172217,
+    "y": 27616.755337005623,
+    "token": "spinelli",
+    "cityToken": "milano",
+    "prefabUid": "7a9d40c7b5b0011",
+    "nodeUid": "6258b05a0e861bbc"
+  },
+  {
+    "uid": "6258b058ad0618ac",
+    "type": 6,
+    "x": -6433.871747579154,
+    "y": 29182.030106337003,
+    "token": "cargotras",
+    "cityToken": "milano",
+    "prefabUid": "76cf21a09c60001",
+    "nodeUid": "6258b05bcd8618ab"
+  },
+  {
+    "uid": "6258b059e8061894",
+    "type": 6,
+    "x": -4930.186968548323,
+    "y": 29475.20479087103,
+    "token": "aci",
+    "cityToken": "milano",
+    "prefabUid": "76ce00584a60001",
+    "nodeUid": "6258b05b1c861893"
+  },
+  {
+    "uid": "6258b05a32861b4f",
+    "type": 6,
+    "x": -5734.337240412176,
+    "y": 29146.361441244688,
+    "token": "scania_dlr",
+    "cityToken": "milano",
+    "prefabUid": "78a377039e50052",
+    "nodeUid": "6258b059ba861b4e"
+  },
+  {
+    "uid": "6258b05a57061994",
+    "type": 6,
+    "x": -7519.049834728822,
+    "y": 29583.27611816152,
+    "token": "cesare_smar",
+    "cityToken": "milano",
+    "prefabUid": "777b29ddb260001",
+    "nodeUid": "6258b0580c861993"
+  },
+  {
+    "uid": "6258b05b0e8618b6",
+    "type": 6,
+    "x": -7558.684587797345,
+    "y": 29920.813072006116,
+    "token": "ika_bohag",
+    "cityToken": "milano",
+    "prefabUid": "76d21e06b660001",
+    "nodeUid": "6258b05a778618b5"
+  },
+  {
+    "uid": "6258b059f10619de",
+    "type": 6,
+    "x": -4556.234544940967,
+    "y": 32454.755679405138,
+    "token": "piac",
+    "cityToken": "parma",
+    "prefabUid": "7794a8e98bb0001",
+    "nodeUid": "6258b05b2a8619dd"
+  },
+  {
+    "uid": "6258b0586f862b8e",
+    "type": 6,
+    "x": -6631.2659711504,
+    "y": 55110.687989566904,
+    "token": "exomar",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fca1c76870001",
+    "nodeUid": "6258b05826862b8d"
+  },
+  {
+    "uid": "6258b058d2062b83",
+    "type": 6,
+    "x": -6533.504928136593,
+    "y": 55440.419187938314,
+    "token": "c_navale",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fc7a852c70000",
+    "nodeUid": "6258b05bba862b82"
+  },
+  {
+    "uid": "6258b059c2862b9f",
+    "type": 6,
+    "x": -7195.037501142424,
+    "y": 55327.430469074614,
+    "token": "cargotras",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fca80e8c70001",
+    "nodeUid": "6258b058fa062b9e"
+  },
+  {
+    "uid": "6258b05866066851",
+    "type": 6,
+    "x": -7502.2555590297,
+    "y": -10024.515292356999,
+    "token": "euroacres",
+    "cityToken": "osnabruck",
+    "prefabUid": "54ce5d90798f1160",
+    "nodeUid": "6258b0591d866850"
+  },
+  {
+    "uid": "6258b05a8406686f",
+    "type": 6,
+    "x": -7669.805712347028,
+    "y": -9480.308922939967,
+    "token": "itcc",
+    "cityToken": "osnabruck",
+    "prefabUid": "54ce5d92d40f127c",
+    "nodeUid": "6258b05b3c06686e"
+  },
+  {
+    "uid": "6258b059f6866786",
+    "type": 6,
+    "x": -5591.181375948031,
+    "y": -13797.796169158843,
+    "token": "shuttle",
+    "cityToken": "bremen",
+    "prefabUid": "54ce15850d0f0039",
+    "nodeUid": "6258b05b6e866785"
+  },
+  {
+    "uid": "6258b05a520667b2",
+    "type": 6,
+    "x": -4421.036143311005,
+    "y": -14019.000835355488,
+    "token": "ai",
+    "cityToken": "bremen",
+    "prefabUid": "54ce158a948f03c8",
+    "nodeUid": "6258b059118667b1"
+  },
+  {
+    "uid": "6258b05ab6866791",
+    "type": 6,
+    "x": -5615.10633385676,
+    "y": -14438.54729022261,
+    "token": "dfh",
+    "cityToken": "bremen",
+    "prefabUid": "54ce1587120f0231",
+    "nodeUid": "6258b05ac3866790"
+  },
+  {
+    "uid": "6258b0591d86679f",
+    "type": 6,
+    "x": -4909.753931538566,
+    "y": -16864.983326059628,
+    "token": "tdc_auto",
+    "cityToken": "bremen",
+    "prefabUid": "54ce1589ac8f202c",
+    "nodeUid": "6258b0587986679e"
+  },
+  {
+    "uid": "6258b05bee8667bf",
+    "type": 6,
+    "x": -5452.386945109436,
+    "y": -17113.48412182113,
+    "token": "cont_port",
+    "cityToken": "bremen",
+    "prefabUid": "54ce158bb28f1a68",
+    "nodeUid": "6258b05ad08667be"
+  },
+  {
+    "uid": "6258b05b14065091",
+    "type": 6,
+    "x": -8618.591744056455,
+    "y": 3285.8950654593914,
+    "token": "fle",
+    "cityToken": "frankfurt",
+    "prefabUid": "49ce0de4020f0625",
+    "nodeUid": "6258b0597e065090"
+  },
+  {
+    "uid": "6258b05a95866d2f",
+    "type": 6,
+    "x": -8193.469402313232,
+    "y": 5233.773438680222,
+    "token": "wgcc",
+    "cityToken": "mannheim",
+    "prefabUid": "573d1a1e27ac13f0",
+    "nodeUid": "6258b05bc6866d2e"
+  },
+  {
+    "uid": "6258b0595f86024c",
+    "type": 6,
+    "x": -10889.143172886905,
+    "y": 11453.703809322666,
+    "token": "posped",
+    "cityToken": "strasbourg",
+    "prefabUid": "2935de47c043ee",
+    "nodeUid": "6258b05a8186024b"
+  },
+  {
+    "uid": "6258b059d28603aa",
+    "type": 6,
+    "x": -11129.079556066405,
+    "y": 11546.330556092817,
+    "token": "kaarfor",
+    "cityToken": "strasbourg",
+    "prefabUid": "2935de6bc04423",
+    "nodeUid": "6258b059cf0603a9"
+  },
+  {
+    "uid": "6258b05a0a860430",
+    "type": 6,
+    "x": -10861.28928533357,
+    "y": 11535.02842667002,
+    "token": "wgcc",
+    "cityToken": "strasbourg",
+    "prefabUid": "2935de7d304420",
+    "nodeUid": "6258b0597506042f"
+  },
+  {
+    "uid": "6258b05a6b060428",
+    "type": 6,
+    "x": -10937.666004117566,
+    "y": 11547.385202146474,
+    "token": "trameri",
+    "cityToken": "strasbourg",
+    "prefabUid": "2935de7b8043f1",
+    "nodeUid": "6258b0596e860427"
+  },
+  {
+    "uid": "6258b05b4f065fa3",
+    "type": 6,
+    "x": -9330.179569885991,
+    "y": 14785.282303377622,
+    "token": "euroacres",
+    "cityToken": "zurich",
+    "prefabUid": "4e411320000f07fa",
+    "nodeUid": "6258b05bf3065fa2"
+  },
+  {
+    "uid": "6258b0599f066023",
+    "type": 6,
+    "x": -8904.849666237353,
+    "y": 17255.153464900483,
+    "token": "kathode",
+    "cityToken": "zurich",
+    "prefabUid": "4e411320654f38c0",
+    "nodeUid": "6258b0583c866022"
+  },
+  {
+    "uid": "6258b05a45865fc0",
+    "type": 6,
+    "x": -9125.616625637655,
+    "y": 18303.691855858153,
+    "token": "rt_log",
+    "cityToken": "zurich",
+    "prefabUid": "4e411320114f56cb",
+    "nodeUid": "6258b05b6a865fbf"
+  },
+  {
+    "uid": "6258b05b76065ff3",
+    "type": 6,
+    "x": -9331.650480310029,
+    "y": 16244.63924392649,
+    "token": "ns_oil",
+    "cityToken": "zurich",
+    "prefabUid": "4e411320414f0f69",
+    "nodeUid": "6258b05a9f065ff2"
+  },
+  {
+    "uid": "6258b05b8006604e",
+    "type": 6,
+    "x": -9545.38574465284,
+    "y": 18505.95772076634,
+    "token": "stokes",
+    "cityToken": "zurich",
+    "prefabUid": "4e411320830f5131",
+    "nodeUid": "6258b058b386604d"
+  },
+  {
+    "uid": "6258b05a740660b9",
+    "type": 6,
+    "x": -11153.557069384955,
+    "y": 23620.168640639833,
+    "token": "euroacres",
+    "cityToken": "bern",
+    "prefabUid": "4e411324190f05f8",
+    "nodeUid": "6258b05b2a8660b8"
+  },
+  {
+    "uid": "6258b05bff8660c8",
+    "type": 6,
+    "x": -11780.167529318956,
+    "y": 20997.94548810474,
+    "token": "sanbuilders",
+    "cityToken": "bern",
+    "prefabUid": "4e4113241d8f2220",
+    "nodeUid": "6258b05a9f0660c7"
+  },
+  {
+    "uid": "6258b0582b061c21",
+    "type": 6,
+    "x": -9119.147871431014,
+    "y": 28361.464799107805,
+    "token": "libellula",
+    "cityToken": "milano",
+    "prefabUid": "80df536f4e50000",
+    "nodeUid": "6258b05bd2061c20"
+  },
+  {
+    "uid": "6258b0594e061c2b",
+    "type": 6,
+    "x": -8467.8191669745,
+    "y": 28887.617713828025,
+    "token": "tesore_gust",
+    "cityToken": "milano",
+    "prefabUid": "80f42d06a050000",
+    "nodeUid": "6258b05899061c2a"
+  },
+  {
+    "uid": "6258b05846061a4a",
+    "type": 6,
+    "x": -8536.479653258699,
+    "y": 35295.48573257327,
+    "token": "costruzi_hal",
+    "cityToken": "genova",
+    "prefabUid": "77fb48564e60001",
+    "nodeUid": "6258b05a1e061a49"
+  },
+  {
+    "uid": "6258b05910861a61",
+    "type": 6,
+    "x": -9052.808074725332,
+    "y": 35090.945016513426,
+    "token": "aci",
+    "cityToken": "genova",
+    "prefabUid": "77fbdeb74960001",
+    "nodeUid": "6258b05986861a60"
+  },
+  {
+    "uid": "6258b059b5861a4f",
+    "type": 6,
+    "x": -8293.41089311425,
+    "y": 35318.95626423882,
+    "token": "cont_port_it",
+    "cityToken": "genova",
+    "prefabUid": "77fb4bf8be60001",
+    "nodeUid": "6258b05a99061a4e"
+  },
+  {
+    "uid": "6258b05a7e0618ed",
+    "type": 6,
+    "x": -9169.077077339463,
+    "y": 35128.26089058785,
+    "token": "marina",
+    "cityToken": "genova",
+    "prefabUid": "76e99805c5b010b",
+    "nodeUid": "6258b05a928618ec"
+  },
+  {
+    "uid": "6258b05ba8061a58",
+    "type": 6,
+    "x": -8254.127659247313,
+    "y": 35261.50688116408,
+    "token": "tras_med",
+    "cityToken": "genova",
+    "prefabUid": "77fb4ecc3e60001",
+    "nodeUid": "6258b05a46861a57"
+  },
+  {
+    "uid": "6258b05817862b67",
+    "type": 6,
+    "x": -8215.232828975222,
+    "y": 53164.583006090616,
+    "token": "marina",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fbc340c070001",
+    "nodeUid": "6258b05b13862b66"
+  },
+  {
+    "uid": "6258b05858862bab",
+    "type": 6,
+    "x": -10962.412464477395,
+    "y": 55448.913476569745,
+    "token": "te_logistica",
+    "cityToken": "sassari",
+    "prefabUid": "2c5447bc84c70000",
+    "nodeUid": "6258b058fb062baa"
+  },
+  {
+    "uid": "6258b05944862b4f",
+    "type": 6,
+    "x": -11399.423143195887,
+    "y": 55227.750226478456,
+    "token": "cesare_smar",
+    "cityToken": "sassari",
+    "prefabUid": "2c4fafa063c70001",
+    "nodeUid": "6258b05a4b862b4e"
+  },
+  {
+    "uid": "6258b05965863083",
+    "type": 6,
+    "x": -8552.49121616637,
+    "y": 52187.49952168603,
+    "token": "marina",
+    "cityToken": "bonifacio",
+    "prefabUid": "2f99e81868475f7f",
+    "nodeUid": "6258b0586f063082"
+  },
+  {
+    "uid": "6258b05a12062bb7",
+    "type": 6,
+    "x": -10747.892829213682,
+    "y": 55398.216883261215,
+    "token": "costruzi_hal",
+    "cityToken": "sassari",
+    "prefabUid": "2c544a240f470001",
+    "nodeUid": "6258b0586b862bb6"
+  },
+  {
+    "uid": "6258b05a34062bc3",
+    "type": 6,
+    "x": -11233.510651909717,
+    "y": 55473.991230949934,
+    "token": "cargotras",
+    "cityToken": "sassari",
+    "prefabUid": "2c544f786f070001",
+    "nodeUid": "6258b05858062bc2"
+  },
+  {
+    "uid": "6258b05901065e68",
+    "type": 6,
+    "x": -11716.437126546072,
+    "y": -1927.9296043536385,
+    "token": "lkwlog",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164450f2554",
+    "nodeUid": "6258b05be1065e67"
+  },
+  {
+    "uid": "6258b05aff065ece",
+    "type": 6,
+    "x": -11517.313973985709,
+    "y": -1863.8137072290635,
+    "token": "rt_log",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164f68f2515",
+    "nodeUid": "6258b05b71865ecd"
+  },
+  {
+    "uid": "6258b05bb8065e4e",
+    "type": 6,
+    "x": -11887.761326254531,
+    "y": -2042.6900670505424,
+    "token": "eurogoodies",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164090f25fd",
+    "nodeUid": "6258b05911065e4d"
+  },
+  {
+    "uid": "6258b058d6065f12",
+    "type": 6,
+    "x": -11079.3162334981,
+    "y": -6980.120532144254,
+    "token": "lkwlog",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e168a1cf21db",
+    "nodeUid": "6258b05a96065f11"
+  },
+  {
+    "uid": "6258b0597f865f47",
+    "type": 6,
+    "x": -10652.420215134072,
+    "y": -7373.058528943512,
+    "token": "ika_bohag",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e168c54f2292",
+    "nodeUid": "6258b05b49865f46"
+  },
+  {
+    "uid": "6258b05a5f865e65",
+    "type": 6,
+    "x": -10647.061976225881,
+    "y": -5841.570003784105,
+    "token": "eurogoodies",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e16442cf3aa3",
+    "nodeUid": "6258b05b73065e64"
+  },
+  {
+    "uid": "6258b05a60065f10",
+    "type": 6,
+    "x": -10743.418387238025,
+    "y": -6489.42828121654,
+    "token": "itcc",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e168980f23bf",
+    "nodeUid": "6258b05b69065f0f"
+  },
+  {
+    "uid": "6258b05b9e065f25",
+    "type": 6,
+    "x": -10782.741417353329,
+    "y": -6924.84431823147,
+    "token": "sanbuild_cem",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e168a60f232b",
+    "nodeUid": "6258b05a99865f24"
+  },
+  {
+    "uid": "6258b05bca865f73",
+    "type": 6,
+    "x": -10930.868328546592,
+    "y": -6900.172310104422,
+    "token": "steinbr_str",
+    "cityToken": "dortmund",
+    "prefabUid": "4e20e168e48f2329",
+    "nodeUid": "6258b05b1f865f72"
+  },
+  {
+    "uid": "6258b0595f866871",
+    "type": 6,
+    "x": -8213.763374110116,
+    "y": -9630.156123021487,
+    "token": "itcc_scrap",
+    "cityToken": "osnabruck",
+    "prefabUid": "54ce5d92fc0f112d",
+    "nodeUid": "6258b05b65866870"
+  },
+  {
+    "uid": "6258b0596d866857",
+    "type": 6,
+    "x": -8141.014648506162,
+    "y": -10215.266393187927,
+    "token": "lkwlog",
+    "cityToken": "osnabruck",
+    "prefabUid": "54ce5d92590f081f",
+    "nodeUid": "6258b058fc866856"
+  },
+  {
+    "uid": "6258b05a97064e12",
+    "type": 6,
+    "x": -8940.70118664169,
+    "y": -12835.882111329442,
+    "token": "krone",
+    "cityToken": "werlte",
+    "prefabUid": "456b25700d910126",
+    "nodeUid": "6258b05b24064e11"
+  },
+  {
+    "uid": "6258b05a9b064e17",
+    "type": 6,
+    "x": -9336.647892610523,
+    "y": -12542.961433226197,
+    "token": "krone_t",
+    "cityToken": "werlte",
+    "prefabUid": "456b2570df1101d8",
+    "nodeUid": "6258b058c4864e16"
+  },
+  {
+    "uid": "6258b05bd8866d6c",
+    "type": 6,
+    "x": -12033.968012087082,
+    "y": -15315.621386455461,
+    "token": "stokes",
+    "cityToken": "groningen",
+    "prefabUid": "574dc28c381100e5",
+    "nodeUid": "6258b05b48066d6b"
+  },
+  {
+    "uid": "6258b059db866e1a",
+    "type": 6,
+    "x": -15910.185488490262,
+    "y": 3735.958729128166,
+    "token": "sanbuild_hal",
+    "cityToken": "luxembourg",
+    "prefabUid": "574ddfaa369101c4",
+    "nodeUid": "6258b0587b066e19"
+  },
+  {
+    "uid": "6258b0594b86050e",
+    "type": 6,
+    "x": -14590.828588052842,
+    "y": 13437.183707753906,
+    "token": "quarry",
+    "cityToken": "strasbourg",
+    "prefabUid": "2935de95505f2d",
+    "nodeUid": "6258b05af906050d"
+  },
+  {
+    "uid": "6258b0592106606d",
+    "type": 6,
+    "x": -13896.661036258101,
+    "y": 19890.811580020836,
+    "token": "charmey",
+    "cityToken": "bern",
+    "prefabUid": "4e411320b9cf687e",
+    "nodeUid": "6258b058d906606c"
+  },
+  {
+    "uid": "6258b05b1f866046",
+    "type": 6,
+    "x": -13634.898372113763,
+    "y": 19884.39838976679,
+    "token": "sellplan",
+    "cityToken": "bern",
+    "prefabUid": "4e4113207bcf6a7b",
+    "nodeUid": "6258b05b18066045"
+  },
+  {
+    "uid": "6258b05aa986605a",
+    "type": 6,
+    "x": -12682.791971298866,
+    "y": 20047.367168757977,
+    "token": "rt_log",
+    "cityToken": "bern",
+    "prefabUid": "4e411320a68f6cde",
+    "nodeUid": "6258b05ace066059"
+  },
+  {
+    "uid": "6258b05ae30660d8",
+    "type": 6,
+    "x": -13170.612593894004,
+    "y": 22698.683845383428,
+    "token": "tree_et",
+    "cityToken": "bern",
+    "prefabUid": "4e4113243e0f34c2",
+    "nodeUid": "6258b05ae30660d7"
+  },
+  {
+    "uid": "6258b058db865fcd",
+    "type": 6,
+    "x": -12301.85427555238,
+    "y": 29352.98996909182,
+    "token": "euroacres",
+    "cityToken": "torino",
+    "prefabUid": "4e4113201a4fc025",
+    "nodeUid": "6258b05b7e865fcc"
+  },
+  {
+    "uid": "6258b058ee060881",
+    "type": 6,
+    "x": -12974.68324890329,
+    "y": 31048.81485384043,
+    "token": "fcp",
+    "cityToken": "torino",
+    "prefabUid": "2935def1007045",
+    "nodeUid": "6258b05983060880"
+  },
+  {
+    "uid": "6258b05920060496",
+    "type": 6,
+    "x": -12741.622699737549,
+    "y": 31215.415309906006,
+    "token": "sellplan",
+    "cityToken": "torino",
+    "prefabUid": "2935de87d07048",
+    "nodeUid": "6258b058ee060495"
+  },
+  {
+    "uid": "6258b0594206026f",
+    "type": 6,
+    "x": -12960.45266866684,
+    "y": 31169.504943847656,
+    "token": "transinet",
+    "cityToken": "torino",
+    "prefabUid": "2935de49207042",
+    "nodeUid": "6258b05ad186026e"
+  },
+  {
+    "uid": "6258b058b3062c9b",
+    "type": 6,
+    "x": -12379.317603171341,
+    "y": 54679.53633993584,
+    "token": "eolo_lines",
+    "cityToken": "sassari",
+    "prefabUid": "2c93c278ecc70001",
+    "nodeUid": "6258b058e4062c9a"
+  },
+  {
+    "uid": "6258b0583a065ea9",
+    "type": 6,
+    "x": -14072.9451872569,
+    "y": -3901.107315063541,
+    "token": "fcp",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e164c08f06fb",
+    "nodeUid": "6258b05b84065ea8"
+  },
+  {
+    "uid": "6258b0583a065ef8",
+    "type": 6,
+    "x": -12497.297029389132,
+    "y": -3947.431957581813,
+    "token": "eurogoodies",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e168594f00f6",
+    "nodeUid": "6258b05b76065ef7"
+  },
+  {
+    "uid": "6258b058be865e8c",
+    "type": 6,
+    "x": -12316.256165165816,
+    "y": -1654.8538248300824,
+    "token": "sellplan",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164a14f1f0d",
+    "nodeUid": "6258b05bdb865e8b"
+  },
+  {
+    "uid": "6258b05a1b065ec3",
+    "type": 6,
+    "x": -12502.61160151523,
+    "y": -1555.2022211798883,
+    "token": "itcc_scrap",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164ec8f1b53",
+    "nodeUid": "6258b059f2065ec2"
+  },
+  {
+    "uid": "6258b05b7a065e91",
+    "type": 6,
+    "x": -12165.019373904604,
+    "y": -1772.904340837345,
+    "token": "sanbuild_bas",
+    "cityToken": "koln",
+    "prefabUid": "4e20e164a30f204d",
+    "nodeUid": "6258b058f0865e90"
+  },
+  {
+    "uid": "6258b05985865eef",
+    "type": 6,
+    "x": -13976.179971805146,
+    "y": -5500.57671188473,
+    "token": "fle",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e168588f17eb",
+    "nodeUid": "6258b05a14865eee"
+  },
+  {
+    "uid": "6258b05999865ed7",
+    "type": 6,
+    "x": -13936.480785808124,
+    "y": -7459.38488272106,
+    "token": "cont_port",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e1680b8f0b9e",
+    "nodeUid": "6258b05bd6865ed6"
+  },
+  {
+    "uid": "6258b05a29065e81",
+    "type": 6,
+    "x": -12484.238023852206,
+    "y": -4667.079209181726,
+    "token": "kathode",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e164840f3efd",
+    "nodeUid": "6258b058c0865e80"
+  },
+  {
+    "uid": "6258b05a76865e5e",
+    "type": 6,
+    "x": -13150.925441295552,
+    "y": -4174.3962629724765,
+    "token": "itcc",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e1643d4f4211",
+    "nodeUid": "6258b05ae9865e5d"
+  },
+  {
+    "uid": "6258b05a92065f51",
+    "type": 6,
+    "x": -14065.814431667673,
+    "y": -7560.166648733513,
+    "token": "dfh",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e168d20f0a85",
+    "nodeUid": "6258b0580c865f50"
+  },
+  {
+    "uid": "6258b05ac8865f66",
+    "type": 6,
+    "x": -12444.84152059214,
+    "y": -4070.966868638974,
+    "token": "tradeaux",
+    "cityToken": "dusseldorf",
+    "prefabUid": "4e20e168d80f0095",
+    "nodeUid": "6258b05875865f65"
+  },
+  {
+    "uid": "6258b05b1d065f5f",
+    "type": 6,
+    "x": -14060.861460028136,
+    "y": -6354.402569975219,
+    "token": "cnp",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e168d28f13f2",
+    "nodeUid": "6258b05b05865f5e"
+  },
+  {
+    "uid": "6258b05b30065efb",
+    "type": 6,
+    "x": -14313.097491429704,
+    "y": -6384.468347368932,
+    "token": "lkwlog",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e168718f13eb",
+    "nodeUid": "6258b0588c065efa"
+  },
+  {
+    "uid": "6258b05b42065f36",
+    "type": 6,
+    "x": -14574.22575465125,
+    "y": -7567.727534134361,
+    "token": "kaarfor",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e168aa8f06d5",
+    "nodeUid": "6258b058b5065f35"
+  },
+  {
+    "uid": "6258b05af9065ee8",
+    "type": 6,
+    "x": -14058.274847449977,
+    "y": -8317.983796863808,
+    "token": "itcc",
+    "cityToken": "duisburg",
+    "prefabUid": "4e20e1682c4f1026",
+    "nodeUid": "6258b059a8865ee7"
+  },
+  {
+    "uid": "586a9c967d020001",
+    "type": 6,
+    "x": -13955.04296875,
+    "y": -12356.66796875,
+    "token": "primel",
+    "cityToken": "groningen",
+    "prefabUid": "586907dca6020000",
+    "nodeUid": "586a9c97e2020000"
+  },
+  {
+    "uid": "5daa4cd1001a00b4",
+    "type": 6,
+    "x": -15575.671875,
+    "y": -13407.33984375,
+    "token": "euroacres",
+    "cityToken": "groningen",
+    "prefabUid": "5a44fd57fc910000",
+    "nodeUid": "5daa4cd04a9a01f8"
+  },
+  {
+    "uid": "6258b058c406779e",
+    "type": 6,
+    "x": -12583.659766049857,
+    "y": -15815.48737531491,
+    "token": "ika_bohag",
+    "cityToken": "groningen",
+    "prefabUid": "5fce651756b90001",
+    "nodeUid": "6258b05bab86779d"
+  },
+  {
+    "uid": "6258b05958866d8e",
+    "type": 6,
+    "x": -15672.052579319154,
+    "y": -15650.339811890886,
+    "token": "sanbuild_win",
+    "cityToken": "groningen",
+    "prefabUid": "574dc69815910005",
+    "nodeUid": "6258b059ef866d8d"
+  },
+  {
+    "uid": "6258b05b6106702f",
+    "type": 6,
+    "x": -13903.141422454693,
+    "y": -15741.457425893042,
+    "token": "suikersmij",
+    "cityToken": "groningen",
+    "prefabUid": "58e80be0a42a0002",
+    "nodeUid": "6258b05b6786702e"
+  },
+  {
+    "uid": "6258b05bd3866d87",
+    "type": 6,
+    "x": -12086.306467424933,
+    "y": -15385.750295246386,
+    "token": "eurogoodies",
+    "cityToken": "groningen",
+    "prefabUid": "574dc28eb891022a",
+    "nodeUid": "6258b0587b066d86"
+  },
+  {
+    "uid": "5b221f81ca020001",
+    "type": 6,
+    "x": -17030.4296875,
+    "y": 2760.92578125,
+    "token": "primel",
+    "cityToken": "luxembourg",
+    "prefabUid": "5b221df45a020000",
+    "nodeUid": "5b221f80a4820000"
+  },
+  {
+    "uid": "6258b0584b066f3b",
+    "type": 6,
+    "x": -16031.742694011904,
+    "y": 2954.064523021839,
+    "token": "volvo_dlr",
+    "cityToken": "luxembourg",
+    "prefabUid": "57b151164f380001",
+    "nodeUid": "6258b059f0866f3a"
+  },
+  {
+    "uid": "6258b058ec066e04",
+    "type": 6,
+    "x": -16203.048135196288,
+    "y": 3244.8877713604224,
+    "token": "lkwlog",
+    "cityToken": "luxembourg",
+    "prefabUid": "574ddfa96c910225",
+    "nodeUid": "6258b05876066e03"
+  },
+  {
+    "uid": "6258b0597e066dde",
+    "type": 6,
+    "x": -17099.239765292754,
+    "y": 787.4309688511711,
+    "token": "tree_et",
+    "cityToken": "liege",
+    "prefabUid": "574ddd82079111b3",
+    "nodeUid": "6258b05b67066ddd"
+  },
+  {
+    "uid": "6258b05985866e2d",
+    "type": 6,
+    "x": -16090.483201075547,
+    "y": 3145.571567453386,
+    "token": "itcc",
+    "cityToken": "luxembourg",
+    "prefabUid": "574ddfabe811018a",
+    "nodeUid": "6258b0582f066e2c"
+  },
+  {
+    "uid": "6258b05ab1866e3c",
+    "type": 6,
+    "x": -19710.454412445964,
+    "y": 1418.6076509616264,
+    "token": "quarry",
+    "cityToken": "liege",
+    "prefabUid": "574de6ab8191014c",
+    "nodeUid": "6258b058b2066e3b"
+  },
+  {
+    "uid": "6258b05ad4066e12",
+    "type": 6,
+    "x": -16519.609581935863,
+    "y": 3294.456953603129,
+    "token": "sellplan",
+    "cityToken": "luxembourg",
+    "prefabUid": "574ddfa9a2110921",
+    "nodeUid": "6258b05be7866e11"
+  },
+  {
+    "uid": "6258b058060604fb",
+    "type": 6,
+    "x": -16377.505532421794,
+    "y": 7670.648828347187,
+    "token": "eurogoodies",
+    "cityToken": "metz",
+    "prefabUid": "2935de950063a8",
+    "nodeUid": "6258b0583f8604fa"
+  },
+  {
+    "uid": "6258b0585f0600ad",
+    "type": 6,
+    "x": -16191.251537203789,
+    "y": 7584.230451583862,
+    "token": "posped",
+    "cityToken": "metz",
+    "prefabUid": "2935de136063e1",
+    "nodeUid": "6258b05a280600ac"
+  },
+  {
+    "uid": "6258b05a17861638",
+    "type": 6,
+    "x": -17436.95570489646,
+    "y": 6829.278883995616,
+    "token": "tree_et",
+    "cityToken": "metz",
+    "prefabUid": "6d1577551860001",
+    "nodeUid": "6258b05891861637"
+  },
+  {
+    "uid": "6258b058c3066008",
+    "type": 6,
+    "x": -16302.507708101315,
+    "y": 19770.487318724136,
+    "token": "quarry",
+    "cityToken": "bern",
+    "prefabUid": "4e411320524f5e53",
+    "nodeUid": "6258b05a50066007"
+  },
+  {
+    "uid": "6258b0588a865fbc",
+    "type": 6,
+    "x": -18062.253288495365,
+    "y": 23482.37622409511,
+    "token": "sellplan",
+    "cityToken": "geneve",
+    "prefabUid": "4e4113200d8fab46",
+    "nodeUid": "6258b05901065fbb"
+  },
+  {
+    "uid": "6258b0592d86603c",
+    "type": 6,
+    "x": -18760.912526201213,
+    "y": 23919.664350638875,
+    "token": "kathode",
+    "cityToken": "geneve",
+    "prefabUid": "4e411320794fa16c",
+    "nodeUid": "6258b0599506603b"
+  },
+  {
+    "uid": "6258b059c1066015",
+    "type": 6,
+    "x": -16268.552401844465,
+    "y": 22323.171647075087,
+    "token": "charmey",
+    "cityToken": "geneve",
+    "prefabUid": "4e4113205ccf91cf",
+    "nodeUid": "6258b05a2a066014"
+  },
+  {
+    "uid": "6258b059ee0660a4",
+    "type": 6,
+    "x": -17835.150353094617,
+    "y": 24235.362037445673,
+    "token": "rt_log",
+    "cityToken": "geneve",
+    "prefabUid": "4e411320dd8fb0e8",
+    "nodeUid": "6258b05b5d8660a3"
+  },
+  {
+    "uid": "6258b05b5e86609b",
+    "type": 6,
+    "x": -19253.917071496537,
+    "y": 24178.866607456093,
+    "token": "euroacres",
+    "cityToken": "geneve",
+    "prefabUid": "4e411320d48fa054",
+    "nodeUid": "6258b0581786609a"
+  },
+  {
+    "uid": "5dc8fa14e71a016d",
+    "type": 6,
+    "x": -17203.18359375,
+    "y": -1170.37109375,
+    "token": "euroflow",
+    "cityToken": "liege",
+    "prefabUid": "5a29732dba9100b4",
+    "nodeUid": "5dc8fa16459a03d1"
+  },
+  {
+    "uid": "6258b05818066dff",
+    "type": 6,
+    "x": -16996.98166508399,
+    "y": -457.764992089319,
+    "token": "shuttle",
+    "cityToken": "liege",
+    "prefabUid": "574ddd8366110d26",
+    "nodeUid": "6258b05abd066dfe"
+  },
+  {
+    "uid": "5b2255b80a020001",
+    "type": 6,
+    "x": -16613.00390625,
+    "y": -6109.0234375,
+    "token": "primel",
+    "cityToken": "eindhoven",
+    "prefabUid": "5b224efea4020000",
+    "nodeUid": "5b2255b8c1820000"
+  },
+  {
+    "uid": "5b54db66362a0119",
+    "type": 6,
+    "x": -17025.68359375,
+    "y": -7216,
+    "token": "daf_fac",
+    "cityToken": "eindhoven",
+    "prefabUid": "5b54db642c2a0368",
+    "nodeUid": "5b54db679daa0846"
+  },
+  {
+    "uid": "6258b05a8f066dd4",
+    "type": 6,
+    "x": -17988.098065437738,
+    "y": -6722.3064701007115,
+    "token": "lkwlog",
+    "cityToken": "eindhoven",
+    "prefabUid": "574dd7c69311019a",
+    "nodeUid": "6258b05927866dd3"
+  },
+  {
+    "uid": "6258b05aa9066dcc",
+    "type": 6,
+    "x": -17933.06673811234,
+    "y": -6533.3817834109395,
+    "token": "kathode",
+    "cityToken": "eindhoven",
+    "prefabUid": "574dd7c430910197",
+    "nodeUid": "6258b059f4866dcb"
+  },
+  {
+    "uid": "5b212f2c5c820001",
+    "type": 6,
+    "x": -16765.48046875,
+    "y": -10914.23828125,
+    "token": "primel",
+    "cityToken": "amsterdam",
+    "prefabUid": "5b212152c6820000",
+    "nodeUid": "5b212f2f8d820000"
+  },
+  {
+    "uid": "6258b059f9066d9a",
+    "type": 6,
+    "x": -18469.29272248981,
+    "y": -9744.820409853952,
+    "token": "sellplan",
+    "cityToken": "rotterdam",
+    "prefabUid": "574dcc144311001d",
+    "nodeUid": "6258b059e0866d99"
+  },
+  {
+    "uid": "6258b05a34066e9c",
+    "type": 6,
+    "x": -18892.435349814426,
+    "y": -11697.540146341,
+    "token": "stokes",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1e3a910269",
+    "nodeUid": "6258b058df866e9b"
+  },
+  {
+    "uid": "6258b05bcf866ec2",
+    "type": 6,
+    "x": -18822.470484599526,
+    "y": -11699.820480265864,
+    "token": "daf_dlr",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1fdc910272",
+    "nodeUid": "6258b0581b066ec1"
+  },
+  {
+    "uid": "6258b05832066eab",
+    "type": 6,
+    "x": -19639.41442425301,
+    "y": -12572.49136346923,
+    "token": "itcc",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1f3b910375",
+    "nodeUid": "6258b05878066eaa"
+  },
+  {
+    "uid": "6258b05892866e86",
+    "type": 6,
+    "x": -19471.20661514233,
+    "y": -12616.706931417291,
+    "token": "stronghold",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1cac110391",
+    "nodeUid": "6258b0582b866e85"
+  },
+  {
+    "uid": "6258b058cd866eb6",
+    "type": 6,
+    "x": -19049.39876048189,
+    "y": -12480.403887963055,
+    "token": "tdc_auto",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1f75110339",
+    "nodeUid": "6258b05b52866eb5"
+  },
+  {
+    "uid": "6258b059ea066e94",
+    "type": 6,
+    "x": -18888.72300139307,
+    "y": -12161.082038679924,
+    "token": "ns_oil",
+    "cityToken": "amsterdam",
+    "prefabUid": "574dfa1dcd110357",
+    "nodeUid": "6258b05ade866e93"
+  },
+  {
+    "uid": "6258b05b6c060557",
+    "type": 6,
+    "x": -21525.40762209914,
+    "y": 2872.1756526910344,
+    "token": "quarry",
+    "cityToken": "reims",
+    "prefabUid": "2935de9cf05911",
+    "nodeUid": "6258b05a74060556"
+  },
+  {
+    "uid": "6258b058af86078c",
+    "type": 6,
+    "x": -22571.383083494038,
+    "y": 5531.438828035954,
+    "token": "euroacres",
+    "cityToken": "reims",
+    "prefabUid": "2935ded6c05867",
+    "nodeUid": "6258b059d506078b"
+  },
+  {
+    "uid": "6258b059260603b4",
+    "type": 6,
+    "x": -22297.024475097656,
+    "y": 16739.36373758316,
+    "token": "stokes",
+    "cityToken": "dijon",
+    "prefabUid": "2935de6be05db3",
+    "nodeUid": "6258b059688603b3"
+  },
+  {
+    "uid": "6258b0593a8607eb",
+    "type": 6,
+    "x": -21050.539012468984,
+    "y": 17210.231674223396,
+    "token": "euroacres",
+    "cityToken": "dijon",
+    "prefabUid": "2935dedfe05e2b",
+    "nodeUid": "6258b059048607ea"
+  },
+  {
+    "uid": "6258b059ba86077b",
+    "type": 6,
+    "x": -22291.67148590088,
+    "y": 16572.251599788666,
+    "token": "eurogoodies",
+    "cityToken": "dijon",
+    "prefabUid": "2935ded3d05db0",
+    "nodeUid": "6258b05bb306077a"
+  },
+  {
+    "uid": "6258b0583e0649c4",
+    "type": 6,
+    "x": -22423.638771410657,
+    "y": 25867.3344381502,
+    "token": "tradeaux",
+    "cityToken": "lyon",
+    "prefabUid": "40e3269052cf0001",
+    "nodeUid": "6258b05ab80649c3"
+  },
+  {
+    "uid": "6258b0587f86499e",
+    "type": 6,
+    "x": -22765.27160559406,
+    "y": 25798.106176642134,
+    "token": "trameri",
+    "cityToken": "lyon",
+    "prefabUid": "40c8c804cd8f0eff",
+    "nodeUid": "6258b058ab86499d"
+  },
+  {
+    "uid": "6258b05bda065fea",
+    "type": 6,
+    "x": -21170.395315743837,
+    "y": 26417.962481500166,
+    "token": "quarry",
+    "cityToken": "lyon",
+    "prefabUid": "4e4113203c0f7b86",
+    "nodeUid": "6258b05b40865fe9"
+  },
+  {
+    "uid": "6258b05824866e49",
+    "type": 6,
+    "x": -21754.010784012644,
+    "y": -1958.1236318561437,
+    "token": "fcp",
+    "cityToken": "brussel",
+    "prefabUid": "574debd81e11004e",
+    "nodeUid": "6258b05ac4066e48"
+  },
+  {
+    "uid": "6258b0590c866e63",
+    "type": 6,
+    "x": -22046.18168000788,
+    "y": -2342.168868408137,
+    "token": "transinet",
+    "cityToken": "brussel",
+    "prefabUid": "574debda7311005c",
+    "nodeUid": "6258b05ba2066e62"
+  },
+  {
+    "uid": "6258b0594c066e5b",
+    "type": 6,
+    "x": -21441.746231690475,
+    "y": -3216.598153140467,
+    "token": "sanbuilders",
+    "cityToken": "brussel",
+    "prefabUid": "574debda3c9100e1",
+    "nodeUid": "6258b058fb866e5a"
+  },
+  {
+    "uid": "6258b0597c867001",
+    "type": 6,
+    "x": -22253.816349051627,
+    "y": -1633.4779336509616,
+    "token": "wgcc",
+    "cityToken": "brussel",
+    "prefabUid": "589d79d7ea9a0001",
+    "nodeUid": "6258b058c1067000"
+  },
+  {
+    "uid": "6258b05a08066ffe",
+    "type": 6,
+    "x": -22158.84008387414,
+    "y": -2576.4312614577966,
+    "token": "eurogoodies",
+    "cityToken": "brussel",
+    "prefabUid": "5898e4da531a0001",
+    "nodeUid": "6258b05af5866ffd"
+  },
+  {
+    "uid": "6258b0586586777f",
+    "type": 6,
+    "x": -22719.34555580429,
+    "y": -7068.572099553543,
+    "token": "cont_port",
+    "cityToken": "antwerp",
+    "prefabUid": "5fa4e74ca2b30001",
+    "nodeUid": "6258b05ada86777e"
+  },
+  {
+    "uid": "6258b05932866e75",
+    "type": 6,
+    "x": -22532.380498380135,
+    "y": -6807.115583850949,
+    "token": "wgcc",
+    "cityToken": "antwerp",
+    "prefabUid": "574dedec3b1102d7",
+    "nodeUid": "6258b05875866e74"
+  },
+  {
+    "uid": "6258b05a6c866e83",
+    "type": 6,
+    "x": -23666.32488462658,
+    "y": -7680.175544458217,
+    "token": "sanbuild_win",
+    "cityToken": "rotterdam",
+    "prefabUid": "574df4c9e3110011",
+    "nodeUid": "6258b05b03866e82"
+  },
+  {
+    "uid": "6258b05bae86778c",
+    "type": 6,
+    "x": -21570.572501076935,
+    "y": -6032.757380122268,
+    "token": "euroflow",
+    "cityToken": "antwerp",
+    "prefabUid": "5fc93377c7330000",
+    "nodeUid": "6258b05a1a06778b"
+  },
+  {
+    "uid": "6258b05bba86733c",
+    "type": 6,
+    "x": -21323.750676451367,
+    "y": -6057.719874325406,
+    "token": "sellplan",
+    "cityToken": "antwerp",
+    "prefabUid": "5b6f742278b30001",
+    "nodeUid": "6258b05bad06733b"
+  },
+  {
+    "uid": "6258b058ef866db9",
+    "type": 6,
+    "x": -20362.175091861056,
+    "y": -8793.58538024944,
+    "token": "cont_port",
+    "cityToken": "rotterdam",
+    "prefabUid": "574dcc1738910739",
+    "nodeUid": "6258b05b2c066db8"
+  },
+  {
+    "uid": "6258b05a09066dab",
+    "type": 6,
+    "x": -20037.388571311556,
+    "y": -9175.008215024045,
+    "token": "posped",
+    "cityToken": "rotterdam",
+    "prefabUid": "574dcc16199103a9",
+    "nodeUid": "6258b05b21866daa"
+  },
+  {
+    "uid": "6258b05b01866ff1",
+    "type": 6,
+    "x": -21910.428935345535,
+    "y": -9390.1520851935,
+    "token": "cnp",
+    "cityToken": "rotterdam",
+    "prefabUid": "58943fac34b300f6",
+    "nodeUid": "6258b05813066ff0"
+  },
+  {
+    "uid": "6258b05993860772",
+    "type": 6,
+    "x": -24040.14937925912,
+    "y": 6280.402470588111,
+    "token": "eurogoodies",
+    "cityToken": "reims",
+    "prefabUid": "2935ded3704bf9",
+    "nodeUid": "6258b05b4f860771"
+  },
+  {
+    "uid": "6258b059f38603bf",
+    "type": 6,
+    "x": -24167.504234344422,
+    "y": 6193.151191451662,
+    "token": "kaarfor",
+    "cityToken": "reims",
+    "prefabUid": "2935de6f604bc4",
+    "nodeUid": "6258b058788603be"
+  },
+  {
+    "uid": "6258b05b638613a6",
+    "type": 6,
+    "x": -27550.841394686388,
+    "y": 4613.848705156398,
+    "token": "fle",
+    "cityToken": "paris",
+    "prefabUid": "531175a62d50001",
+    "nodeUid": "6258b05ad38613a5"
+  },
+  {
+    "uid": "6258b05a1b0649aa",
+    "type": 6,
+    "x": -24615.195855762235,
+    "y": 23859.86112745142,
+    "token": "kaarfor",
+    "cityToken": "lyon",
+    "prefabUid": "40c8c804fe4f1977",
+    "nodeUid": "6258b05a748649a9"
+  },
+  {
+    "uid": "6258b05ba3064996",
+    "type": 6,
+    "x": -24218.54040488276,
+    "y": 24110.034827548123,
+    "token": "batisse_hs",
+    "cityToken": "lyon",
+    "prefabUid": "40c8c804694f2067",
+    "nodeUid": "6258b05848064995"
+  },
+  {
+    "uid": "6258b058480608cb",
+    "type": 6,
+    "x": -26622.449044145997,
+    "y": -2356.689172997514,
+    "token": "tradeaux",
+    "cityToken": "lille",
+    "prefabUid": "2935defb104e95",
+    "nodeUid": "6258b05a450608ca"
+  },
+  {
+    "uid": "6258b058af860708",
+    "type": 6,
+    "x": -26698.551287734692,
+    "y": -2282.0778746783885,
+    "token": "eurogoodies",
+    "cityToken": "lille",
+    "prefabUid": "2935decde04e98",
+    "nodeUid": "6258b059ee860707"
+  },
+  {
+    "uid": "6258b05a38860897",
+    "type": 6,
+    "x": -26400.684507735594,
+    "y": -2337.1241334356378,
+    "token": "trameri",
+    "cityToken": "lille",
+    "prefabUid": "2935def6104e9b",
+    "nodeUid": "6258b05b82860896"
+  },
+  {
+    "uid": "6258b058b90613b4",
+    "type": 6,
+    "x": -28771.282577577924,
+    "y": 4777.6554468907225,
+    "token": "tradeaux",
+    "cityToken": "paris",
+    "prefabUid": "5316fd586f50001",
+    "nodeUid": "6258b059c88613b3"
+  },
+  {
+    "uid": "6258b058ec8615b9",
+    "type": 6,
+    "x": -29239.159707368923,
+    "y": 4185.523084235879,
+    "token": "bhv",
+    "cityToken": "paris",
+    "prefabUid": "62e0618f3150000",
+    "nodeUid": "6258b059ef8615b8"
+  },
+  {
+    "uid": "6258b05ab6061383",
+    "type": 6,
+    "x": -28165.089570681943,
+    "y": 5325.664576012492,
+    "token": "ika_bohag",
+    "cityToken": "paris",
+    "prefabUid": "52ce54359750001",
+    "nodeUid": "6258b05a6f861382"
+  },
+  {
+    "uid": "6258b05b5a0613be",
+    "type": 6,
+    "x": -30120.31414495724,
+    "y": 5848.3224853415495,
+    "token": "batisse_hs",
+    "cityToken": "paris",
+    "prefabUid": "5318f916c550001",
+    "nodeUid": "6258b0595a8613bd"
+  },
+  {
+    "uid": "6258b058c58604d3",
+    "type": 6,
+    "x": -30086.89069843997,
+    "y": -4880.2136894155465,
+    "token": "lkwlog",
+    "cityToken": "calais",
+    "prefabUid": "2935de91508553",
+    "nodeUid": "6258b0598d8604d2"
+  },
+  {
+    "uid": "6258b0596d0606ce",
+    "type": 6,
+    "x": -29899.29583513383,
+    "y": -4903.504360861432,
+    "token": "stokes",
+    "cityToken": "calais",
+    "prefabUid": "2935dec6108589",
+    "nodeUid": "6258b05a740606cd"
+  },
+  {
+    "uid": "6258b05b960605ca",
+    "type": 6,
+    "x": -30243.245777130127,
+    "y": -4910.553997516632,
+    "token": "nbfc",
+    "cityToken": "calais",
+    "prefabUid": "2935dea6908522",
+    "nodeUid": "6258b05baa8605c9"
+  },
+  {
+    "uid": "6258b059cd0602cd",
+    "type": 6,
+    "x": -31584.933415516498,
+    "y": -14654.056534967984,
+    "token": "tree_et",
+    "cityToken": "felixstowe",
+    "prefabUid": "2935de5300b4c8",
+    "nodeUid": "6258b05aab8602cc"
+  },
+  {
+    "uid": "6258b05a12060463",
+    "type": 6,
+    "x": -31552.102135873778,
+    "y": -13737.869308275436,
+    "token": "tradeaux",
+    "cityToken": "felixstowe",
+    "prefabUid": "2935de84c0a23c",
+    "nodeUid": "6258b05a8a060462"
+  },
+  {
+    "uid": "6258b05bd806072e",
+    "type": 6,
+    "x": -31448.96882343997,
+    "y": -13430.139470665546,
+    "token": "lkwlog",
+    "cityToken": "felixstowe",
+    "prefabUid": "2935decf00a28f",
+    "nodeUid": "6258b05a2086072d"
+  },
+  {
+    "uid": "6258b059ae8615e3",
+    "type": 6,
+    "x": -32232.707004603075,
+    "y": 4921.457656072461,
+    "token": "voitureux",
+    "cityToken": "paris",
+    "prefabUid": "64728fad4550138",
+    "nodeUid": "6258b059a80615e2"
+  },
+  {
+    "uid": "6258b05a870615dc",
+    "type": 6,
+    "x": -32011.33129584109,
+    "y": 4930.106565380898,
+    "token": "lisette_log",
+    "cityToken": "paris",
+    "prefabUid": "64728fa7f050172",
+    "nodeUid": "6258b05bfa0615db"
+  },
+  {
+    "uid": "6258b05928061416",
+    "type": 6,
+    "x": -36005.37969068624,
+    "y": 9497.983750298672,
+    "token": "boisserie",
+    "cityToken": "lemans",
+    "prefabUid": "54baf7861510001",
+    "nodeUid": "6258b0582f861415"
+  },
+  {
+    "uid": "6258b059d20606bb",
+    "type": 6,
+    "x": -33197.267934422816,
+    "y": -7507.762107652901,
+    "token": "eurogoodies",
+    "cityToken": "dover",
+    "prefabUid": "2935dec580a91c",
+    "nodeUid": "6258b05af40606ba"
+  },
+  {
+    "uid": "6258b05bd5860869",
+    "type": 6,
+    "x": -33099.144604689965,
+    "y": -7644.0418144155465,
+    "token": "lkwlog",
+    "cityToken": "dover",
+    "prefabUid": "2935deefc0a94a",
+    "nodeUid": "6258b0580d860868"
+  },
+  {
+    "uid": "6258b0584b060573",
+    "type": 6,
+    "x": -33093.994378710435,
+    "y": -8393.434200335625,
+    "token": "euroacres",
+    "cityToken": "dover",
+    "prefabUid": "2935de9f10a9ac",
+    "nodeUid": "6258b05ad0860572"
+  },
+  {
+    "uid": "6258b0594506029d",
+    "type": 6,
+    "x": -39250.06180521421,
+    "y": -11555.625316334103,
+    "token": "nbfc",
+    "cityToken": "london",
+    "prefabUid": "2935de4fa09b30",
+    "nodeUid": "6258b0593f86029c"
+  },
+  {
+    "uid": "6258b05a36060128",
+    "type": 6,
+    "x": -39053.0586101598,
+    "y": -11849.779719677907,
+    "token": "posped",
+    "cityToken": "london",
+    "prefabUid": "2935de23409abb",
+    "nodeUid": "6258b05ac8860127"
+  },
+  {
+    "uid": "6258b05a888601a4",
+    "type": 6,
+    "x": -39476.21605217011,
+    "y": -11461.826910955335,
+    "token": "sanbuilders",
+    "cityToken": "london",
+    "prefabUid": "2935de36309b0e",
+    "nodeUid": "6258b058110601a3"
+  },
+  {
+    "uid": "6258b05a8b860648",
+    "type": 6,
+    "x": -39435.06861400604,
+    "y": -11737.437324523926,
+    "token": "volvo_dlr",
+    "cityToken": "london",
+    "prefabUid": "2935deb4a09b4f",
+    "nodeUid": "6258b059aa060647"
+  },
+  {
+    "uid": "6258b05bee8607fc",
+    "type": 6,
+    "x": -39283.59641310694,
+    "y": -11743.467136259362,
+    "token": "sellplan",
+    "cityToken": "london",
+    "prefabUid": "2935dee4809b48",
+    "nodeUid": "6258b059c38607fb"
+  },
+  {
+    "uid": "6258b058e6860615",
+    "type": 6,
+    "x": -36552.6262011528,
+    "y": -15855.050731658936,
+    "token": "euroacres",
+    "cityToken": "cambridge",
+    "prefabUid": "2935deb110972c",
+    "nodeUid": "6258b058a8860614"
+  },
+  {
+    "uid": "6258b058098605a7",
+    "type": 6,
+    "x": -36914.37396013383,
+    "y": -16235.426235861432,
+    "token": "transinet",
+    "cityToken": "cambridge",
+    "prefabUid": "2935dea2f09735",
+    "nodeUid": "6258b058980605a6"
+  },
+  {
+    "uid": "6258b05992860626",
+    "type": 6,
+    "x": -36959.18519973755,
+    "y": -16317.737033843994,
+    "token": "kaarfor",
+    "cityToken": "cambridge",
+    "prefabUid": "2935deb320972f",
+    "nodeUid": "6258b059e2860625"
+  },
+  {
+    "uid": "6258b0580c860311",
+    "type": 6,
+    "x": -36353.94852396421,
+    "y": -26500.805003834103,
+    "token": "wgcc",
+    "cityToken": "grimsby",
+    "prefabUid": "2935de5ce0b2cc",
+    "nodeUid": "6258b05a1d860310"
+  },
+  {
+    "uid": "6258b0588906014a",
+    "type": 6,
+    "x": -36623.29192888383,
+    "y": -26567.469204611432,
+    "token": "tradeaux",
+    "cityToken": "grimsby",
+    "prefabUid": "2935de2c10b2e3",
+    "nodeUid": "6258b05a45060149"
+  },
+  {
+    "uid": "6258b0597506005f",
+    "type": 6,
+    "x": -36273.34336090088,
+    "y": -26724.619493961334,
+    "token": "eurogoodies",
+    "cityToken": "grimsby",
+    "prefabUid": "2935de0a10b307",
+    "nodeUid": "6258b058ac86005e"
+  },
+  {
+    "uid": "6258b05924060120",
+    "type": 6,
+    "x": -39667.75902092011,
+    "y": -38591.37378595534,
+    "token": "sanbuilders",
+    "cityToken": "newcastle",
+    "prefabUid": "2935de2130b092",
+    "nodeUid": "6258b05a1006011f"
+  },
+  {
+    "uid": "6258b05ab60600bb",
+    "type": 6,
+    "x": -39586.6969063657,
+    "y": -38674.34726754332,
+    "token": "eurogoodies",
+    "cityToken": "newcastle",
+    "prefabUid": "2935de13c0b03a",
+    "nodeUid": "6258b05b9c0600ba"
+  },
+  {
+    "uid": "6258b05b05060671",
+    "type": 6,
+    "x": -39694.70578810694,
+    "y": -38795.62729250936,
+    "token": "sellplan",
+    "cityToken": "newcastle",
+    "prefabUid": "2935debda0b023",
+    "nodeUid": "6258b059b1060670"
+  },
+  {
+    "uid": "6258b058af8601dd",
+    "type": 6,
+    "x": -38604.42864763383,
+    "y": -54859.26998586143,
+    "token": "stokes",
+    "cityToken": "aberdeen",
+    "prefabUid": "2935de3ca0a378",
+    "nodeUid": "6258b058f68601dc"
+  },
+  {
+    "uid": "6258b058cd0604c4",
+    "type": 6,
+    "x": -38730.10868021421,
+    "y": -55010.0315663341,
+    "token": "nbfc",
+    "cityToken": "aberdeen",
+    "prefabUid": "2935de8f00a385",
+    "nodeUid": "6258b059060604c3"
+  },
+  {
+    "uid": "6258b059620605e7",
+    "type": 6,
+    "x": -39511.30078279793,
+    "y": -55407.4937543869,
+    "token": "tree_et",
+    "cityToken": "aberdeen",
+    "prefabUid": "2935deaae0b4bc",
+    "nodeUid": "6258b059d20605e6"
+  },
+  {
+    "uid": "6258b05821860851",
+    "type": 6,
+    "x": -42701.50826883316,
+    "y": -26649.290100097656,
+    "token": "transinet",
+    "cityToken": "sheffield",
+    "prefabUid": "2935deedc09fca",
+    "nodeUid": "6258b058c3860850"
+  },
+  {
+    "uid": "6258b058a8060187",
+    "type": 6,
+    "x": -42941.643283843994,
+    "y": -26959.24839401245,
+    "token": "sellplan",
+    "cityToken": "sheffield",
+    "prefabUid": "2935de33c09fa7",
+    "nodeUid": "6258b05abf060186"
+  },
+  {
+    "uid": "6258b058da860537",
+    "type": 6,
+    "x": -43443.44400643405,
+    "y": -25504.482094866686,
+    "token": "quarry",
+    "cityToken": "sheffield",
+    "prefabUid": "2935de9a109ef6",
+    "nodeUid": "6258b05bc4860536"
+  },
+  {
+    "uid": "6258b05a8406071d",
+    "type": 6,
+    "x": -42988.45235443115,
+    "y": -26734.296301841736,
+    "token": "itcc",
+    "cityToken": "sheffield",
+    "prefabUid": "2935dece109f94",
+    "nodeUid": "6258b05ae806071c"
+  },
+  {
+    "uid": "6258b0594c8601f2",
+    "type": 6,
+    "x": -46179.01401901245,
+    "y": -7518.548122406006,
+    "token": "sellplan",
+    "cityToken": "southampton",
+    "prefabUid": "2935de3f209cf1",
+    "nodeUid": "6258b0584d0601f1"
+  },
+  {
+    "uid": "6258b05a638600e0",
+    "type": 6,
+    "x": -46307.51516866684,
+    "y": -7676.432556152344,
+    "token": "transinet",
+    "cityToken": "southampton",
+    "prefabUid": "2935de1b609d17",
+    "nodeUid": "6258b058248600df"
+  },
+  {
+    "uid": "6258b05a5a060528",
+    "type": 6,
+    "x": -46942.093749226035,
+    "y": -8129.349995613098,
+    "token": "tree_et",
+    "cityToken": "southampton",
+    "prefabUid": "2935de9930b4ca",
+    "nodeUid": "6258b05b34060527"
+  },
+  {
+    "uid": "6258b0586c06027c",
+    "type": 6,
+    "x": -45578.992186726035,
+    "y": -20062.049214363098,
+    "token": "tree_et",
+    "cityToken": "birmingham",
+    "prefabUid": "2935de4b90b4c7",
+    "nodeUid": "6258b0598a06027b"
+  },
+  {
+    "uid": "6258b058bb060161",
+    "type": 6,
+    "x": -46124.2771977407,
+    "y": -20684.99368256006,
+    "token": "posped",
+    "cityToken": "birmingham",
+    "prefabUid": "2935de3100bf08",
+    "nodeUid": "6258b05b6c060160"
+  },
+  {
+    "uid": "6258b05aa8060456",
+    "type": 6,
+    "x": -46257.75625753403,
+    "y": -20288.097312927246,
+    "token": "bcp",
+    "cityToken": "birmingham",
+    "prefabUid": "2935de8220a103",
+    "nodeUid": "6258b05872860455"
+  },
+  {
+    "uid": "6258b05af6060446",
+    "type": 6,
+    "x": -46245.31762313843,
+    "y": -20503.044151306152,
+    "token": "sanbuilders",
+    "cityToken": "birmingham",
+    "prefabUid": "2935de81e0a0fa",
+    "nodeUid": "6258b05961060445"
+  },
+  {
+    "uid": "6258b058be060036",
+    "type": 6,
+    "x": -45678.879081726074,
+    "y": -27892.345957756042,
+    "token": "scania_dlr",
+    "cityToken": "manchester",
+    "prefabUid": "2935de08509c58",
+    "nodeUid": "6258b059fa060035"
+  },
+  {
+    "uid": "6258b059268607b0",
+    "type": 6,
+    "x": -45354.14608621597,
+    "y": -27954.816749572754,
+    "token": "fcp",
+    "cityToken": "manchester",
+    "prefabUid": "2935deda409bdc",
+    "nodeUid": "6258b05aec0607af"
+  },
+  {
+    "uid": "6258b059ed860695",
+    "type": 6,
+    "x": -45517.32352396421,
+    "y": -27865.008128834103,
+    "token": "wgcc",
+    "cityToken": "manchester",
+    "prefabUid": "2935dec1409c5e",
+    "nodeUid": "6258b05968060694"
+  },
+  {
+    "uid": "6258b05b828604e2",
+    "type": 6,
+    "x": -45417.359298706055,
+    "y": -27718.387870788574,
+    "token": "lkwlog",
+    "cityToken": "manchester",
+    "prefabUid": "2935de92d09c1d",
+    "nodeUid": "6258b05a3b0604e1"
+  },
+  {
+    "uid": "6258b05b0f0607c6",
+    "type": 6,
+    "x": -46229.6460981369,
+    "y": -28192.8359375,
+    "token": "tree_et",
+    "cityToken": "manchester",
+    "prefabUid": "2935dedd30b4c5",
+    "nodeUid": "6258b05b348607c5"
+  },
+  {
+    "uid": "6258b0586f060041",
+    "type": 6,
+    "x": -45383.27462768555,
+    "y": -39181.71788263321,
+    "token": "euroacres",
+    "cityToken": "carlisle",
+    "prefabUid": "2935de09409759",
+    "nodeUid": "6258b05ae4860040"
+  },
+  {
+    "uid": "6258b05a72860363",
+    "type": 6,
+    "x": -45676.70466220379,
+    "y": -39795.50001716614,
+    "token": "posped",
+    "cityToken": "carlisle",
+    "prefabUid": "2935de65c09773",
+    "nodeUid": "6258b059b7060362"
+  },
+  {
+    "uid": "6258b05af086054b",
+    "type": 6,
+    "x": -45854.61077667088,
+    "y": -39678.90792189411,
+    "token": "trameri",
+    "cityToken": "carlisle",
+    "prefabUid": "2935de9a8097db",
+    "nodeUid": "6258b05b8706054a"
+  },
+  {
+    "uid": "6258b058ae06038c",
+    "type": 6,
+    "x": -45039.66527938843,
+    "y": -47038.06368255615,
+    "token": "sanbuilders",
+    "cityToken": "edinburgh",
+    "prefabUid": "2935de6900a446",
+    "nodeUid": "6258b058f406038b"
+  },
+  {
+    "uid": "6258b05aa88600f4",
+    "type": 6,
+    "x": -45192.08554840088,
+    "y": -46910.877306461334,
+    "token": "eurogoodies",
+    "cityToken": "edinburgh",
+    "prefabUid": "2935de1ce0a42a",
+    "nodeUid": "6258b0586e0600f3"
+  },
+  {
+    "uid": "6258b05bdb8608da",
+    "type": 6,
+    "x": -44963.165307774536,
+    "y": -46847.70864111409,
+    "token": "kaarfor",
+    "cityToken": "edinburgh",
+    "prefabUid": "2935defbd0a4bc",
+    "nodeUid": "6258b058fc8608d9"
+  },
+  {
+    "uid": "6258b05ba30605de",
+    "type": 6,
+    "x": -48257.8332324028,
+    "y": -27903.499950408936,
+    "token": "euroacres",
+    "cityToken": "liverpool",
+    "prefabUid": "2935deaaa0b4cc",
+    "nodeUid": "6258b05bac0605dd"
+  },
+  {
+    "uid": "6258b05a4e060333",
+    "type": 6,
+    "x": -48548.59515144052,
+    "y": -28783.021206108166,
+    "token": "trameri",
+    "cityToken": "liverpool",
+    "prefabUid": "2935de5f409e17",
+    "nodeUid": "6258b058ac060332"
+  },
+  {
+    "uid": "6258b05a820606e8",
+    "type": 6,
+    "x": -48392.39875411987,
+    "y": -28769.844439983368,
+    "token": "nbfc",
+    "cityToken": "liverpool",
+    "prefabUid": "2935dec8309e38",
+    "nodeUid": "6258b058100606e7"
+  },
+  {
+    "uid": "6258b05b0d86051f",
+    "type": 6,
+    "x": -48243.1344063657,
+    "y": -28518.51133004332,
+    "token": "eurogoodies",
+    "cityToken": "liverpool",
+    "prefabUid": "2935de99109dda",
+    "nodeUid": "6258b059a506051e"
+  },
+  {
+    "uid": "6258b058400677ea",
+    "type": 6,
+    "x": -50091.97320270538,
+    "y": -48623.64621925354,
+    "token": "daf_dlr",
+    "cityToken": "glasgow",
+    "prefabUid": "61a4681d78940001",
+    "nodeUid": "6258b05b628677e9"
+  },
+  {
+    "uid": "6258b059b60602f7",
+    "type": 6,
+    "x": -50063.54365873337,
+    "y": -48166.15202713013,
+    "token": "wgcc",
+    "cityToken": "glasgow",
+    "prefabUid": "2935de58c0a009",
+    "nodeUid": "6258b05b670602f6"
+  },
+  {
+    "uid": "6258b05b43060477",
+    "type": 6,
+    "x": -50276.88338520537,
+    "y": -48178.514854445784,
+    "token": "itcc",
+    "cityToken": "glasgow",
+    "prefabUid": "2935de85a0a074",
+    "nodeUid": "6258b05854060476"
+  },
+  {
+    "uid": "6258b05b7a86064c",
+    "type": 6,
+    "x": -50005.693006038666,
+    "y": -48438.98789215088,
+    "token": "eurogoodies",
+    "cityToken": "glasgow",
+    "prefabUid": "2935deb560a0cf",
+    "nodeUid": "6258b05a9e06064b"
+  },
+  {
+    "uid": "6258b05bdc86031c",
+    "type": 6,
+    "x": -49801.46284225186,
+    "y": -51579.00871116658,
+    "token": "quarry",
+    "cityToken": "glasgow",
+    "prefabUid": "2935de5d00a5f5",
+    "nodeUid": "6258b0592586031b"
+  },
+  {
+    "uid": "6258b0587506081b",
+    "type": 6,
+    "x": -53964.10701847309,
+    "y": -14526.23751650888,
+    "token": "eurogoodies",
+    "cityToken": "cardiff",
+    "prefabUid": "2935dee5c0a6c8",
+    "nodeUid": "6258b059f886081a"
+  },
+  {
+    "uid": "6258b05ab70603e7",
+    "type": 6,
+    "x": -53855.23483133316,
+    "y": -14690.657287597656,
+    "token": "stokes",
+    "cityToken": "cardiff",
+    "prefabUid": "2935de7480a730",
+    "nodeUid": "6258b0588a8603e6"
+  },
+  {
+    "uid": "6258b0593b8601cb",
+    "type": 6,
+    "x": -52969.71700286865,
+    "y": -16961.07479286194,
+    "token": "quarry",
+    "cityToken": "cardiff",
+    "prefabUid": "2935de3c1098c2",
+    "nodeUid": "6258b05b8d0601ca"
+  },
+  {
+    "uid": "6258b059c106061e",
+    "type": 6,
+    "x": -59883.720418930054,
+    "y": -7867.092348098755,
+    "token": "trameri",
+    "cityToken": "plymouth",
+    "prefabUid": "2935deb200aea8",
+    "nodeUid": "6258b0592386061d"
+  },
+  {
+    "uid": "6258b05b9086034f",
+    "type": 6,
+    "x": -59664.539780139734,
+    "y": -7822.6260634138425,
+    "token": "stokes",
+    "cityToken": "plymouth",
+    "prefabUid": "2935de64c0ae5a",
+    "nodeUid": "6258b0592a86034e"
+  },
+  {
+    "uid": "6258b05a548606b2",
+    "type": 6,
+    "x": -59728.61332619913,
+    "y": -8371.0842561571,
+    "token": "euroacres",
+    "cityToken": "plymouth",
+    "prefabUid": "2935dec450ae3e",
+    "nodeUid": "6258b05a270606b1"
+  },
+  {
+    "uid": "6258b058c88604f3",
+    "type": 6,
+    "x": -56541.80328582912,
+    "y": -16939.34989060589,
+    "token": "trameri",
+    "cityToken": "swansea",
+    "prefabUid": "2935de93c0993e",
+    "nodeUid": "6258b059950604f2"
+  },
+  {
+    "uid": "6258b059090606a6",
+    "type": 6,
+    "x": -56627.01018154621,
+    "y": -17032.761701583862,
+    "token": "posped",
+    "cityToken": "swansea",
+    "prefabUid": "2935dec4109914",
+    "nodeUid": "6258b05a9d0606a5"
+  },
+  {
+    "uid": "6258b05a3c86079f",
+    "type": 6,
+    "x": -56917.16163697449,
+    "y": -16855.294221185486,
+    "token": "kaarfor",
+    "cityToken": "swansea",
+    "prefabUid": "2935ded820995b",
+    "nodeUid": "6258b05bc106079e"
+  },
+  {
+    "uid": "6258b05bc48608a7",
+    "type": 6,
+    "x": -57296.49728393555,
+    "y": -17440.87022638321,
+    "token": "euroacres",
+    "cityToken": "swansea",
+    "prefabUid": "2935def91098e1",
+    "nodeUid": "6258b0584c0608a6"
+  },
+  {
+    "uid": "6258b0589f8605bd",
+    "type": 6,
+    "x": -60083.509412288666,
+    "y": -7665.554298400879,
+    "token": "eurogoodies",
+    "cityToken": "plymouth",
+    "prefabUid": "2935dea4a0aed6",
+    "nodeUid": "6258b05a280605bc"
+  },
+  {
+    "uid": "6258b05a3886096e",
+    "type": 6,
+    "x": 27978.39277082862,
+    "y": 5289.708535609478,
+    "token": "transinet",
+    "cityToken": "ostrava",
+    "prefabUid": "2935df1ba0e85f",
+    "nodeUid": "6258b05abd86096d"
+  },
+  {
+    "uid": "6258b05805860c0e",
+    "type": 6,
+    "x": 30903.48932111617,
+    "y": 2317.7026703885676,
+    "token": "stokes",
+    "cityToken": "katowice",
+    "prefabUid": "2935dfed10ddd2",
+    "nodeUid": "6258b05bff060c0d"
+  },
+  {
+    "uid": "6258b05863060a1b",
+    "type": 6,
+    "x": 30375.960715247085,
+    "y": 2690.8899324031995,
+    "token": "tree_et",
+    "cityToken": "katowice",
+    "prefabUid": "2935df59a0dda7",
+    "nodeUid": "6258b05b36860a1a"
+  },
+  {
+    "uid": "6258b05bb3860a48",
+    "type": 6,
+    "x": 30763.51018154621,
+    "y": 2227.9804515838623,
+    "token": "posped",
+    "cityToken": "katowice",
+    "prefabUid": "2935df6ac0dd61",
+    "nodeUid": "6258b05813860a47"
+  },
+  {
+    "uid": "6258b059b80609d1",
+    "type": 6,
+    "x": 28248.213598475468,
+    "y": 5058.127296385906,
+    "token": "kaarfor",
+    "cityToken": "ostrava",
+    "prefabUid": "2935df3ce0e859",
+    "nodeUid": "6258b05ac20609d0"
+  },
+  {
+    "uid": "6258b05af1860b14",
+    "type": 6,
+    "x": 28429.285472869873,
+    "y": 5180.430377483368,
+    "token": "nbfc",
+    "cityToken": "ostrava",
+    "prefabUid": "2935dfa4a0e853",
+    "nodeUid": "6258b059e9860b13"
+  },
+  {
+    "uid": "6258b05bc70609b1",
+    "type": 6,
+    "x": 28222.75530793065,
+    "y": 5153.780807234384,
+    "token": "itcc",
+    "cityToken": "ostrava",
+    "prefabUid": "2935df3a70e88e",
+    "nodeUid": "6258b05ba60609b0"
+  },
+  {
+    "uid": "6258b0584a860cf4",
+    "type": 6,
+    "x": 29109.771365008444,
+    "y": 26345.653738043573,
+    "token": "tradeaux",
+    "cityToken": "pecs",
+    "prefabUid": "14c489fa5400480",
+    "nodeUid": "6258b059c5060cf3"
+  },
+  {
+    "uid": "6258b05ae6060d11",
+    "type": 6,
+    "x": 29274.257790486907,
+    "y": 26899.376499510563,
+    "token": "euroacres",
+    "cityToken": "pecs",
+    "prefabUid": "14c513a4a5002b9",
+    "nodeUid": "6258b05b63860d10"
+  },
+  {
+    "uid": "6258b05b79860d08",
+    "type": 6,
+    "x": 28642.631793951678,
+    "y": 26300.605544895596,
+    "token": "bcp",
+    "cityToken": "pecs",
+    "prefabUid": "14c50e622200205",
+    "nodeUid": "6258b05aff860d07"
+  },
+  {
+    "uid": "6258b0582d860b2e",
+    "type": 6,
+    "x": 31659.888998828206,
+    "y": -6006.980077902813,
+    "token": "eurogoodies",
+    "cityToken": "lodz",
+    "prefabUid": "2935dfad40050f",
+    "nodeUid": "6258b05a28060b2d"
+  },
+  {
+    "uid": "6258b05898060b8b",
+    "type": 6,
+    "x": 31414.073066711426,
+    "y": -6252.027420043945,
+    "token": "lkwlog",
+    "cityToken": "lodz",
+    "prefabUid": "2935dfc35004e7",
+    "nodeUid": "6258b059eb860b8a"
+  },
+  {
+    "uid": "6258b05918060aad",
+    "type": 6,
+    "x": 31633.1523273402,
+    "y": -6202.7953446779065,
+    "token": "posped",
+    "cityToken": "lodz",
+    "prefabUid": "2935df912004e2",
+    "nodeUid": "6258b05888060aac"
+  },
+  {
+    "uid": "6258b05bf4060ac3",
+    "type": 6,
+    "x": 29238.889505765477,
+    "y": -19316.541368406222,
+    "token": "euroacres",
+    "cityToken": "gdansk",
+    "prefabUid": "2935df9550eb5b",
+    "nodeUid": "6258b0595f860ac2"
+  },
+  {
+    "uid": "6258b05842860a9b",
+    "type": 6,
+    "x": 28238.46911587289,
+    "y": -20249.000315739686,
+    "token": "wgcc",
+    "cityToken": "gdansk",
+    "prefabUid": "2935df8db0e9d4",
+    "nodeUid": "6258b058c6860a9a"
+  },
+  {
+    "uid": "6258b05afe860b1f",
+    "type": 6,
+    "x": 28444.180699644905,
+    "y": -20960.96643479199,
+    "token": "lkwlog",
+    "cityToken": "gdansk",
+    "prefabUid": "2935dfaa40e9d1",
+    "nodeUid": "6258b059df060b1e"
+  },
+  {
+    "uid": "6258b05b808609a6",
+    "type": 6,
+    "x": 28243.975852728287,
+    "y": -20741.264884739434,
+    "token": "bcp",
+    "cityToken": "gdansk",
+    "prefabUid": "2935df33d0eb66",
+    "nodeUid": "6258b059008609a5"
+  },
+  {
+    "uid": "6258b05bdb8609e9",
+    "type": 6,
+    "x": 28465.30935009706,
+    "y": -20278.45144807029,
+    "token": "sanbuilders",
+    "cityToken": "gdansk",
+    "prefabUid": "2935df4a40e9d9",
+    "nodeUid": "6258b05ab18609e8"
+  },
+  {
+    "uid": "6258b058e3060bf4",
+    "type": 6,
+    "x": 34490.10003430606,
+    "y": 2924.314226750964,
+    "token": "trameri",
+    "cityToken": "krakow",
+    "prefabUid": "2935dfe650e4a8",
+    "nodeUid": "6258b05ac9860bf3"
+  },
+  {
+    "uid": "6258b059b7860c62",
+    "type": 6,
+    "x": 34819.91920524867,
+    "y": 2920.2574976507462,
+    "token": "sanbuilders",
+    "cityToken": "krakow",
+    "prefabUid": "c42a77e6350e75",
+    "nodeUid": "6258b05a59860c61"
+  },
+  {
+    "uid": "6258b05b74060a75",
+    "type": 6,
+    "x": 32401.337684631348,
+    "y": 1320.3119258880615,
+    "token": "quarry",
+    "cityToken": "katowice",
+    "prefabUid": "2935df7de0dd80",
+    "nodeUid": "6258b05a99860a74"
+  },
+  {
+    "uid": "6258b05bb4060b54",
+    "type": 6,
+    "x": 34368.922955887574,
+    "y": 3197.6704715423957,
+    "token": "tradeaux",
+    "cityToken": "krakow",
+    "prefabUid": "2935dfb940e436",
+    "nodeUid": "6258b05a6b060b53"
+  },
+  {
+    "uid": "6258b05be2060963",
+    "type": 6,
+    "x": 35276.97384605633,
+    "y": 2484.681774169388,
+    "token": "euroacres",
+    "cityToken": "krakow",
+    "prefabUid": "2935df16f0e4ea",
+    "nodeUid": "6258b05b33860962"
+  },
+  {
+    "uid": "6258b0585c0600eb",
+    "type": 6,
+    "x": 32793.37148284912,
+    "y": 10644.439099788666,
+    "token": "eurogoodies",
+    "cityToken": "bystrica",
+    "prefabUid": "2935de1bd0c946",
+    "nodeUid": "6258b05b498600ea"
+  },
+  {
+    "uid": "6258b0595206013a",
+    "type": 6,
+    "x": 32624.42424404621,
+    "y": 10562.749982833862,
+    "token": "posped",
+    "cityToken": "bystrica",
+    "prefabUid": "2935de26d0c65b",
+    "nodeUid": "6258b058bd060139"
+  },
+  {
+    "uid": "6258b059b2060396",
+    "type": 6,
+    "x": 32840.36822736617,
+    "y": 10699.397982888568,
+    "token": "stokes",
+    "cityToken": "bystrica",
+    "prefabUid": "2935de69b0c95a",
+    "nodeUid": "6258b05b59860395"
+  },
+  {
+    "uid": "6258b05bbf06094a",
+    "type": 6,
+    "x": 32642.23849978487,
+    "y": 9369.006069625804,
+    "token": "tree_et",
+    "cityToken": "bystrica",
+    "prefabUid": "2935df10f0cf75",
+    "nodeUid": "6258b05a9a060949"
+  },
+  {
+    "uid": "6258b059f306025d",
+    "type": 6,
+    "x": 32634.67650511941,
+    "y": 18117.15346727746,
+    "token": "tradeaux",
+    "cityToken": "budapest",
+    "prefabUid": "2935de4800c354",
+    "nodeUid": "6258b0582206025c"
+  },
+  {
+    "uid": "6258b05a370605f2",
+    "type": 6,
+    "x": 32628.07598480312,
+    "y": 17854.58407973168,
+    "token": "kaarfor",
+    "cityToken": "budapest",
+    "prefabUid": "2935deacf0c2d2",
+    "nodeUid": "6258b059b10605f1"
+  },
+  {
+    "uid": "6258b05b200600c4",
+    "type": 6,
+    "x": 32378.036092294296,
+    "y": 17592.6920079355,
+    "token": "trameri",
+    "cityToken": "budapest",
+    "prefabUid": "2935de15e0c3f5",
+    "nodeUid": "6258b059a98600c3"
+  },
+  {
+    "uid": "6258b05bcf060989",
+    "type": 6,
+    "x": 32780.63836920903,
+    "y": 18063.482779818973,
+    "token": "nbfc",
+    "cityToken": "budapest",
+    "prefabUid": "2935df26c0d0b4",
+    "nodeUid": "6258b05b43060988"
+  },
+  {
+    "uid": "6258b0587a860add",
+    "type": 6,
+    "x": 32177.94370651245,
+    "y": -6210.912815093994,
+    "token": "sellplan",
+    "cityToken": "lodz",
+    "prefabUid": "2935df977004c6",
+    "nodeUid": "6258b05a02060adc"
+  },
+  {
+    "uid": "6258b058fc860b9a",
+    "type": 6,
+    "x": 34667.8335981369,
+    "y": -17078.546875,
+    "token": "tree_et",
+    "cityToken": "olsztyn",
+    "prefabUid": "2935dfc880fb3e",
+    "nodeUid": "6258b05811860b99"
+  },
+  {
+    "uid": "6258b059ab060be0",
+    "type": 6,
+    "x": 35049.77382659912,
+    "y": -17753.568712711334,
+    "token": "eurogoodies",
+    "cityToken": "olsztyn",
+    "prefabUid": "2935dfe2b0facd",
+    "nodeUid": "6258b05bda060bdf"
+  },
+  {
+    "uid": "6258b05a290609fd",
+    "type": 6,
+    "x": 34854.58639383316,
+    "y": -17649.639587402344,
+    "token": "tradeaux",
+    "cityToken": "olsztyn",
+    "prefabUid": "2935df5530fa8e",
+    "nodeUid": "6258b05af38609fc"
+  },
+  {
+    "uid": "6258b05a3986097d",
+    "type": 6,
+    "x": 34928.811254725464,
+    "y": -17894.525047364095,
+    "token": "sellplan",
+    "cityToken": "olsztyn",
+    "prefabUid": "2935df2150fa8b",
+    "nodeUid": "6258b059e486097c"
+  },
+  {
+    "uid": "6258b05b5886090e",
+    "type": 6,
+    "x": 34790.83047628403,
+    "y": -17776.262062072754,
+    "token": "fcp",
+    "cityToken": "olsztyn",
+    "prefabUid": "2935df0770fa87",
+    "nodeUid": "6258b0598e06090d"
+  },
+  {
+    "uid": "6258b05804060199",
+    "type": 6,
+    "x": 39500.234451293945,
+    "y": 10368.744941711426,
+    "token": "lkwlog",
+    "cityToken": "kosice",
+    "prefabUid": "2935de35b0c9de",
+    "nodeUid": "6258b05838860198"
+  },
+  {
+    "uid": "6258b059730604aa",
+    "type": 6,
+    "x": 39212.902000427246,
+    "y": 11489.833586215973,
+    "token": "bcp",
+    "cityToken": "kosice",
+    "prefabUid": "2935de8930c9db",
+    "nodeUid": "6258b05ad18604a9"
+  },
+  {
+    "uid": "6258b05ab28608b0",
+    "type": 6,
+    "x": 39155.56672286987,
+    "y": 11288.203814983368,
+    "token": "itcc",
+    "cityToken": "kosice",
+    "prefabUid": "2935def910c9e1",
+    "nodeUid": "6258b05a0d0608af"
+  },
+  {
+    "uid": "6258b05bf3860504",
+    "type": 6,
+    "x": 39546.41566848755,
+    "y": 10320.725315093994,
+    "token": "sellplan",
+    "cityToken": "kosice",
+    "prefabUid": "2935de9520c9a6",
+    "nodeUid": "6258b05a21060503"
+  },
+  {
+    "uid": "6258b05823060ae7",
+    "type": 6,
+    "x": 36994.2538898402,
+    "y": -9421.146907177907,
+    "token": "posped",
+    "cityToken": "warszawa",
+    "prefabUid": "2935df9a500443",
+    "nodeUid": "6258b059d0860ae6"
+  },
+  {
+    "uid": "6258b0588c860bab",
+    "type": 6,
+    "x": 36987.45367908405,
+    "y": -9275.255677292615,
+    "token": "stokes",
+    "cityToken": "warszawa",
+    "prefabUid": "2935dfcd400440",
+    "nodeUid": "6258b0596f060baa"
+  },
+  {
+    "uid": "6258b058bf860c27",
+    "type": 6,
+    "x": 37574.239424374246,
+    "y": -8993.237604885117,
+    "token": "trameri",
+    "cityToken": "warszawa",
+    "prefabUid": "2935dff2b0037c",
+    "nodeUid": "6258b05831060c26"
+  },
+  {
+    "uid": "6258b059b1860ace",
+    "type": 6,
+    "x": 37223.86011123657,
+    "y": -9485.325400352478,
+    "token": "sanbuilders",
+    "cityToken": "warszawa",
+    "prefabUid": "2935df9690020d",
+    "nodeUid": "6258b05892860acd"
+  },
+  {
+    "uid": "6258b0582d8609f2",
+    "type": 6,
+    "x": 41715.18490233036,
+    "y": 17293.284477906232,
+    "token": "transinet",
+    "cityToken": "debrecen",
+    "prefabUid": "2935df53c0d632",
+    "nodeUid": "6258b058148609f1"
+  },
+  {
+    "uid": "6258b058e5060c5a",
+    "type": 6,
+    "x": 41634.56328433754,
+    "y": 17359.058006606523,
+    "token": "sanbuilders",
+    "cityToken": "debrecen",
+    "prefabUid": "a1ee3288510017",
+    "nodeUid": "6258b05a86060c59"
+  },
+  {
+    "uid": "6258b05952060c38",
+    "type": 6,
+    "x": 41724.655794866194,
+    "y": 17524.655968126113,
+    "token": "eurogoodies",
+    "cityToken": "debrecen",
+    "prefabUid": "2935dffda0d705",
+    "nodeUid": "6258b05b15860c37"
+  },
+  {
+    "uid": "6258b05bf2860afd",
+    "type": 6,
+    "x": 41849.931386644006,
+    "y": 16266.913547921831,
+    "token": "euroacres",
+    "cityToken": "debrecen",
+    "prefabUid": "2935df9bc0d21c",
+    "nodeUid": "6258b05bf3860afc"
+  },
+  {
+    "uid": "6258b05a3f860bd3",
+    "type": 6,
+    "x": 43503.82271047791,
+    "y": -4261.461576941529,
+    "token": "lkwlog",
+    "cityToken": "lublin",
+    "prefabUid": "2935dfe040dfbf",
+    "nodeUid": "6258b0588e060bd2"
+  },
+  {
+    "uid": "6258b05a6d060bb6",
+    "type": 6,
+    "x": 43320.696399265915,
+    "y": -4366.218775954307,
+    "token": "posped",
+    "cityToken": "lublin",
+    "prefabUid": "2935dfce00dfc2",
+    "nodeUid": "6258b05a35060bb5"
+  },
+  {
+    "uid": "6258b05ae6860940",
+    "type": 6,
+    "x": 43500.232770156814,
+    "y": -4382.276863806777,
+    "token": "kaarfor",
+    "cityToken": "lublin",
+    "prefabUid": "2935df0f10dfbb",
+    "nodeUid": "6258b0590706093f"
+  },
+  {
+    "uid": "6258b05b08060bca",
+    "type": 6,
+    "x": 43115.170401961506,
+    "y": -4390.515558740269,
+    "token": "eurogoodies",
+    "cityToken": "lublin",
+    "prefabUid": "2935dfdc80dfa7",
+    "nodeUid": "6258b05aff060bc9"
+  },
+  {
+    "uid": "6258b05895860a2f",
+    "type": 6,
+    "x": 43228.488429166144,
+    "y": -15147.538547676728,
+    "token": "euroacres",
+    "cityToken": "bialystok",
+    "prefabUid": "2935df60c0021d",
+    "nodeUid": "6258b05924860a2e"
+  },
+  {
+    "uid": "6258b05842860a5a",
+    "type": 6,
+    "x": 45148.312499226035,
+    "y": -14433.204691886902,
+    "token": "tree_et",
+    "cityToken": "bialystok",
+    "prefabUid": "2935df75b0f2e4",
+    "nodeUid": "6258b05a9e060a59"
+  },
+  {
+    "uid": "6258b0588c060be9",
+    "type": 6,
+    "x": 44247.95610973256,
+    "y": -15095.84196182153,
+    "token": "transinet",
+    "cityToken": "bialystok",
+    "prefabUid": "2935dfe600f61c",
+    "nodeUid": "6258b05ac7060be8"
+  },
+  {
+    "uid": "6258b0596e8609bf",
+    "type": 6,
+    "x": 44175.2236283587,
+    "y": -15230.722249465614,
+    "token": "itcc",
+    "cityToken": "bialystok",
+    "prefabUid": "2935df3c10f629",
+    "nodeUid": "6258b05b8a8609be"
+  },
+  {
+    "uid": "6258b05983061b2f",
+    "type": 6,
+    "x": 3436.7182153699464,
+    "y": 32509.852442518342,
+    "token": "pp_chimica",
+    "cityToken": "bologna",
+    "prefabUid": "78a2ef649160001",
+    "nodeUid": "6258b05a7c061b2e"
+  },
+  {
+    "uid": "6258b0598e061778",
+    "type": 6,
+    "x": 1723.99644135499,
+    "y": 33639.7873010474,
+    "token": "aci",
+    "cityToken": "bologna",
+    "prefabUid": "762ef00ec6b0139",
+    "nodeUid": "6258b05b80061777"
+  },
+  {
+    "uid": "6258b05af4061881",
+    "type": 6,
+    "x": 361.56597515824024,
+    "y": 33981.515368877685,
+    "token": "piac",
+    "cityToken": "bologna",
+    "prefabUid": "7691627fd360000",
+    "nodeUid": "6258b05a27861880"
+  },
+  {
+    "uid": "6258b05b7d061a89",
+    "type": 6,
+    "x": 1324.3860540093988,
+    "y": 33947.064481203546,
+    "token": "libellula",
+    "cityToken": "bologna",
+    "prefabUid": "7834fbabbd60001",
+    "nodeUid": "6258b058a2061a88"
+  },
+  {
+    "uid": "6258b05be9061767",
+    "type": 6,
+    "x": 3461.209265896555,
+    "y": 35093.546199749544,
+    "token": "exomar",
+    "cityToken": "bologna",
+    "prefabUid": "762ef00dffb0482",
+    "nodeUid": "6258b05b15861766"
+  },
+  {
+    "uid": "6258b05879061c84",
+    "type": 6,
+    "x": 1004.8953405295222,
+    "y": 38964.9935767559,
+    "token": "scania_dlr",
+    "cityToken": "firenze",
+    "prefabUid": "21f291804c030001",
+    "nodeUid": "6258b05bfe061c83"
+  },
+  {
+    "uid": "6258b059248617d2",
+    "type": 6,
+    "x": 1375.9259839411477,
+    "y": 39190.71637672968,
+    "token": "te_logistica",
+    "cityToken": "firenze",
+    "prefabUid": "764f2a9f7b6002e",
+    "nodeUid": "6258b059b88617d1"
+  },
+  {
+    "uid": "6258b05b2f0617c0",
+    "type": 6,
+    "x": 1447.8478264710307,
+    "y": 38932.97748711008,
+    "token": "ika_bohag",
+    "cityToken": "firenze",
+    "prefabUid": "764f2a92e860030",
+    "nodeUid": "6258b05bb88617bf"
+  },
+  {
+    "uid": "6258b05bcb061ab0",
+    "type": 6,
+    "x": 1050.0637992363845,
+    "y": 38903.03061744421,
+    "token": "costruzi_bas",
+    "cityToken": "firenze",
+    "prefabUid": "789ecb958d70001",
+    "nodeUid": "6258b05a1c861aaf"
+  },
+  {
+    "uid": "6258b05b77861a99",
+    "type": 6,
+    "x": 1759.17167265578,
+    "y": 40920.73733646156,
+    "token": "fui",
+    "cityToken": "firenze",
+    "prefabUid": "784cfc678870001",
+    "nodeUid": "6258b05ac7061a98"
+  },
+  {
+    "uid": "6258b05bb78619e5",
+    "type": 6,
+    "x": 898.8786130269422,
+    "y": 41060.225162349256,
+    "token": "tesore_gust",
+    "cityToken": "firenze",
+    "prefabUid": "779524eee5b0001",
+    "nodeUid": "6258b05a9f8619e4"
+  },
+  {
+    "uid": "6258b05866861932",
+    "type": 6,
+    "x": 6596.2356842056415,
+    "y": 38596.25975878697,
+    "token": "libellula",
+    "cityToken": "ancona",
+    "prefabUid": "770cef3956d0001",
+    "nodeUid": "6258b05969061931"
+  },
+  {
+    "uid": "6258b05b8a061b82",
+    "type": 6,
+    "x": 4125.250888889666,
+    "y": 36053.406010502906,
+    "token": "ini",
+    "cityToken": "bologna",
+    "prefabUid": "795ee79144d0001",
+    "nodeUid": "6258b059b8061b81"
+  },
+  {
+    "uid": "6258b058460618fe",
+    "type": 6,
+    "x": 7041.13265920404,
+    "y": 46296.16482681748,
+    "token": "acc",
+    "cityToken": "terni",
+    "prefabUid": "76f7ed132060001",
+    "nodeUid": "6258b059ed8618fd"
+  },
+  {
+    "uid": "6258b05a64861b56",
+    "type": 6,
+    "x": 6495.781765430513,
+    "y": 46575.70089338638,
+    "token": "pp_chimica",
+    "cityToken": "terni",
+    "prefabUid": "78a53e35db20001",
+    "nodeUid": "6258b05b59861b55"
+  },
+  {
+    "uid": "6258b058108616f6",
+    "type": 6,
+    "x": 6268.676032659843,
+    "y": 50070.759840922205,
+    "token": "exomar",
+    "cityToken": "roma",
+    "prefabUid": "75ea60fcbeb01a9",
+    "nodeUid": "6258b058ca8616f5"
+  },
+  {
+    "uid": "6258b058cb861aa8",
+    "type": 6,
+    "x": 5011.904763457964,
+    "y": 48286.50545999295,
+    "token": "fui",
+    "cityToken": "roma",
+    "prefabUid": "788e0d2a5ed0001",
+    "nodeUid": "6258b05b52861aa7"
+  },
+  {
+    "uid": "6258b0590e061955",
+    "type": 6,
+    "x": 7828.908519360131,
+    "y": 48727.41752846895,
+    "token": "tesore_gust",
+    "cityToken": "roma",
+    "prefabUid": "7726aa0fbf60001",
+    "nodeUid": "6258b0598f861954"
+  },
+  {
+    "uid": "6258b059cb861708",
+    "type": 6,
+    "x": 6538.1589497757595,
+    "y": 50053.0725707761,
+    "token": "tras_med",
+    "cityToken": "roma",
+    "prefabUid": "75ea60ff15b01c8",
+    "nodeUid": "6258b058d0061707"
+  },
+  {
+    "uid": "6258b05aa88616e8",
+    "type": 6,
+    "x": 6494.995498764948,
+    "y": 49838.459641427486,
+    "token": "aaa",
+    "cityToken": "roma",
+    "prefabUid": "75ea60f7e6b01b3",
+    "nodeUid": "6258b058b18616e7"
+  },
+  {
+    "uid": "6258b05adf0616df",
+    "type": 6,
+    "x": 6606.671517006257,
+    "y": 48740.84648997286,
+    "token": "ika_bohag",
+    "cityToken": "roma",
+    "prefabUid": "75ea60f183b00df",
+    "nodeUid": "6258b05b408616de"
+  },
+  {
+    "uid": "6258b05ba706182a",
+    "type": 6,
+    "x": 4131.215358655855,
+    "y": 49487.69167810175,
+    "token": "aci",
+    "cityToken": "roma",
+    "prefabUid": "7664e1fa1d60001",
+    "nodeUid": "6258b05919861829"
+  },
+  {
+    "uid": "6258b058c30618e0",
+    "type": 6,
+    "x": 10348.40625159533,
+    "y": 39928.7351162138,
+    "token": "c_navale",
+    "cityToken": "ancona",
+    "prefabUid": "76e7cb403230001",
+    "nodeUid": "6258b058918618df"
+  },
+  {
+    "uid": "6258b0595e061a2f",
+    "type": 6,
+    "x": 10469.46090689906,
+    "y": 39584.7466071051,
+    "token": "cont_port_it",
+    "cityToken": "ancona",
+    "prefabUid": "77b6ea138830001",
+    "nodeUid": "6258b0588e061a2e"
+  },
+  {
+    "uid": "6258b059ff861a28",
+    "type": 6,
+    "x": 8992.553275536375,
+    "y": 39603.25087167804,
+    "token": "cnp",
+    "cityToken": "ancona",
+    "prefabUid": "77b6d31d7b30009",
+    "nodeUid": "6258b05baa061a27"
+  },
+  {
+    "uid": "6258b05a298617ad",
+    "type": 6,
+    "x": 10159.39250171457,
+    "y": 39938.9463942426,
+    "token": "marina",
+    "cityToken": "ancona",
+    "prefabUid": "764e9c405eb0060",
+    "nodeUid": "6258b058c80617ac"
+  },
+  {
+    "uid": "6258b05863061a0a",
+    "type": 6,
+    "x": 10644.222654255836,
+    "y": 40996.18950317025,
+    "token": "exomar",
+    "cityToken": "ancona",
+    "prefabUid": "77b5fc194f30024",
+    "nodeUid": "6258b059f5061a09"
+  },
+  {
+    "uid": "6258b0597b861a1b",
+    "type": 6,
+    "x": 10707.717514469938,
+    "y": 41000.101814161026,
+    "token": "ika_bohag",
+    "cityToken": "ancona",
+    "prefabUid": "77b65ef56230001",
+    "nodeUid": "6258b05853861a1a"
+  },
+  {
+    "uid": "6258b05825061966",
+    "type": 6,
+    "x": 9800.482161876398,
+    "y": 44461.36848697898,
+    "token": "sal",
+    "cityToken": "terni",
+    "prefabUid": "77276868f570019",
+    "nodeUid": "6258b05b98061965"
+  },
+  {
+    "uid": "6258b059d0861b87",
+    "type": 6,
+    "x": 8775.917326203387,
+    "y": 48714.372776752614,
+    "token": "ini",
+    "cityToken": "roma",
+    "prefabUid": "7a08edf3f3a0000",
+    "nodeUid": "6258b05896061b86"
+  },
+  {
+    "uid": "6258b05801061a9e",
+    "type": 6,
+    "x": 8693.65794986791,
+    "y": 53112.3322268645,
+    "token": "pp_chimica",
+    "cityToken": "roma",
+    "prefabUid": "78516116efb0001",
+    "nodeUid": "6258b05922061a9d"
+  },
+  {
+    "uid": "6258b058e78618d6",
+    "type": 6,
+    "x": 10646.91116806192,
+    "y": 52444.77171898992,
+    "token": "spinelli",
+    "cityToken": "cassino",
+    "prefabUid": "76e67420ee30001",
+    "nodeUid": "6258b059c40618d5"
+  },
+  {
+    "uid": "6258b05b71061b71",
+    "type": 6,
+    "x": 9544.151357753968,
+    "y": 52353.73677795991,
+    "token": "fattoria_f",
+    "cityToken": "roma",
+    "prefabUid": "78cbd7dec1d0001",
+    "nodeUid": "6258b05b0c861b70"
+  },
+  {
+    "uid": "6258b0589f861af2",
+    "type": 6,
+    "x": 8420.078577755565,
+    "y": 70724.63889586632,
+    "token": "eolo_lines",
+    "cityToken": "palermo",
+    "prefabUid": "78a208836f90001",
+    "nodeUid": "6258b05b9a061af1"
+  },
+  {
+    "uid": "6258b059a9861a8b",
+    "type": 6,
+    "x": 9021.285509392059,
+    "y": 71399.77623633959,
+    "token": "cesare_smar",
+    "cityToken": "palermo",
+    "prefabUid": "78487839a190001",
+    "nodeUid": "6258b05a43061a8a"
+  },
+  {
+    "uid": "6258b05af20616cb",
+    "type": 6,
+    "x": 9010.471110309507,
+    "y": 71320.46529169024,
+    "token": "cargotras",
+    "cityToken": "palermo",
+    "prefabUid": "75e8c7c18c90001",
+    "nodeUid": "6258b058d00616ca"
+  },
+  {
+    "uid": "6258b059ab86195c",
+    "type": 6,
+    "x": 9284.18057085235,
+    "y": 73579.1888092532,
+    "token": "marmo",
+    "cityToken": "palermo",
+    "prefabUid": "772710654d80001",
+    "nodeUid": "6258b0582206195b"
+  },
+  {
+    "uid": "6258b05b97861953",
+    "type": 6,
+    "x": 8732.707528737836,
+    "y": 73612.56792633506,
+    "token": "costruzi_win",
+    "cityToken": "palermo",
+    "prefabUid": "7725f079d180001",
+    "nodeUid": "6258b05bdc061952"
+  },
+  {
+    "uid": "6258b058a5061860",
+    "type": 6,
+    "x": 12800.734658774361,
+    "y": 47104.308699601024,
+    "token": "aaa",
+    "cityToken": "pescara",
+    "prefabUid": "76688de53a30001",
+    "nodeUid": "6258b0590f06185f"
+  },
+  {
+    "uid": "6258b058d8061858",
+    "type": 6,
+    "x": 12790.608051175734,
+    "y": 47152.62873046929,
+    "token": "cargotras",
+    "cityToken": "pescara",
+    "prefabUid": "76688c9f4630001",
+    "nodeUid": "6258b05bbc061857"
+  },
+  {
+    "uid": "6258b05a74061ae2",
+    "type": 6,
+    "x": 12888.03602072406,
+    "y": 47007.3439814679,
+    "token": "cesare_smar",
+    "cityToken": "pescara",
+    "prefabUid": "78a1b2664eb0001",
+    "nodeUid": "6258b05aa3861ae1"
+  },
+  {
+    "uid": "6258b05aa186184f",
+    "type": 6,
+    "x": 12772.506537077254,
+    "y": 47836.19979962938,
+    "token": "ika_bohag",
+    "cityToken": "pescara",
+    "prefabUid": "76688ab3bf30001",
+    "nodeUid": "6258b058f786184e"
+  },
+  {
+    "uid": "6258b058ef061b8c",
+    "type": 6,
+    "x": 14949.044674525252,
+    "y": 49044.00958855958,
+    "token": "ini",
+    "cityToken": "pescara",
+    "prefabUid": "7a0aed6d5bb0001",
+    "nodeUid": "6258b05a01861b8b"
+  },
+  {
+    "uid": "6258b0592806181b",
+    "type": 6,
+    "x": 12685.70902145997,
+    "y": 49559.23044784123,
+    "token": "sal",
+    "cityToken": "pescara",
+    "prefabUid": "765770912eb0019",
+    "nodeUid": "6258b05bc186181a"
+  },
+  {
+    "uid": "6258b05abd061b09",
+    "type": 6,
+    "x": 12358.186518412827,
+    "y": 48852.36683938645,
+    "token": "quadrelli",
+    "cityToken": "pescara",
+    "prefabUid": "78a2417f58b0001",
+    "nodeUid": "6258b05aa3061b08"
+  },
+  {
+    "uid": "6258b05b96861aba",
+    "type": 6,
+    "x": 13768.695112117763,
+    "y": 49369.00270295864,
+    "token": "costruzi_win",
+    "cityToken": "pescara",
+    "prefabUid": "789f019c86b0001",
+    "nodeUid": "6258b05a6c061ab9"
+  },
+  {
+    "uid": "6258b05892861908",
+    "type": 6,
+    "x": 14254.433066733853,
+    "y": 54687.48161434322,
+    "token": "tesore_gust",
+    "cityToken": "napoli",
+    "prefabUid": "76f8f3b89f30001",
+    "nodeUid": "6258b05b85061907"
+  },
+  {
+    "uid": "6258b058dd0618cf",
+    "type": 6,
+    "x": 12074.619218692505,
+    "y": 52623.25911232671,
+    "token": "piac",
+    "cityToken": "cassino",
+    "prefabUid": "76e5b4003e30001",
+    "nodeUid": "6258b059418618ce"
+  },
+  {
+    "uid": "6258b058df8617fe",
+    "type": 6,
+    "x": 13789.869731379385,
+    "y": 55801.35121171592,
+    "token": "piac",
+    "cityToken": "napoli",
+    "prefabUid": "765215b344b0234",
+    "nodeUid": "6258b0598d0617fd"
+  },
+  {
+    "uid": "6258b05954061809",
+    "type": 6,
+    "x": 13443.505422934528,
+    "y": 55314.37595878097,
+    "token": "ika_bohag",
+    "cityToken": "napoli",
+    "prefabUid": "765215ba18b0223",
+    "nodeUid": "6258b05950861808"
+  },
+  {
+    "uid": "6258b059bf06190f",
+    "type": 6,
+    "x": 14377.64757661611,
+    "y": 54686.70673265365,
+    "token": "te_logistica",
+    "cityToken": "napoli",
+    "prefabUid": "76fac1691430001",
+    "nodeUid": "6258b059ed86190e"
+  },
+  {
+    "uid": "6258b05be286197c",
+    "type": 6,
+    "x": 14512.34646737351,
+    "y": 54649.37112758497,
+    "token": "volvo_dlr",
+    "cityToken": "napoli",
+    "prefabUid": "772890cf2030001",
+    "nodeUid": "6258b05bb606197b"
+  },
+  {
+    "uid": "6258b05800061abc",
+    "type": 6,
+    "x": 13200.315542941145,
+    "y": 56659.78408236175,
+    "token": "eolo_lines",
+    "cityToken": "napoli",
+    "prefabUid": "78a098294d30001",
+    "nodeUid": "6258b05aa2861abb"
+  },
+  {
+    "uid": "6258b058a8061812",
+    "type": 6,
+    "x": 12501.279334745173,
+    "y": 56240.17740659051,
+    "token": "marina",
+    "cityToken": "napoli",
+    "prefabUid": "765215bba2b0517",
+    "nodeUid": "6258b05905061811"
+  },
+  {
+    "uid": "6258b05a82861938",
+    "type": 6,
+    "x": 13669.928900857882,
+    "y": 56217.52906149875,
+    "token": "cnp",
+    "cityToken": "napoli",
+    "prefabUid": "770ed4974230001",
+    "nodeUid": "6258b05bef861937"
+  },
+  {
+    "uid": "6258b05aec06196d",
+    "type": 6,
+    "x": 13236.027507275001,
+    "y": 56794.805135457056,
+    "token": "cont_port_it",
+    "cityToken": "napoli",
+    "prefabUid": "7727e79b0430001",
+    "nodeUid": "6258b05a8606196c"
+  },
+  {
+    "uid": "6258b05895061b00",
+    "type": 6,
+    "x": 15778.675750157057,
+    "y": 72809.38789506613,
+    "token": "fui",
+    "cityToken": "catania",
+    "prefabUid": "78a22f232b80001",
+    "nodeUid": "6258b05b63861aff"
+  },
+  {
+    "uid": "6258b05a1a061b9f",
+    "type": 6,
+    "x": 14636.151456143494,
+    "y": 74587.36405427776,
+    "token": "ini",
+    "cityToken": "catania",
+    "prefabUid": "7a313d72cdb0001",
+    "nodeUid": "6258b0586f861b9e"
+  },
+  {
+    "uid": "6258b0595e861b19",
+    "type": 6,
+    "x": 15129.875551752097,
+    "y": 76495.4890625283,
+    "token": "quadrelli",
+    "cityToken": "catania",
+    "prefabUid": "78a2e0f50f90001",
+    "nodeUid": "6258b05943861b18"
+  },
+  {
+    "uid": "6258b05b49861bad",
+    "type": 6,
+    "x": 16792.949450951735,
+    "y": 57559.50625541372,
+    "token": "ini",
+    "cityToken": "napoli",
+    "prefabUid": "7a3313fe6cb0001",
+    "nodeUid": "6258b0591d061bac"
+  },
+  {
+    "uid": "6258b05bd4861c5e",
+    "type": 6,
+    "x": 18221.476923913026,
+    "y": 59974.20828077656,
+    "token": "fattoria_f",
+    "cityToken": "napoli",
+    "prefabUid": "837e0bd058b0022",
+    "nodeUid": "6258b05869861c5d"
+  },
+  {
+    "uid": "6258b059ba061ac4",
+    "type": 6,
+    "x": 19177.191690206528,
+    "y": 70973.20312399743,
+    "token": "eolo_lines",
+    "cityToken": "sangiovanni",
+    "prefabUid": "78a0f5201490001",
+    "nodeUid": "6258b05885061ac3"
+  },
+  {
+    "uid": "6258b05a09861843",
+    "type": 6,
+    "x": 18705.255543770112,
+    "y": 70687.57282269961,
+    "token": "te_logistica",
+    "cityToken": "messina",
+    "prefabUid": "7667cce7ae90001",
+    "nodeUid": "6258b0596e861842"
+  },
+  {
+    "uid": "6258b05ae20618bf",
+    "type": 6,
+    "x": 18676.925356937325,
+    "y": 70672.02501175075,
+    "token": "c_navale",
+    "cityToken": "messina",
+    "prefabUid": "76e289d26e90001",
+    "nodeUid": "6258b0582e0618be"
+  },
+  {
+    "uid": "6258b05afd861aea",
+    "type": 6,
+    "x": 18593.4975201009,
+    "y": 70672.39662632393,
+    "token": "eolo_lines",
+    "cityToken": "messina",
+    "prefabUid": "78a1b5236a90001",
+    "nodeUid": "6258b05a1e861ae9"
+  },
+  {
+    "uid": "6258b05a05061b5a",
+    "type": 6,
+    "x": 16892.74748723814,
+    "y": 74556.68466677133,
+    "token": "marina",
+    "cityToken": "catania",
+    "prefabUid": "78b822ce2090001",
+    "nodeUid": "6258b0585d861b59"
+  },
+  {
+    "uid": "6258b059c3061b37",
+    "type": 6,
+    "x": 17146.524258192047,
+    "y": 76880.58521324903,
+    "token": "cnp",
+    "cityToken": "catania",
+    "prefabUid": "78a2ff3d1890001",
+    "nodeUid": "6258b05ade061b36"
+  },
+  {
+    "uid": "6258b05a47861c0e",
+    "type": 6,
+    "x": 16291.67879737012,
+    "y": 76071.301966424,
+    "token": "ika_bohag",
+    "cityToken": "catania",
+    "prefabUid": "801e9f5ecb90000",
+    "nodeUid": "6258b058dd861c0d"
+  },
+  {
+    "uid": "6258b05adf0618c6",
+    "type": 6,
+    "x": 16310.993233836336,
+    "y": 76035.54854152835,
+    "token": "daf_dlr",
+    "cityToken": "catania",
+    "prefabUid": "76e305dc3290001",
+    "nodeUid": "6258b058440618c5"
+  },
+  {
+    "uid": "6258b05b68061b61",
+    "type": 6,
+    "x": 16601.581985693854,
+    "y": 76102.4716036371,
+    "token": "tras_med",
+    "cityToken": "catania",
+    "prefabUid": "78c919f0a890001",
+    "nodeUid": "6258b05afe861b60"
+  },
+  {
+    "uid": "6258b05bb4061cdb",
+    "type": 6,
+    "x": 16707.064598461773,
+    "y": 76241.81908199163,
+    "token": "acc",
+    "cityToken": "catania",
+    "prefabUid": "237d487c72c90001",
+    "nodeUid": "6258b05a80061cda"
+  },
+  {
+    "uid": "6258b05acd061716",
+    "type": 6,
+    "x": 23110.476384038026,
+    "y": 54885.55112534363,
+    "token": "tras_med",
+    "cityToken": "bari",
+    "prefabUid": "75ffeb591fb01f6",
+    "nodeUid": "6258b05960061715"
+  },
+  {
+    "uid": "6258b05bad861726",
+    "type": 6,
+    "x": 23287.58533392524,
+    "y": 53873.902049352335,
+    "token": "aci",
+    "cityToken": "bari",
+    "prefabUid": "75ffeb5d91b00ad",
+    "nodeUid": "6258b05937061725"
+  },
+  {
+    "uid": "6258b05bbb061b11",
+    "type": 6,
+    "x": 22843.047493724363,
+    "y": 55732.76298924066,
+    "token": "quadrelli",
+    "cityToken": "bari",
+    "prefabUid": "78a287f0d9b0000",
+    "nodeUid": "6258b059b8861b10"
+  },
+  {
+    "uid": "6258b05b49061a40",
+    "type": 6,
+    "x": 22968.639391475594,
+    "y": 56939.830474847055,
+    "token": "costruzi_win",
+    "cityToken": "taranto",
+    "prefabUid": "77bbf65f91a0001",
+    "nodeUid": "6258b059a6061a3f"
+  },
+  {
+    "uid": "6258b05944061a81",
+    "type": 6,
+    "x": 22179.103041932325,
+    "y": 61093.12320222254,
+    "token": "fui",
+    "cityToken": "catanzaro",
+    "prefabUid": "781f1340e140001",
+    "nodeUid": "6258b0582b061a80"
+  },
+  {
+    "uid": "6258b0582d8619f3",
+    "type": 6,
+    "x": 21456.87587013029,
+    "y": 67060.6525371689,
+    "token": "aci",
+    "cityToken": "catanzaro",
+    "prefabUid": "77a820f527b0001",
+    "nodeUid": "6258b0594f8619f2"
+  },
+  {
+    "uid": "6258b05902861aaa",
+    "type": 6,
+    "x": 23785.896895850467,
+    "y": 66983.17458131627,
+    "token": "costruzi_fla",
+    "cityToken": "catanzaro",
+    "prefabUid": "789ec2ad0fb0001",
+    "nodeUid": "6258b05aea061aa9"
+  },
+  {
+    "uid": "6258b059e2061b96",
+    "type": 6,
+    "x": 21997.24749307015,
+    "y": 67603.05051542567,
+    "token": "ini",
+    "cityToken": "catanzaro",
+    "prefabUid": "7a0b5a6eb6b0001",
+    "nodeUid": "6258b05bc4061b95"
+  },
+  {
+    "uid": "6258b05a988619fc",
+    "type": 6,
+    "x": 23837.556353511198,
+    "y": 66875.68637060464,
+    "token": "cargotras",
+    "cityToken": "catanzaro",
+    "prefabUid": "77a89a314db0001",
+    "nodeUid": "6258b059158619fb"
+  },
+  {
+    "uid": "6258b0580f061ada",
+    "type": 6,
+    "x": 24787.391783491857,
+    "y": 54470.34823511907,
+    "token": "cont_port_it",
+    "cityToken": "bari",
+    "prefabUid": "78a1a6478ca0001",
+    "nodeUid": "6258b05bac861ad9"
+  },
+  {
+    "uid": "6258b05a76061acc",
+    "type": 6,
+    "x": 24488.091463984194,
+    "y": 54298.438430319016,
+    "token": "marina",
+    "cityToken": "bari",
+    "prefabUid": "78a1926b2ca0001",
+    "nodeUid": "6258b05955061acb"
+  },
+  {
+    "uid": "6258b058270616ad",
+    "type": 6,
+    "x": 26286.232252884856,
+    "y": 58172.24761077864,
+    "token": "marina",
+    "cityToken": "taranto",
+    "prefabUid": "75bb6d9172b0358",
+    "nodeUid": "6258b05b3d8616ac"
+  },
+  {
+    "uid": "6258b05861861bb6",
+    "type": 6,
+    "x": 24693.375017734874,
+    "y": 56232.562337849246,
+    "token": "ini",
+    "cityToken": "taranto",
+    "prefabUid": "7a33531133b0001",
+    "nodeUid": "6258b05bda861bb5"
+  },
+  {
+    "uid": "6258b0589286199c",
+    "type": 6,
+    "x": 26402.39874248224,
+    "y": 56943.70467554135,
+    "token": "exomar",
+    "cityToken": "taranto",
+    "prefabUid": "778a53903630001",
+    "nodeUid": "6258b0594b06199b"
+  },
+  {
+    "uid": "6258b059138619ad",
+    "type": 6,
+    "x": 26382.087338216876,
+    "y": 57018.74800459516,
+    "token": "aaa",
+    "cityToken": "taranto",
+    "prefabUid": "778be6f43930001",
+    "nodeUid": "6258b0584a0619ac"
+  },
+  {
+    "uid": "6258b05b380616b9",
+    "type": 6,
+    "x": 26304.66087594875,
+    "y": 56980.977619903744,
+    "token": "vitas_pwr",
+    "cityToken": "taranto",
+    "prefabUid": "75bb6d9255b02b7",
+    "nodeUid": "6258b05bb58616b8"
+  },
+  {
+    "uid": "6258b05bbe061bf8",
+    "type": 6,
+    "x": 25610.50132339825,
+    "y": 57085.96484337712,
+    "token": "acc",
+    "cityToken": "taranto",
+    "prefabUid": "7e11f386de30000",
+    "nodeUid": "6258b05821061bf7"
+  },
+  {
+    "uid": "6258b05bef861989",
+    "type": 6,
+    "x": 25540.96461304818,
+    "y": 57554.88682510393,
+    "token": "cnp",
+    "cityToken": "taranto",
+    "prefabUid": "77773d3e8130001",
+    "nodeUid": "6258b05b79061988"
+  },
+  {
+    "uid": "6258b058fe061751",
+    "type": 6,
+    "x": -71.46564082621221,
+    "y": 34841.24109568691,
+    "token": "ika_bohag",
+    "cityToken": "bologna",
+    "prefabUid": "762ef00346b0005",
+    "nodeUid": "6258b05834861750"
+  },
+  {
+    "uid": "6258b05a4b0619bc",
+    "type": 6,
+    "x": -3028.81889319817,
+    "y": 33536.40182055376,
+    "token": "te_logistica",
+    "cityToken": "parma",
+    "prefabUid": "778f46373f60001",
+    "nodeUid": "6258b059eb8619bb"
+  },
+  {
+    "uid": "6258b05a5d861bbb",
+    "type": 6,
+    "x": -3372.590463457876,
+    "y": 32502.787964035186,
+    "token": "ini",
+    "cityToken": "parma",
+    "prefabUid": "7a33678797b0001",
+    "nodeUid": "6258b05aa4861bba"
+  },
+  {
+    "uid": "6258b05ab98619d2",
+    "type": 6,
+    "x": -2583.450446906299,
+    "y": 33890.4811470984,
+    "token": "tesore_gust",
+    "cityToken": "parma",
+    "prefabUid": "779244787360001",
+    "nodeUid": "6258b059ee8619d1"
+  },
+  {
+    "uid": "6258b05ac18619b4",
+    "type": 6,
+    "x": -3885.259003733798,
+    "y": 33321.97669350043,
+    "token": "spinelli",
+    "cityToken": "parma",
+    "prefabUid": "778d38075560001",
+    "nodeUid": "6258b05a730619b3"
+  },
+  {
+    "uid": "6258b05b55061bcd",
+    "type": 6,
+    "x": -1036.2932173888057,
+    "y": 32076.58745113779,
+    "token": "comoto",
+    "cityToken": "suzzara",
+    "prefabUid": "7b1a8118b550000",
+    "nodeUid": "6258b05bfd061bcc"
+  },
+  {
+    "uid": "6258b059f5861c4c",
+    "type": 6,
+    "x": -2371.157495605996,
+    "y": 36566.49248108619,
+    "token": "marmo",
+    "cityToken": "livorno",
+    "prefabUid": "8204a970cfb0094",
+    "nodeUid": "6258b05b5d861c4b"
+  },
+  {
+    "uid": "6258b05b95061b44",
+    "type": 6,
+    "x": -417.97974858970423,
+    "y": 39160.600530744705,
+    "token": "libellula",
+    "cityToken": "livorno",
+    "prefabUid": "78a30c4021b0001",
+    "nodeUid": "6258b058b3861b43"
+  },
+  {
+    "uid": "6258b05bc28617f6",
+    "type": 6,
+    "x": -1269.573438067244,
+    "y": 39172.71399709854,
+    "token": "sal",
+    "cityToken": "livorno",
+    "prefabUid": "76514e44bf60001",
+    "nodeUid": "6258b05a318617f5"
+  },
+  {
+    "uid": "6258b05a56061ad2",
+    "type": 6,
+    "x": -2945.324832646072,
+    "y": 40295.36861695345,
+    "token": "cont_port_it",
+    "cityToken": "livorno",
+    "prefabUid": "78a199c794b0001",
+    "nodeUid": "6258b05a1f861ad1"
+  },
+  {
+    "uid": "6258b05b2f861b25",
+    "type": 6,
+    "x": -2373.141135416184,
+    "y": 40452.62431990928,
+    "token": "cnp",
+    "cityToken": "livorno",
+    "prefabUid": "78a2e898fdb0001",
+    "nodeUid": "6258b05952061b24"
+  },
+  {
+    "uid": "6258b05b3c061b02",
+    "type": 6,
+    "x": -117.04442277952256,
+    "y": 41182.343873000085,
+    "token": "marmo",
+    "cityToken": "firenze",
+    "prefabUid": "78a2391a8db0001",
+    "nodeUid": "6258b058d3061b01"
+  },
+  {
+    "uid": "6258b05baf8617e7",
+    "type": 6,
+    "x": -2217.5949742357725,
+    "y": 40441.99595746672,
+    "token": "cargotras",
+    "cityToken": "livorno",
+    "prefabUid": "764fdfde9f60062",
+    "nodeUid": "6258b058378617e6"
+  },
+  {
+    "uid": "6258b05ba5061ba8",
+    "type": 6,
+    "x": -5526.864525799251,
+    "y": 36225.51781579002,
+    "token": "ini",
+    "cityToken": "genova",
+    "prefabUid": "7a32e9ecdeb0001",
+    "nodeUid": "6258b05824061ba7"
+  },
+  {
+    "uid": "6258b05991062b60",
+    "type": 6,
+    "x": -5875.238592343136,
+    "y": 57093.15702981595,
+    "token": "marmo",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fb6dc66470000",
+    "nodeUid": "6258b05960062b5f"
+  },
+  {
+    "uid": "6258b05bd5062b73",
+    "type": 6,
+    "x": -7989.960987115665,
+    "y": 57931.33356678279,
+    "token": "fui",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fc0a089870001",
+    "nodeUid": "6258b05a61862b72"
+  },
+  {
+    "uid": "6258b05a71862b78",
+    "type": 6,
+    "x": -9497.021974197536,
+    "y": 58483.63637605593,
+    "token": "pp_chimica",
+    "cityToken": "olbia",
+    "prefabUid": "2c4fc3a4f4c70001",
+    "nodeUid": "6258b058e3062b77"
+  },
+  {
+    "uid": "6258b05afa062b41",
+    "type": 6,
+    "x": -11294.582505972183,
+    "y": 58129.02984316152,
+    "token": "sal",
+    "cityToken": "sassari",
+    "prefabUid": "2c4fa80cd8470001",
+    "nodeUid": "6258b05b0f062b40"
+  },
+  {
+    "uid": "6258b05bdf062b48",
+    "type": 6,
+    "x": -10970.788185272115,
+    "y": 56810.07104305789,
+    "token": "marmo",
+    "cityToken": "sassari",
+    "prefabUid": "2c4fa92cf5070001",
+    "nodeUid": "6258b05a84062b47"
+  },
+  {
+    "uid": "6258b0580a062b0c",
+    "type": 6,
+    "x": -10038.201730647457,
+    "y": 63434.45338970564,
+    "token": "te_logistica",
+    "cityToken": "cagliari",
+    "prefabUid": "2c4f900cd2470001",
+    "nodeUid": "6258b059da862b0b"
+  },
+  {
+    "uid": "6258b0588c862b1f",
+    "type": 6,
+    "x": -9836.937212294073,
+    "y": 63541.100062658326,
+    "token": "aaa",
+    "cityToken": "cagliari",
+    "prefabUid": "2c4f91d023c70001",
+    "nodeUid": "6258b05a9e862b1e"
+  },
+  {
+    "uid": "6258b05957062b3c",
+    "type": 6,
+    "x": -9076.046378842775,
+    "y": 61560.93407613464,
+    "token": "costruzi_win",
+    "cityToken": "cagliari",
+    "prefabUid": "2c4fa2382a470000",
+    "nodeUid": "6258b058ed062b3b"
+  },
+  {
+    "uid": "6258b05a2a862bcb",
+    "type": 6,
+    "x": -11239.088796627764,
+    "y": 63367.35599749805,
+    "token": "aci",
+    "cityToken": "cagliari",
+    "prefabUid": "2c545500d2c70001",
+    "nodeUid": "6258b0580c062bca"
+  },
+  {
+    "uid": "6258b05bce862b2a",
+    "type": 6,
+    "x": -9296.91135761215,
+    "y": 62767.81488964472,
+    "token": "tras_med",
+    "cityToken": "cagliari",
+    "prefabUid": "2c4f9ff05a470001",
+    "nodeUid": "6258b0591d862b29"
+  },
+  {
+    "uid": "6258b05bae062b04",
+    "type": 6,
+    "x": -9592.140196070386,
+    "y": 64517.15733428495,
+    "token": "marina",
+    "cityToken": "cagliari",
+    "prefabUid": "2c4f89486d870001",
+    "nodeUid": "6258b05a0d062b03"
+  },
+  {
+    "uid": "6258b05bc6862c93",
+    "type": 6,
+    "x": -10079.155567606955,
+    "y": 64438.75864647778,
+    "token": "eolo_lines",
+    "cityToken": "cagliari",
+    "prefabUid": "2c8e8fc871070001",
+    "nodeUid": "6258b05b80062c92"
+  },
+  {
+    "uid": "5a2411d2cba00001",
+    "type": 6,
+    "x": 1425.296875,
+    "y": -26211.8671875,
+    "token": "primel",
+    "cityToken": "odense",
+    "prefabUid": "5a240e613ba00001",
+    "nodeUid": "5a2411d0f0a00000"
+  },
+  {
+    "uid": "6258b0580b860d87",
+    "type": 6,
+    "x": 1041.707975894906,
+    "y": -25916.191778803928,
+    "token": "nord_crown",
+    "cityToken": "odense",
+    "prefabUid": "21a32ef50a60191",
+    "nodeUid": "6258b05988860d86"
+  },
+  {
+    "uid": "6258b0581b860d90",
+    "type": 6,
+    "x": 1137.0516037916393,
+    "y": -26516.071018940485,
+    "token": "bhv",
+    "cityToken": "odense",
+    "prefabUid": "21a32fa8a160198",
+    "nodeUid": "6258b05825860d8f"
+  },
+  {
+    "uid": "6258b058ba06726f",
+    "type": 6,
+    "x": 1462.3001188319313,
+    "y": -26426.95223763722,
+    "token": "ika_bohag",
+    "cityToken": "odense",
+    "prefabUid": "5ad85e0091860097",
+    "nodeUid": "6258b05bf886726e"
+  },
+  {
+    "uid": "6258b0598f060d99",
+    "type": 6,
+    "x": 1158.2670942242519,
+    "y": -25718.8873514284,
+    "token": "drekkar",
+    "cityToken": "odense",
+    "prefabUid": "21a330557a6019c",
+    "nodeUid": "6258b05a7a860d98"
+  },
+  {
+    "uid": "6258b05ac7867440",
+    "type": 6,
+    "x": 1547.3149725707028,
+    "y": -26232.40031087071,
+    "token": "norr_food",
+    "cityToken": "odense",
+    "prefabUid": "5bfe8d4fed270001",
+    "nodeUid": "6258b058d006743f"
+  },
+  {
+    "uid": "5a0fb870f8200001",
+    "type": 6,
+    "x": 1539.89453125,
+    "y": -30084.0546875,
+    "token": "tqg",
+    "cityToken": "aarhus",
+    "prefabUid": "5a254d3fdf200001",
+    "nodeUid": "5a0fb871f7200000"
+  },
+  {
+    "uid": "6258b05865866ef6",
+    "type": 6,
+    "x": 1343.6769318381657,
+    "y": -31185.390499816906,
+    "token": "sanbuild_cem",
+    "cityToken": "aarhus",
+    "prefabUid": "577073c546270001",
+    "nodeUid": "6258b05a41066ef5"
+  },
+  {
+    "uid": "6258b05888866655",
+    "type": 6,
+    "x": 1300.943822541071,
+    "y": -31164.61489266677,
+    "token": "ika_bohag",
+    "cityToken": "aarhus",
+    "prefabUid": "53191d5602a70068",
+    "nodeUid": "6258b05840066654"
+  },
+  {
+    "uid": "6258b0588e866f0e",
+    "type": 6,
+    "x": 1336.179599977957,
+    "y": -31395.660373991876,
+    "token": "nord_crown",
+    "cityToken": "aarhus",
+    "prefabUid": "5770d2f0cd310001",
+    "nodeUid": "6258b05bd0866f0d"
+  },
+  {
+    "uid": "6258b059130670cd",
+    "type": 6,
+    "x": 1837.7719634528785,
+    "y": -30223.836167267735,
+    "token": "cont_port",
+    "cityToken": "aarhus",
+    "prefabUid": "59af78d291b20001",
+    "nodeUid": "6258b05a948670cc"
+  },
+  {
+    "uid": "6258b05a81866f06",
+    "type": 6,
+    "x": 1546.2076496962131,
+    "y": -30412.669488647796,
+    "token": "wgcc",
+    "cityToken": "aarhus",
+    "prefabUid": "57707619d4270001",
+    "nodeUid": "6258b05b65066f05"
+  },
+  {
+    "uid": "6258b05b88866efe",
+    "type": 6,
+    "x": 1209.410141591802,
+    "y": -31467.980074999603,
+    "token": "drekkar",
+    "cityToken": "aarhus",
+    "prefabUid": "57707494d3270001",
+    "nodeUid": "6258b0598e866efd"
+  },
+  {
+    "uid": "6258b05bcd066747",
+    "type": 6,
+    "x": 159.09362344804669,
+    "y": -35593.651034438306,
+    "token": "norrsken",
+    "cityToken": "aalborg",
+    "prefabUid": "5493cdb8dba700a0",
+    "nodeUid": "6258b05bcf066746"
+  },
+  {
+    "uid": "6258b05846060fc8",
+    "type": 6,
+    "x": 1901.515625,
+    "y": -38694.68330979347,
+    "token": "polarislines",
+    "cityToken": "hirtshals",
+    "prefabUid": "34a41ee96e00001",
+    "nodeUid": "6258b05b35060fc7"
+  },
+  {
+    "uid": "6258b05888860fb8",
+    "type": 6,
+    "x": 2693.2964524637955,
+    "y": -38074.15305873475,
+    "token": "polarislines",
+    "cityToken": "frederikshv",
+    "prefabUid": "32c32bb5b640001",
+    "nodeUid": "6258b05975860fb7"
+  },
+  {
+    "uid": "6258b058a5866f95",
+    "type": 6,
+    "x": 1987.0468745827286,
+    "y": -36215.72721481323,
+    "token": "ns_oil",
+    "cityToken": "aalborg",
+    "prefabUid": "58441e2e62270001",
+    "nodeUid": "6258b05844066f94"
+  },
+  {
+    "uid": "6258b058d2866762",
+    "type": 6,
+    "x": 2150.219826934585,
+    "y": -36046.84380073264,
+    "token": "nord_crown",
+    "cityToken": "aalborg",
+    "prefabUid": "5493cdbd40270069",
+    "nodeUid": "6258b05b3b866761"
+  },
+  {
+    "uid": "6258b058d306675d",
+    "type": 6,
+    "x": 1010.6070242881462,
+    "y": -36206.51760485978,
+    "token": "polar_fish",
+    "cityToken": "aalborg",
+    "prefabUid": "5493cdbb56270813",
+    "nodeUid": "6258b0581086675c"
+  },
+  {
+    "uid": "6258b059bd866771",
+    "type": 6,
+    "x": 2164.6587862551155,
+    "y": -36124.239297248096,
+    "token": "vitas_pwr",
+    "cityToken": "aalborg",
+    "prefabUid": "5493cdbd9f2701bf",
+    "nodeUid": "6258b05b84866770"
+  },
+  {
+    "uid": "6258b0597606713c",
+    "type": 6,
+    "x": 1604.8061616058105,
+    "y": -50894.57690528529,
+    "token": "sag_tre",
+    "cityToken": "oslo",
+    "prefabUid": "59e9864846270001",
+    "nodeUid": "6258b05a6a06713b"
+  },
+  {
+    "uid": "6258b05bb9060f32",
+    "type": 6,
+    "x": 1671.5080596550984,
+    "y": -51171.68346028988,
+    "token": "ms_stein",
+    "cityToken": "oslo",
+    "prefabUid": "2b804c1faa50497",
+    "nodeUid": "6258b05a7e060f31"
+  },
+  {
+    "uid": "6258b058ef860f59",
+    "type": 6,
+    "x": 3043.9418297125694,
+    "y": -53748.9623912684,
+    "token": "marina",
+    "cityToken": "oslo",
+    "prefabUid": "2cf88055af50001",
+    "nodeUid": "6258b05afd860f58"
+  },
+  {
+    "uid": "6258b05931860f63",
+    "type": 6,
+    "x": 1831.8908660279267,
+    "y": -53358.57439038331,
+    "token": "norr_food",
+    "cityToken": "oslo",
+    "prefabUid": "2d8533df3050001",
+    "nodeUid": "6258b059e9860f62"
+  },
+  {
+    "uid": "6258b05a3286714f",
+    "type": 6,
+    "x": 1816.612662047439,
+    "y": -53618.9470192792,
+    "token": "konstnr",
+    "cityToken": "oslo",
+    "prefabUid": "59e9aa5c60270004",
+    "nodeUid": "6258b05a6a86714e"
+  },
+  {
+    "uid": "6258b05b40067263",
+    "type": 6,
+    "x": 1941.9375059071647,
+    "y": -53167.02813003329,
+    "token": "ika_bohag",
+    "cityToken": "oslo",
+    "prefabUid": "5ad8531dc9060097",
+    "nodeUid": "6258b059e3867262"
+  },
+  {
+    "uid": "6258b05ad1866f2d",
+    "type": 6,
+    "x": 7825.970891495645,
+    "y": -26901.806567230324,
+    "token": "nord_crown",
+    "cityToken": "kobenhavn",
+    "prefabUid": "57915e2188360001",
+    "nodeUid": "6258b05b2b866f2c"
+  },
+  {
+    "uid": "6258b05bce86662a",
+    "type": 6,
+    "x": 7530.678228658772,
+    "y": -26734.061762402045,
+    "token": "renar",
+    "cityToken": "kobenhavn",
+    "prefabUid": "52d8fc7708a70007",
+    "nodeUid": "6258b059e0866629"
+  },
+  {
+    "uid": "6258b059900671ee",
+    "type": 6,
+    "x": 7472.1051574826115,
+    "y": -27977.148295354422,
+    "token": "norr_food",
+    "cityToken": "kobenhavn",
+    "prefabUid": "5a7d2f4253360001",
+    "nodeUid": "6258b058ea0671ed"
+  },
+  {
+    "uid": "6258b0588f8666fc",
+    "type": 6,
+    "x": 6604.0662385463,
+    "y": -41543.59930683863,
+    "token": "vpc",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb830baba71d42",
+    "nodeUid": "6258b05a780666fb"
+  },
+  {
+    "uid": "6258b058cd0666cf",
+    "type": 6,
+    "x": 7311.516645244426,
+    "y": -42010.08261190157,
+    "token": "volvo_fac",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb83088327226a",
+    "nodeUid": "6258b05b7b8666ce"
+  },
+  {
+    "uid": "6258b0597f0666c3",
+    "type": 6,
+    "x": 7339.959917043991,
+    "y": -40359.484943207426,
+    "token": "polarislines",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb830875271321",
+    "nodeUid": "6258b059288666c2"
+  },
+  {
+    "uid": "6258b059bf8666bf",
+    "type": 6,
+    "x": 6580.167171244965,
+    "y": -41366.85918582452,
+    "token": "polar_fish",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb83082ba71d7e",
+    "nodeUid": "6258b05a818666be"
+  },
+  {
+    "uid": "6258b059d30666d6",
+    "type": 6,
+    "x": 6556.903999294494,
+    "y": -41273.36618180156,
+    "token": "ns_oil",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb8308fa271cb4",
+    "nodeUid": "6258b05abf8666d5"
+  },
+  {
+    "uid": "6258b05a920671a3",
+    "type": 6,
+    "x": 7759.58084522513,
+    "y": -43611.70127634165,
+    "token": "agronord",
+    "cityToken": "goteborg",
+    "prefabUid": "5a0b2437a54a0001",
+    "nodeUid": "6258b05b050671a2"
+  },
+  {
+    "uid": "6258b05830860f19",
+    "type": 6,
+    "x": 4973.781380432032,
+    "y": -51973.82547724784,
+    "token": "ns_oil",
+    "cityToken": "oslo",
+    "prefabUid": "2a00a6e7725057e",
+    "nodeUid": "6258b05ad9860f18"
+  },
+  {
+    "uid": "6258b0586f060f0f",
+    "type": 6,
+    "x": 4791.60688221653,
+    "y": -51888.031964743124,
+    "token": "renar",
+    "cityToken": "oslo",
+    "prefabUid": "2a00a641be5056f",
+    "nodeUid": "6258b058ca860f0e"
+  },
+  {
+    "uid": "6258b05811060f71",
+    "type": 6,
+    "x": 10669.84582901001,
+    "y": -27858.431908607483,
+    "token": "ns_chem",
+    "cityToken": "malmo",
+    "prefabUid": "2db7e6d7e170001",
+    "nodeUid": "6258b05900060f70"
+  },
+  {
+    "uid": "6258b0588206710a",
+    "type": 6,
+    "x": 8840.20792476417,
+    "y": -27976.339455074773,
+    "token": "ns_oil",
+    "cityToken": "kobenhavn",
+    "prefabUid": "59da5e49e1b60001",
+    "nodeUid": "6258b0588d067109"
+  },
+  {
+    "uid": "6258b058a9860d71",
+    "type": 6,
+    "x": 10554.466122772457,
+    "y": -27863.89624599057,
+    "token": "drekkar",
+    "cityToken": "malmo",
+    "prefabUid": "211e20cddab00b0",
+    "nodeUid": "6258b0592d860d70"
+  },
+  {
+    "uid": "6258b058f5060d61",
+    "type": 6,
+    "x": 11019.629042658547,
+    "y": -27318.984252427774,
+    "token": "norrsken",
+    "cityToken": "malmo",
+    "prefabUid": "210ce60724b0cb2",
+    "nodeUid": "6258b0592d060d60"
+  },
+  {
+    "uid": "6258b05989860fe3",
+    "type": 6,
+    "x": 10637.273623028592,
+    "y": -25861.458326088006,
+    "token": "polarislines",
+    "cityToken": "trelleborg",
+    "prefabUid": "3566e3da05b0001",
+    "nodeUid": "6258b058ea060fe2"
+  },
+  {
+    "uid": "6258b05a98066fd5",
+    "type": 6,
+    "x": 11735.457158597841,
+    "y": -26533.767955646123,
+    "token": "freyr",
+    "cityToken": "trelleborg",
+    "prefabUid": "588dc99bb1c90001",
+    "nodeUid": "6258b05bfa066fd4"
+  },
+  {
+    "uid": "6258b05b0c86701d",
+    "type": 6,
+    "x": 8347.816305802944,
+    "y": -26734.389074027822,
+    "token": "fle",
+    "cityToken": "kobenhavn",
+    "prefabUid": "58d9152906270005",
+    "nodeUid": "6258b05b4886701c"
+  },
+  {
+    "uid": "6258b05b63067181",
+    "type": 6,
+    "x": 10315.980887230602,
+    "y": -27308.580265152556,
+    "token": "konstnr_hs",
+    "cityToken": "malmo",
+    "prefabUid": "59e9ca9b76270001",
+    "nodeUid": "6258b058dd067180"
+  },
+  {
+    "uid": "6258b05bb90672a3",
+    "type": 6,
+    "x": 10359.274004568462,
+    "y": -27123.63376355567,
+    "token": "ika_bohag",
+    "cityToken": "malmo",
+    "prefabUid": "5ae1ca68a9360097",
+    "nodeUid": "6258b05bff0672a2"
+  },
+  {
+    "uid": "5a29b3f517a00001",
+    "type": 6,
+    "x": 9516.0078125,
+    "y": -29297.1328125,
+    "token": "primel",
+    "cityToken": "helsingborg",
+    "prefabUid": "5a29ff7566200000",
+    "nodeUid": "5a29b3f62c200000"
+  },
+  {
+    "uid": "6258b05a86067164",
+    "type": 6,
+    "x": 9574.392661452277,
+    "y": -29771.75665673396,
+    "token": "konstnr_hs",
+    "cityToken": "helsingborg",
+    "prefabUid": "59e9b71163270001",
+    "nodeUid": "6258b0584f867163"
+  },
+  {
+    "uid": "6258b05aed067168",
+    "type": 6,
+    "x": 9523.489737887448,
+    "y": -30242.210344374464,
+    "token": "gnt",
+    "cityToken": "helsingborg",
+    "prefabUid": "59e9ba27d2270001",
+    "nodeUid": "6258b059f5067167"
+  },
+  {
+    "uid": "6258b05b4f06661f",
+    "type": 6,
+    "x": 8504.589808622199,
+    "y": -28431.13809727249,
+    "token": "renor",
+    "cityToken": "kobenhavn",
+    "prefabUid": "52d8fc757027008d",
+    "nodeUid": "6258b058d406661e"
+  },
+  {
+    "uid": "6258b05bac060e3a",
+    "type": 6,
+    "x": 9748.043727261193,
+    "y": -29971.920730276062,
+    "token": "norr_food",
+    "cityToken": "helsingborg",
+    "prefabUid": "251380e191b0096",
+    "nodeUid": "6258b0580d860e39"
+  },
+  {
+    "uid": "6258b05bd4860d82",
+    "type": 6,
+    "x": 9644.48850815925,
+    "y": -30156.163725085036,
+    "token": "bhv",
+    "cityToken": "helsingborg",
+    "prefabUid": "219f881e15a091e",
+    "nodeUid": "6258b05914060d81"
+  },
+  {
+    "uid": "6258b05bfc866fe1",
+    "type": 6,
+    "x": 11956.512300487659,
+    "y": -34555.98005367653,
+    "token": "bjork",
+    "cityToken": "vaxjo",
+    "prefabUid": "588ea3cab9c60001",
+    "nodeUid": "6258b05aec066fe0"
+  },
+  {
+    "uid": "6258b05991866705",
+    "type": 6,
+    "x": 8565.451426506042,
+    "y": -39503.105644226074,
+    "token": "volvo_dlr",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb830bbba70593",
+    "nodeUid": "6258b05b7f066704"
+  },
+  {
+    "uid": "6258b05a350666f7",
+    "type": 6,
+    "x": 8354.70980906921,
+    "y": -39785.50427737612,
+    "token": "bhv",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb830b46a70b8a",
+    "nodeUid": "6258b059738666f6"
+  },
+  {
+    "uid": "6258b05a950666d9",
+    "type": 6,
+    "x": 8325.341011357985,
+    "y": -39502.061859765316,
+    "token": "norrsken",
+    "cityToken": "goteborg",
+    "prefabUid": "53fb830967a708f7",
+    "nodeUid": "6258b05a5e0666d8"
+  },
+  {
+    "uid": "6258b05957066f85",
+    "type": 6,
+    "x": 11950.377394843305,
+    "y": -41921.77772830336,
+    "token": "freyr",
+    "cityToken": "jonkoping",
+    "prefabUid": "582ab29ccf430001",
+    "nodeUid": "6258b05aee866f84"
+  },
+  {
+    "uid": "6258b05b78867170",
+    "type": 6,
+    "x": 10148.82962428003,
+    "y": -40399.077373816224,
+    "token": "bjork",
+    "cityToken": "goteborg",
+    "prefabUid": "59e9bb643a270003",
+    "nodeUid": "6258b05a1186716f"
+  },
+  {
+    "uid": "6258b05801060f8b",
+    "type": 6,
+    "x": 15060.241193389402,
+    "y": -34266.283061748254,
+    "token": "nord_sten",
+    "cityToken": "vaxjo",
+    "prefabUid": "2f7134c20570001",
+    "nodeUid": "6258b05afe060f8a"
+  },
+  {
+    "uid": "6258b059b4860e93",
+    "type": 6,
+    "x": 15951.394411074385,
+    "y": -34936.59308546053,
+    "token": "bhv",
+    "cityToken": "vaxjo",
+    "prefabUid": "27de5f3fb710020",
+    "nodeUid": "6258b05890060e92"
+  },
+  {
+    "uid": "6258b05ad8060f4f",
+    "type": 6,
+    "x": 15887.7206988699,
+    "y": -35053.30412424943,
+    "token": "drekkar",
+    "cityToken": "vaxjo",
+    "prefabUid": "2c801ee6dc1025e",
+    "nodeUid": "6258b05ad7060f4e"
+  },
+  {
+    "uid": "6258b05b2f060dec",
+    "type": 6,
+    "x": 15764.528611793277,
+    "y": -34985.82885993951,
+    "token": "norr_food",
+    "cityToken": "vaxjo",
+    "prefabUid": "22b2e705cd608ad",
+    "nodeUid": "6258b05a7e060deb"
+  },
+  {
+    "uid": "6258b0581b86688e",
+    "type": 6,
+    "x": 14440.855548142774,
+    "y": -39606.650258739865,
+    "token": "bhv",
+    "cityToken": "jonkoping",
+    "prefabUid": "54d3a5ac79270001",
+    "nodeUid": "6258b05aaf06688d"
+  },
+  {
+    "uid": "6258b058c9860e05",
+    "type": 6,
+    "x": 14298.57043208638,
+    "y": -39689.366393744465,
+    "token": "norr_food",
+    "cityToken": "jonkoping",
+    "prefabUid": "22f0a28c09a0211",
+    "nodeUid": "6258b05b40860e04"
+  },
+  {
+    "uid": "6258b05909860f29",
+    "type": 6,
+    "x": 12197.185990265285,
+    "y": -39560.943646735446,
+    "token": "nord_sten",
+    "cityToken": "jonkoping",
+    "prefabUid": "2b044a015aa0b86",
+    "nodeUid": "6258b05982860f28"
+  },
+  {
+    "uid": "6258b0597b8668ef",
+    "type": 6,
+    "x": 14226.638738104104,
+    "y": -39653.84309401444,
+    "token": "gnt",
+    "cityToken": "jonkoping",
+    "prefabUid": "551d67cc1fa70001",
+    "nodeUid": "6258b05b6f8668ee"
+  },
+  {
+    "uid": "5a29598d5b200001",
+    "type": 6,
+    "x": 15658.8828125,
+    "y": -42158.8046875,
+    "token": "tqg",
+    "cityToken": "jonkoping",
+    "prefabUid": "5a295309caa00001",
+    "nodeUid": "5a29598d2ba00000"
+  },
+  {
+    "uid": "6258b0597506707a",
+    "type": 6,
+    "x": 13383.319528584287,
+    "y": -47484.337716410795,
+    "token": "ns_oil",
+    "cityToken": "karlstad",
+    "prefabUid": "59417f7ac1a70001",
+    "nodeUid": "6258b058a8867079"
+  },
+  {
+    "uid": "6258b05ad6867070",
+    "type": 6,
+    "x": 13194.739112854004,
+    "y": -47713.96875,
+    "token": "norrsken",
+    "cityToken": "karlstad",
+    "prefabUid": "59411e8370270001",
+    "nodeUid": "6258b05b9d86706f"
+  },
+  {
+    "uid": "5a2931bce7a00001",
+    "type": 6,
+    "x": 13755.46484375,
+    "y": -49138.4140625,
+    "token": "tqg",
+    "cityToken": "karlstad",
+    "prefabUid": "5a29311d96200001",
+    "nodeUid": "5a2931bda3200000"
+  },
+  {
+    "uid": "6258b05875067069",
+    "type": 6,
+    "x": 13915.708646828232,
+    "y": -48255.636954531896,
+    "token": "renor",
+    "cityToken": "karlstad",
+    "prefabUid": "59411b7cc9a70001",
+    "nodeUid": "6258b05bdb067068"
+  },
+  {
+    "uid": "6258b0590f867053",
+    "type": 6,
+    "x": 13356.78964298903,
+    "y": -49600.00040074938,
+    "token": "agronord",
+    "cityToken": "karlstad",
+    "prefabUid": "5931ccb7f3a70001",
+    "nodeUid": "6258b05a58867052"
+  },
+  {
+    "uid": "6258b058c8060e1c",
+    "type": 6,
+    "x": 17221.808145941977,
+    "y": -30797.425517468233,
+    "token": "norr_food",
+    "cityToken": "karlskrona",
+    "prefabUid": "24688b1eef60048",
+    "nodeUid": "6258b0586e060e1b"
+  },
+  {
+    "uid": "6258b059ab860feb",
+    "type": 6,
+    "x": 17520.52937657425,
+    "y": -29706.305185843616,
+    "token": "polarislines",
+    "cityToken": "karlskrona",
+    "prefabUid": "35a4e7410810001",
+    "nodeUid": "6258b05998060fea"
+  },
+  {
+    "uid": "6258b05a8e860dc8",
+    "type": 6,
+    "x": 16952.44128715901,
+    "y": -30971.330422269002,
+    "token": "drekkar",
+    "cityToken": "karlskrona",
+    "prefabUid": "221d15a0ae60397",
+    "nodeUid": "6258b05bd5860dc7"
+  },
+  {
+    "uid": "6258b05bf9860e22",
+    "type": 6,
+    "x": 17134.698964678086,
+    "y": -30916.149014176695,
+    "token": "norrsken",
+    "cityToken": "karlskrona",
+    "prefabUid": "247fb04cc760039",
+    "nodeUid": "6258b05b1f860e21"
+  },
+  {
+    "uid": "6258b05a400669d0",
+    "type": 6,
+    "x": 19778.420524436973,
+    "y": -34782.89999090663,
+    "token": "agronord",
+    "cityToken": "kalmar",
+    "prefabUid": "55a5e57677bd0000",
+    "nodeUid": "6258b05b690669cf"
+  },
+  {
+    "uid": "6258b05a9d060dfe",
+    "type": 6,
+    "x": 16106.496901324721,
+    "y": -34990.75515752699,
+    "token": "renar",
+    "cityToken": "vaxjo",
+    "prefabUid": "22c1e044ed6019c",
+    "nodeUid": "6258b05940860dfd"
+  },
+  {
+    "uid": "6258b05b9a86728b",
+    "type": 6,
+    "x": 19628.07269729208,
+    "y": -34383.27093011539,
+    "token": "ika_bohag",
+    "cityToken": "kalmar",
+    "prefabUid": "5adcf40d5e860097",
+    "nodeUid": "6258b0582586728a"
+  },
+  {
+    "uid": "6258b0586286720c",
+    "type": 6,
+    "x": 18529.65219251704,
+    "y": -43402.85713610154,
+    "token": "konstnr_hs",
+    "cityToken": "linkoping",
+    "prefabUid": "5a9257d618a70001",
+    "nodeUid": "6258b0598606720b"
+  },
+  {
+    "uid": "6258b058c8060e97",
+    "type": 6,
+    "x": 18484.502039996885,
+    "y": -43310.74213603654,
+    "token": "bhv",
+    "cityToken": "linkoping",
+    "prefabUid": "27de63918c10031",
+    "nodeUid": "6258b058e8860e96"
+  },
+  {
+    "uid": "6258b058d8060e0f",
+    "type": 6,
+    "x": 18350.590651719445,
+    "y": -43542.50726389576,
+    "token": "norr_food",
+    "cityToken": "linkoping",
+    "prefabUid": "23d6df5c68b0b0d",
+    "nodeUid": "6258b0580d060e0e"
+  },
+  {
+    "uid": "6258b059cf060db2",
+    "type": 6,
+    "x": 18419.582147061403,
+    "y": -43273.731395474766,
+    "token": "drekkar",
+    "cityToken": "linkoping",
+    "prefabUid": "2203a780f910021",
+    "nodeUid": "6258b05a16060db1"
+  },
+  {
+    "uid": "6258b059f8867188",
+    "type": 6,
+    "x": 19669.363080502564,
+    "y": -43298.386870186296,
+    "token": "bjork",
+    "cityToken": "linkoping",
+    "prefabUid": "59e9d39331a70001",
+    "nodeUid": "6258b05a44867187"
+  },
+  {
+    "uid": "6258b05b68867297",
+    "type": 6,
+    "x": 18238.70987701416,
+    "y": -43426.3125,
+    "token": "ika_bohag",
+    "cityToken": "linkoping",
+    "prefabUid": "5add979157ca0097",
+    "nodeUid": "6258b059df067296"
+  },
+  {
+    "uid": "6258b059c2067197",
+    "type": 6,
+    "x": 17249.81924590453,
+    "y": -44337.10658489163,
+    "token": "konstnr_wind",
+    "cityToken": "linkoping",
+    "prefabUid": "59e9d787b9b60001",
+    "nodeUid": "6258b058a1067196"
+  },
+  {
+    "uid": "6258b059f60672e5",
+    "type": 6,
+    "x": 16337.287065712606,
+    "y": -47078.91456121741,
+    "token": "ika_bohag",
+    "cityToken": "orebro",
+    "prefabUid": "5b10936fedc30097",
+    "nodeUid": "6258b059418672e4"
+  },
+  {
+    "uid": "6258b05be7060fc3",
+    "type": 6,
+    "x": 17019.402509352894,
+    "y": -45050.561700089784,
+    "token": "nord_sten",
+    "cityToken": "linkoping",
+    "prefabUid": "3491e9882a70001",
+    "nodeUid": "6258b058ed860fc2"
+  },
+  {
+    "uid": "6258b05812060e9b",
+    "type": 6,
+    "x": 16842.9002586851,
+    "y": -48776.32023310721,
+    "token": "bhv",
+    "cityToken": "orebro",
+    "prefabUid": "27de67ce5810039",
+    "nodeUid": "6258b05b08060e9a"
+  },
+  {
+    "uid": "6258b0581b060e81",
+    "type": 6,
+    "x": 16940.902838219823,
+    "y": -48657.46989549682,
+    "token": "norrsken",
+    "cityToken": "orebro",
+    "prefabUid": "2739ed2ef5a05a0",
+    "nodeUid": "6258b05aec860e80"
+  },
+  {
+    "uid": "6258b05966060e78",
+    "type": 6,
+    "x": 16857.40382624333,
+    "y": -48532.25933434306,
+    "token": "nord_crown",
+    "cityToken": "orebro",
+    "prefabUid": "2739dfe00da0333",
+    "nodeUid": "6258b05b2e860e77"
+  },
+  {
+    "uid": "6258b0593c0669c2",
+    "type": 6,
+    "x": 20342.94820480079,
+    "y": -33904.475546603484,
+    "token": "gnt",
+    "cityToken": "kalmar",
+    "prefabUid": "55a5de084b3d0001",
+    "nodeUid": "6258b05a980669c1"
+  },
+  {
+    "uid": "6258b059a5060f41",
+    "type": 6,
+    "x": 21042.73729624003,
+    "y": -32915.916665458615,
+    "token": "ns_oil",
+    "cityToken": "kalmar",
+    "prefabUid": "2bd671a5f0a0cd6",
+    "nodeUid": "6258b05b05060f40"
+  },
+  {
+    "uid": "6258b05a7a060e40",
+    "type": 6,
+    "x": 20218.074697679887,
+    "y": -34109.97033964273,
+    "token": "norr_food",
+    "cityToken": "kalmar",
+    "prefabUid": "252ba5a1db60496",
+    "nodeUid": "6258b0589b860e3f"
+  },
+  {
+    "uid": "6258b05b73860f84",
+    "type": 6,
+    "x": 20386.718927068723,
+    "y": -38043.88409502916,
+    "token": "nord_sten",
+    "cityToken": "kalmar",
+    "prefabUid": "2f4a5f637270001",
+    "nodeUid": "6258b05a97060f83"
+  },
+  {
+    "uid": "6258b0589c060f99",
+    "type": 6,
+    "x": 23424.434496606482,
+    "y": -46336.388293824275,
+    "token": "scania_fac",
+    "cityToken": "sodertalje",
+    "prefabUid": "30881ee04560001",
+    "nodeUid": "6258b05af0060f98"
+  },
+  {
+    "uid": "6258b05955066f7d",
+    "type": 6,
+    "x": 23925.93267045276,
+    "y": -51584.41795682912,
+    "token": "gnt",
+    "cityToken": "uppsala",
+    "prefabUid": "58244f401f270001",
+    "nodeUid": "6258b059c1866f7c"
+  },
+  {
+    "uid": "6258b0596b860da6",
+    "type": 6,
+    "x": 20887.845730059125,
+    "y": -50423.36547475368,
+    "token": "renar",
+    "cityToken": "vasteraas",
+    "prefabUid": "21b598689ca02c1",
+    "nodeUid": "6258b05a07060da5"
+  },
+  {
+    "uid": "6258b05b1a0670dd",
+    "type": 6,
+    "x": 21314.72132877238,
+    "y": -50341.41997760382,
+    "token": "konstnr_hs",
+    "cityToken": "vasteraas",
+    "prefabUid": "59b500ed36c30001",
+    "nodeUid": "6258b058ec8670dc"
+  },
+  {
+    "uid": "6258b05b2e060de0",
+    "type": 6,
+    "x": 23897.768122362784,
+    "y": -51775.25033246218,
+    "token": "drekkar",
+    "cityToken": "uppsala",
+    "prefabUid": "225af87d21a16b0",
+    "nodeUid": "6258b05890060ddf"
+  },
+  {
+    "uid": "6258b05b70860d9f",
+    "type": 6,
+    "x": 20791.99920007639,
+    "y": -50560.66486546108,
+    "token": "norr_food",
+    "cityToken": "vasteraas",
+    "prefabUid": "21b42fb85ba0b36",
+    "nodeUid": "6258b05afa060d9e"
+  },
+  {
+    "uid": "6258b0587d067100",
+    "type": 6,
+    "x": 24720.252481007337,
+    "y": -47545.435916792245,
+    "token": "ika_bohag",
+    "cityToken": "stockholm",
+    "prefabUid": "59c24cc3908d0012",
+    "nodeUid": "6258b05bc18670ff"
+  },
+  {
+    "uid": "6258b0590b8670fb",
+    "type": 6,
+    "x": 25002.562480537945,
+    "y": -47386.80726757737,
+    "token": "norr_food",
+    "cityToken": "stockholm",
+    "prefabUid": "59c24cc35c8d003b",
+    "nodeUid": "6258b05b928670fa"
+  },
+  {
+    "uid": "6258b05a2f860fd0",
+    "type": 6,
+    "x": 25100.604723885335,
+    "y": -46023.177379097084,
+    "token": "polarislines",
+    "cityToken": "nynashamn",
+    "prefabUid": "34d0b3b49000000",
+    "nodeUid": "6258b05b94860fcf"
+  },
+  {
+    "uid": "6258b05ba90670c2",
+    "type": 6,
+    "x": 24564.889779634566,
+    "y": -47803.45410846198,
+    "token": "konstnr",
+    "cityToken": "stockholm",
+    "prefabUid": "59a22f4ead0d0001",
+    "nodeUid": "6258b05b198670c1"
+  },
+  {
+    "uid": "6258b05bc7060ed4",
+    "type": 6,
+    "x": 24660.737951585525,
+    "y": -47984.22845413685,
+    "token": "norrsken",
+    "cityToken": "stockholm",
+    "prefabUid": "27f8da4075a0829",
+    "nodeUid": "6258b05b41860ed3"
+  },
+  {
+    "uid": "6258b058e2060f6b",
+    "type": 6,
+    "x": 26249.80876847383,
+    "y": -48904.95295968922,
+    "token": "ns_chem",
+    "cityToken": "stockholm",
+    "prefabUid": "2da2c6964c10001",
+    "nodeUid": "6258b0585a060f6a"
+  },
+  {
+    "uid": "6258b05a4186727f",
+    "type": 6,
+    "x": 24054.44921875,
+    "y": -51573.53018951416,
+    "token": "ika_bohag",
+    "cityToken": "uppsala",
+    "prefabUid": "5adc353777860097",
+    "nodeUid": "6258b0586c06727e"
+  },
+  {
+    "uid": "6258b05a7b060de6",
+    "type": 6,
+    "x": 24019.754054953883,
+    "y": -51750.20933607011,
+    "token": "norr_food",
+    "cityToken": "uppsala",
+    "prefabUid": "22aee9c3f4a0333",
+    "nodeUid": "6258b05939860de5"
+  },
+  {
+    "uid": "6258b05af9060f3c",
+    "type": 6,
+    "x": 24428.698193078642,
+    "y": -49336.23782537549,
+    "token": "marina",
+    "cityToken": "stockholm",
+    "prefabUid": "2b83049702a0471",
+    "nodeUid": "6258b05913060f3b"
+  },
+  {
+    "uid": "6258b05b5d860ec6",
+    "type": 6,
+    "x": 24541.28784998538,
+    "y": -48165.111760968044,
+    "token": "scania_dlr",
+    "cityToken": "stockholm",
+    "prefabUid": "27f8aa507fa0651",
+    "nodeUid": "6258b05b49860ec5"
+  },
+  {
+    "uid": "6258b05be2860ebf",
+    "type": 6,
+    "x": 24633.010386217684,
+    "y": -48205.018608519546,
+    "token": "bhv",
+    "cityToken": "stockholm",
+    "prefabUid": "27f88fb4dea05a7",
+    "nodeUid": "6258b05acb860ebe"
+  },
+  {
+    "uid": "6258b05b00062591",
+    "type": 6,
+    "x": 28092.42027529526,
+    "y": -51175.40263962303,
+    "token": "polarislines",
+    "cityToken": "kapellskar",
+    "prefabUid": "288f9aa8dd810001",
+    "nodeUid": "6258b059ad062590"
+  },
+  {
+    "uid": "6258b05bb6860f95",
+    "type": 6,
+    "x": -3946.6992800450175,
+    "y": -27165.019941026458,
+    "token": "vitas_pwr",
+    "cityToken": "esbjerg",
+    "prefabUid": "2fd045eba960001",
+    "nodeUid": "6258b05897860f94"
+  },
+  {
+    "uid": "6258b05949867257",
+    "type": 6,
+    "x": 17.862517074688412,
+    "y": -35694.73038033496,
+    "token": "ika_bohag",
+    "cityToken": "aalborg",
+    "prefabUid": "5ad7cfa47e860099",
+    "nodeUid": "6258b05816067256"
+  },
+  {
+    "uid": "6258b05bed86705d",
+    "type": 6,
+    "x": -465.5913967462181,
+    "y": -34873.82973016804,
+    "token": "freyr",
+    "cityToken": "aalborg",
+    "prefabUid": "593e929ceabd0001",
+    "nodeUid": "6258b059a486705c"
+  },
+  {
+    "uid": "6258b05a03066ee1",
+    "type": 6,
+    "x": -5070.406792321936,
+    "y": -27793.795947079634,
+    "token": "cont_port",
+    "cityToken": "esbjerg",
+    "prefabUid": "5766523065a70001",
+    "nodeUid": "6258b05a84866ee0"
+  },
+  {
+    "uid": "6258b05a9a860f48",
+    "type": 6,
+    "x": -5134.806838794223,
+    "y": -27718.719304577848,
+    "token": "marina",
+    "cityToken": "esbjerg",
+    "prefabUid": "2be7097bd860105",
+    "nodeUid": "6258b058bb860f47"
+  },
+  {
+    "uid": "6258b05ae8860fdb",
+    "type": 6,
+    "x": -4928.32250501738,
+    "y": -27602.3528783316,
+    "token": "polarislines",
+    "cityToken": "esbjerg",
+    "prefabUid": "3566b9d13560001",
+    "nodeUid": "6258b059c2860fda"
+  },
+  {
+    "uid": "6258b05949866a31",
+    "type": 6,
+    "x": -4274.9365158081055,
+    "y": -28446.237579345703,
+    "token": "freyr",
+    "cityToken": "esbjerg",
+    "prefabUid": "55bc582390270001",
+    "nodeUid": "6258b05866866a30"
+  },
+  {
+    "uid": "6258b05b7f866f1f",
+    "type": 6,
+    "x": -4229.2889212924865,
+    "y": -31668.751191686126,
+    "token": "agronord",
+    "cityToken": "esbjerg",
+    "prefabUid": "5771e8b9c5270001",
+    "nodeUid": "6258b05854866f1e"
+  },
+  {
+    "uid": "6258b0587d866647",
+    "type": 6,
+    "x": -4136.056050769751,
+    "y": -32693.65944451798,
+    "token": "konstnr_wind",
+    "cityToken": "esbjerg",
+    "prefabUid": "530e385689250001",
+    "nodeUid": "6258b05b6f066646"
+  },
+  {
+    "uid": "6258b05862067125",
+    "type": 6,
+    "x": -5889.0299659557595,
+    "y": -42928.8310944408,
+    "token": "gnt",
+    "cityToken": "kristiansand",
+    "prefabUid": "59e5f0f40e270001",
+    "nodeUid": "6258b059f0067124"
+  },
+  {
+    "uid": "6258b058c0860ef5",
+    "type": 6,
+    "x": -5363.886178809684,
+    "y": -42882.59957628662,
+    "token": "ns_chem",
+    "cityToken": "kristiansand",
+    "prefabUid": "29326a9f6f505a9",
+    "nodeUid": "6258b05948060ef4"
+  },
+  {
+    "uid": "6258b05aa906712d",
+    "type": 6,
+    "x": -6846.047983958876,
+    "y": -42728.329274578464,
+    "token": "bjork",
+    "cityToken": "kristiansand",
+    "prefabUid": "59e98228f7a70001",
+    "nodeUid": "6258b0581786712c"
+  },
+  {
+    "uid": "6258b05ad7860d59",
+    "type": 6,
+    "x": -6400.250190164901,
+    "y": -42387.82782212298,
+    "token": "ms_stein",
+    "cityToken": "kristiansand",
+    "prefabUid": "1f7ba274fa5001a",
+    "nodeUid": "6258b05abb860d58"
+  },
+  {
+    "uid": "6258b05aff860ef9",
+    "type": 6,
+    "x": -5387.176375669432,
+    "y": -43047.958825929214,
+    "token": "bhv",
+    "cityToken": "kristiansand",
+    "prefabUid": "2943dc65ff5004d",
+    "nodeUid": "6258b05a72060ef8"
+  },
+  {
+    "uid": "6258b05bf00610a0",
+    "type": 6,
+    "x": -5149.664594586404,
+    "y": -43158.71901949275,
+    "token": "polarislines",
+    "cityToken": "kristiansand",
+    "prefabUid": "4aa76c3f2010001",
+    "nodeUid": "6258b05bb186109f"
+  },
+  {
+    "uid": "6258b05b60067522",
+    "type": 6,
+    "x": -8015.199435103135,
+    "y": -44015.6483266985,
+    "token": "agronord",
+    "cityToken": "kristiansand",
+    "prefabUid": "5c3a58d91b460001",
+    "nodeUid": "6258b05be5867521"
+  },
+  {
+    "uid": "6258b05b7d860eac",
+    "type": 6,
+    "x": -10523.516756210065,
+    "y": -47997.93124801421,
+    "token": "polar_fish",
+    "cityToken": "stavanger",
+    "prefabUid": "27f1fec2e060078",
+    "nodeUid": "6258b05b0f860eab"
+  },
+  {
+    "uid": "6258b0589a860fa0",
+    "type": 6,
+    "x": -11418.770471355843,
+    "y": -49331.78690317576,
+    "token": "ns_oil",
+    "cityToken": "stavanger",
+    "prefabUid": "31da1cc97cb0001",
+    "nodeUid": "6258b05b04060f9f"
+  },
+  {
+    "uid": "6258b059708610ad",
+    "type": 6,
+    "x": -11580.415444385786,
+    "y": -48748.22391979959,
+    "token": "polarislines",
+    "cityToken": "stavanger",
+    "prefabUid": "4ab72ed4df10001",
+    "nodeUid": "6258b059100610ac"
+  },
+  {
+    "uid": "6258b05a06860ea0",
+    "type": 6,
+    "x": -10563.2976460915,
+    "y": -48197.4235488971,
+    "token": "nord_crown",
+    "cityToken": "stavanger",
+    "prefabUid": "27f1fe791460072",
+    "nodeUid": "6258b05b9f860e9f"
+  },
+  {
+    "uid": "6258b05afa86724b",
+    "type": 6,
+    "x": -10388.228123139195,
+    "y": -48002.329776706356,
+    "token": "ika_bohag",
+    "cityToken": "stavanger",
+    "prefabUid": "5ad7ac3490060099",
+    "nodeUid": "6258b05ab806724a"
+  },
+  {
+    "uid": "6258b05ba6060eb8",
+    "type": 6,
+    "x": -11444.988284286972,
+    "y": -49454.55242270618,
+    "token": "renar",
+    "cityToken": "stavanger",
+    "prefabUid": "27f2021e9e60094",
+    "nodeUid": "6258b05923060eb7"
+  },
+  {
+    "uid": "6258b05bf3060f5e",
+    "type": 6,
+    "x": -10734.388277274893,
+    "y": -49428.89104230702,
+    "token": "ms_stein",
+    "cityToken": "stavanger",
+    "prefabUid": "2cf9e104efb0001",
+    "nodeUid": "6258b059dc060f5d"
+  },
+  {
+    "uid": "6258b05888867157",
+    "type": 6,
+    "x": -10393.870053249315,
+    "y": -55897.91103343452,
+    "token": "gnt",
+    "cityToken": "bergen",
+    "prefabUid": "59e9b3b31f270001",
+    "nodeUid": "6258b059ef867156"
+  },
+  {
+    "uid": "6258b058ea0672e9",
+    "type": 6,
+    "x": -10309.549414529962,
+    "y": -55998.97847312161,
+    "token": "daf_dlr",
+    "cityToken": "bergen",
+    "prefabUid": "5b10a6018d270001",
+    "nodeUid": "6258b059e68672e8"
+  },
+  {
+    "uid": "6258b05bb5060ff7",
+    "type": 6,
+    "x": -10509.57686304636,
+    "y": -55222.70848157556,
+    "token": "polarislines",
+    "cityToken": "bergen",
+    "prefabUid": "364d9cd5cba0001",
+    "nodeUid": "6258b05a94060ff6"
+  },
+  {
+    "uid": "6258b0585e060efe",
+    "type": 6,
+    "x": -10181.089684950874,
+    "y": -57019.44316674663,
+    "token": "nord_crown",
+    "cityToken": "bergen",
+    "prefabUid": "298410b48360038",
+    "nodeUid": "6258b05a1c860efd"
+  },
+  {
+    "uid": "6258b05ae3860e62",
+    "type": 6,
+    "x": -10102.821133818465,
+    "y": -57009.84190979295,
+    "token": "drekkar",
+    "cityToken": "bergen",
+    "prefabUid": "2724632e6a601ae",
+    "nodeUid": "6258b058c9860e61"
+  },
+  {
+    "uid": "6258b05b2a860f0a",
+    "type": 6,
+    "x": -10175.055279935033,
+    "y": -56956.295765425864,
+    "token": "polar_fish",
+    "cityToken": "bergen",
+    "prefabUid": "2984114de76003e",
+    "nodeUid": "6258b05ae3060f09"
+  }
+]

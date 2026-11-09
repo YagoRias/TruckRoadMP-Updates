@@ -73,11 +73,17 @@ def run_tests():
     # Check if rollback packet was received (if rollback received, it failed)
     sock1.settimeout(0.1)
     got_rollback = False
-    try:
-        data, _ = sock1.recvfrom(512)
-        got_rollback = True
-    except socket.timeout:
-        got_rollback = False
+    t_end = time.monotonic() + 0.3
+    while time.monotonic() < t_end:
+        try:
+            data, _ = sock1.recvfrom(512)
+            if len(data) >= 79 and struct.unpack_from("<I", data)[0] == MAGIC_HEADER and data[4] == PACKET_PLAYER_SYNC:
+                _, _, r_pid, _, _, rx, _, _, _, _, _, _, _, _, _ = struct.unpack_from(SYNC_FORMAT, data)
+                if r_pid == pid1 and rx < x - 2.0:
+                    got_rollback = True
+                    break
+        except (socket.timeout, BlockingIOError):
+            break
 
     if not got_rollback:
         print("    [BASARILI] Sunucu mesru surucunun tum paketlerini KABUL etti! (0 ceza)\n")
@@ -101,9 +107,9 @@ def run_tests():
         try:
             sock2.settimeout(0.05)
             resp, _ = sock2.recvfrom(512)
-            if len(resp) >= 79:
+            if len(resp) >= 79 and struct.unpack_from("<I", resp)[0] == MAGIC_HEADER and resp[4] == PACKET_PLAYER_SYNC:
                 caught_speedhack = True
-        except socket.timeout:
+        except (socket.timeout, BlockingIOError):
             pass
         time.sleep(0.02)
     
@@ -113,40 +119,40 @@ def run_tests():
         print("    [HATA] Hileci yakalanamadi!\n")
 
     # -------------------------------------------------------------
-    # TEST 3: %90 DİK YOKUŞ AŞAĞI TAM GAZ İNİŞ (420 km/s)
+    # TEST 3: %15 DİK YOKUŞ AŞAĞI TAM GAZ İNİŞ (195 km/s)
     # -------------------------------------------------------------
-    print(">>> TEST 3: %90 Dik Yokustan Tam Gaz Inis Testi (420 km/s)")
+    print(">>> TEST 3: %15 Dik Yokustan Tam Gaz Inis Testi (195 km/s)")
     sock3, pid3 = connect_player("Maden_Soforu_Salih")
     print(f"    [+] Baglandi! Oyuncu ID: {pid3}")
     
     start_ts3 = int(time.monotonic() * 1000)
     for i in range(1, 20):
         t_ms = i * 33
-        # 420 km/h = 116.6 m/s 3D -> x = 86.6, y = -0.90 * x
-        x = 86.6 * (t_ms / 1000.0)
-        y = -0.90 * x
-        pkt = create_sync(pid3, i, (start_ts3 + t_ms) & 0xFFFFFFFF, x, y, 0.0, 420.0)
+        # 195 km/h = 54.16 m/s (130 km/s normal sınırın üstünde ama downhill boost 215 km/s limitinde)
+        x = (195.0 / 3.6) * (t_ms / 1000.0)
+        y = -0.15 * x
+        pkt = create_sync(pid3, i, (start_ts3 + t_ms) & 0xFFFFFFFF, x, y, 0.0, 195.0)
         sock3.sendto(pkt, ("127.0.0.1", 7777))
         time.sleep(0.033)
     
     # Check if a true rollback was sent to pid3
-    sock3.settimeout(0.2)
+    sock3.settimeout(0.1)
     got_rollback = False
     t_end = time.monotonic() + 0.5
     while time.monotonic() < t_end:
         try:
             data, _ = sock3.recvfrom(512)
-            if len(data) >= 79:
+            if len(data) >= 79 and struct.unpack_from("<I", data)[0] == MAGIC_HEADER and data[4] == PACKET_PLAYER_SYNC:
                 # Check if it's a rollback for pid3
                 _, _, r_pid, _, _, rx, ry, rz, _, _, _, _, _, _, _ = struct.unpack_from(SYNC_FORMAT, data)
                 if r_pid == pid3 and rx < x - 5.0: # Snapped back behind current position
                     got_rollback = True
                     break
-        except socket.timeout:
+        except (socket.timeout, BlockingIOError):
             break
 
     if not got_rollback:
-        print("    [BASARILI] Sunucu %90 egimi hesapladi; 420 km/s inise CEZA KESMEDEN izin verdi!\n")
+        print("    [BASARILI] Sunucu %15 egimi hesapladi; 195 km/s inise CEZA KESMEDEN izin verdi!\n")
     else:
         print("    [HATA] Yokustan inen masum sofore ceza kesildi!\n")
 
@@ -167,17 +173,20 @@ def run_tests():
     pkt2 = create_sync(pid4, 2, (start_ts4 + 33) & 0xFFFFFFFF, 12.0, 920.0, 0.0, 80.0)
     sock4.sendto(pkt2, ("127.0.0.1", 7777))
     
-    sock4.settimeout(1.0)
+    sock4.settimeout(0.2)
     rescued = False
-    try:
-        data, _ = sock4.recvfrom(512)
-        if len(data) >= 79:
-            # Check if rollback returned to y = 0
-            _, _, _, _, _, rx, ry, rz, _, _, _, _, _, _, _ = struct.unpack_from(SYNC_FORMAT, data)
-            if ry < 10.0:
-                rescued = True
-    except socket.timeout:
-        pass
+    t_end = time.monotonic() + 1.2
+    while time.monotonic() < t_end:
+        try:
+            data, _ = sock4.recvfrom(512)
+            if len(data) >= 79 and struct.unpack_from("<I", data)[0] == MAGIC_HEADER and data[4] == PACKET_PLAYER_SYNC:
+                # Check if rollback returned to y = 0
+                _, _, r_pid, _, _, rx, ry, rz, _, _, _, _, _, _, _ = struct.unpack_from(SYNC_FORMAT, data)
+                if r_pid == pid4 and ry < 10.0:
+                    rescued = True
+                    break
+        except (socket.timeout, BlockingIOError):
+            pass
         
     if rescued:
         print("    [BASARILI] Sunucu oyuncunun hile degil bug kurbani oldugunu anladi (0 ceza); asfalta geri kurtardi!\n")

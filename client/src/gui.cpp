@@ -3,6 +3,7 @@
 #include "voice_chat.hpp"
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
+#include "road_network.hpp"
 #include "imgui.h"
 
 #include <windows.h>
@@ -202,6 +203,9 @@ void GuiOverlay::initialize() {
 
     // Clear freight jobs (dynamic SII job injection is used for authentic contracts)
     m_freight_jobs.clear();
+
+    // Pre-load European Road Network dataset for DirectX 11 Radar projection
+    RoadNetworkManager::get().load();
 }
 
 void GuiOverlay::set_driver_name(const std::string& name) {
@@ -521,7 +525,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.3.4 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.5 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -2529,9 +2533,10 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::SliderFloat(loc("TAB Menusu Opakligi (Seffaflik)", "TAB Menu Opacity (Transparency)"), &m_tab_opacity, 20.0f, 100.0f, "%.0f%%");
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
                 ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
-                if (m_show_gps_player_dots) {
-                    ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Dots When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
-                    ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 500.0f, "%.0f m");
+                ImGui::Checkbox(loc("GPS Route Advisor Ustunde Gercek Yol Agini Ciz (Prism3D)", "Render Real Road Network on GPS Route Advisor (Prism3D)"), &m_show_gps_roads);
+                if (m_show_gps_player_dots || m_show_gps_roads) {
+                    ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Overlays When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
+                    ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 1000.0f, "%.0f m");
                     ImGui::SliderFloat(loc("GPS Harita Zoom Olcegi (Hassas Kalibrasyon)", "GPS Map Zoom Scale (Precision Calibration)"), &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
                     ImGui::Text("%s: %s", loc("F3 Route Advisor Durumu", "F3 Route Advisor Status"), m_f3_nav_visible ? loc("Acik (Mini Harita Aktif)", "Active (Mini-Map Active)") : loc("Kapali / Gizli", "Closed / Hidden"));
                     ImGui::SameLine();
@@ -3146,12 +3151,12 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 }
 
 void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry) {
-    if (!m_show_gps_player_dots) return;
+    if (!m_show_gps_player_dots && !m_show_gps_roads) return;
     if (m_gps_auto_hide_on_f3 && !m_f3_nav_visible) return;
 
     const auto& players = m_cached_snapshot;
     const auto& ai_vehicles = m_cached_ai_snapshot;
-    if (players.empty() && ai_vehicles.empty()) return;
+    if (players.empty() && ai_vehicles.empty() && !m_show_gps_roads) return;
 
     ImGuiIO& io = ImGui::GetIO();
     float screen_w = io.DisplaySize.x;
@@ -3176,14 +3181,14 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     // and located around 60% vertically (allowing more view ahead than behind)
     ImVec2 gps_center(gps_min.x + map_w * 0.5f, gps_min.y + map_h * 0.60f);
 
-    float max_range = (m_gps_range_m > 50.0f) ? (std::min)(m_gps_range_m, 500.0f) : 500.0f;
+    float max_range = (m_gps_range_m > 50.0f) ? (std::min)(m_gps_range_m, 1000.0f) : 500.0f;
     // Map scaling: meters to pixels (multiplied by user calibrated zoom scale)
     float zoom_scale = (m_gps_zoom_scale > 0.1f) ? m_gps_zoom_scale : 1.0f;
     float pixels_per_meter = ((map_w * 0.46f) / max_range) * zoom_scale;
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
-    // STRICT CLIPPING: Ensure player dots only appear inside the GPS Route Advisor window!
+    // STRICT CLIPPING: Ensure road curves and player dots only appear inside the GPS Route Advisor window!
     draw->PushClipRect(gps_min, gps_max, true);
 
     // Local truck heading in radians for Head-Up rotation (-Z North, +X East)
@@ -3194,6 +3199,45 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     auto now = std::chrono::steady_clock::now();
     ImVec2 mouse_pos = io.MousePos;
     bool has_cursor = m_cursor_mode || m_show_tab || m_show_chat;
+
+    // 0. REAL ROAD NETWORK PROJECTION (500m - 1000m radius using Prism3D coordinate math)
+    if (m_show_gps_roads) {
+        static std::vector<RoadSegment> s_nearby_roads;
+        s_nearby_roads.clear();
+        RoadNetworkManager::get().query_segments(telemetry.pos_x, telemetry.pos_z, max_range, s_nearby_roads);
+
+        for (const auto& seg : s_nearby_roads) {
+            double dx1 = static_cast<double>(seg.x1) - telemetry.pos_x;
+            double dz1 = static_cast<double>(seg.z1) - telemetry.pos_z;
+            float rel_fwd1 = static_cast<float>(dx1 * sin_h - dz1 * cos_h);
+            float rel_right1 = static_cast<float>(dx1 * cos_h + dz1 * sin_h);
+            ImVec2 p1(gps_center.x + rel_right1 * pixels_per_meter,
+                      gps_center.y - rel_fwd1 * pixels_per_meter);
+
+            double dx2 = static_cast<double>(seg.x2) - telemetry.pos_x;
+            double dz2 = static_cast<double>(seg.z2) - telemetry.pos_z;
+            float rel_fwd2 = static_cast<float>(dx2 * sin_h - dz2 * cos_h);
+            float rel_right2 = static_cast<float>(dx2 * cos_h + dz2 * sin_h);
+            ImVec2 p2(gps_center.x + rel_right2 * pixels_per_meter,
+                      gps_center.y - rel_fwd2 * pixels_per_meter);
+
+            // Coarse bounds reject if completely off-screen
+            float pad = 12.0f;
+            if ((p1.x < gps_min.x - pad && p2.x < gps_min.x - pad) ||
+                (p1.x > gps_max.x + pad && p2.x > gps_max.x + pad) ||
+                (p1.y < gps_min.y - pad && p2.y < gps_min.y - pad) ||
+                (p1.y > gps_max.y + pad && p2.y > gps_max.y + pad)) {
+                continue;
+            }
+
+            // Outer road casing / roadbed
+            draw->AddLine(p1, p2, IM_COL32(30, 41, 59, 210), (std::max)(3.0f, 5.5f * scale_x));
+            // Asphalt road surface
+            draw->AddLine(p1, p2, IM_COL32(64, 80, 105, 230), (std::max)(2.0f, 3.5f * scale_x));
+            // Centerline lane marking
+            draw->AddLine(p1, p2, IM_COL32(148, 163, 184, 150), (std::max)(1.0f, 1.0f * scale_x));
+        }
+    }
 
     // 1. LOCAL PLAYER GPS ICON (ETS2 Convoy Reference Center Marker)
     {

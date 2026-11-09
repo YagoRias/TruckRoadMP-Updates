@@ -445,12 +445,12 @@ pub fn hash_file(file_path: &str) -> serde_json::Value {
     if !p.exists() {
         return serde_json::json!({ "success": false, "error": "Dosya bulunamadı" });
     }
-    match truckroad_shared::crypto::md5_file(p) {
-        Ok(digest) => {
-            let md5_hex = truckroad_shared::crypto::hex_encode(&digest);
-            serde_json::json!({ "success": true, "md5": md5_hex })
-        }
-        Err(e) => serde_json::json!({ "success": false, "error": e.to_string() }),
+    let norm_key = p.to_string_lossy().to_string();
+    let mut cache = crate::file_cache::get_global_file_cache().lock().unwrap();
+    if let Some(md5_hex) = cache.get_or_calculate_md5(p, &norm_key) {
+        serde_json::json!({ "success": true, "md5": md5_hex })
+    } else {
+        serde_json::json!({ "success": false, "error": "MD5 hesaplanamadı" })
     }
 }
 

@@ -34,40 +34,50 @@ def run_test():
         assert status_a == 0, f"Admin handshake failed: {status_a}"
         print(f"[+] Admin connected with assigned PID: {admin_pid}")
 
-        # 2. Connect Target Player (Steam ID 76561198000000099)
+        # 2. Connect Target Player with dynamic test SteamID
+        target_steam_id = 76561198000000000 + (int(time.time() * 1000) % 900000 + 1000)
+        target_name = f"Troll_{target_steam_id % 10000}"
         sock_target = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock_target.settimeout(2.0)
-        sock_target.sendto(create_handshake("Troll_Driver", 76561198000000099), addr)
+        sock_target.sendto(create_handshake(target_name, target_steam_id), addr)
         resp_target, _ = sock_target.recvfrom(512)
         _, _, status_t, target_pid = struct.unpack_from("<IBBI", resp_target)
         assert status_t == 0, f"Target handshake failed: {status_t}"
         print(f"[+] Target driver connected with assigned PID: {target_pid}")
 
         # 3. Admin issues KICK on target player
-        # Layout: magic (u32), packet_type (u8=0x0B), admin_steam_id (u64), action_type (u8),
-        # target_steam_id (u64), target_player_id (u32), duration_seconds (u32), reason (64s)
         reason_kick = "Ters Yon Surus - Tehlikeli Hareket".encode("utf-8").ljust(64, b'\x00')
-        admin_pkt_kick = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, 76561198000000001, 1, 76561198000000099, target_pid, 0, reason_kick)
+        admin_pkt_kick = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, 76561198000000001, 1, target_steam_id, target_pid, 0, reason_kick)
         sock_admin.sendto(admin_pkt_kick, addr)
         time.sleep(0.3)
         print("[+] Admin Kick packet dispatched to server")
 
         # 4. Admin issues BAN on target player
         reason_ban = "Perma Ban - Kural Ihlali".encode("utf-8").ljust(64, b'\x00')
-        admin_pkt_ban = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, 76561198000000001, 2, 76561198000000099, target_pid, 86400, reason_ban)
+        admin_pkt_ban = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, 76561198000000001, 2, target_steam_id, target_pid, 86400, reason_ban)
         sock_admin.sendto(admin_pkt_ban, addr)
         time.sleep(0.3)
         print("[+] Admin Ban packet dispatched to server")
 
+        # Drain any pending kick/disconnect notifications before reconnecting
+        try:
+            sock_target.setblocking(False)
+            while True:
+                sock_target.recvfrom(512)
+        except (BlockingIOError, socket.error):
+            pass
+        sock_target.setblocking(True)
+        sock_target.settimeout(2.0)
+
         # 5. Target attempts to reconnect -> Should be rejected with HANDSHAKE_BANNED (status == 3)
-        sock_target.sendto(create_handshake("Troll_Driver", 76561198000000099), addr)
+        sock_target.sendto(create_handshake(target_name, target_steam_id), addr)
         resp_reconnect, _ = sock_target.recvfrom(512)
         _, _, status_banned, _ = struct.unpack_from("<IBBI", resp_reconnect)
         print(f"[+] Reconnect attempt of banned driver returned status: {status_banned} (Expected: 3 [Banned])")
         assert status_banned == 3, f"Expected status 3 (Banned), got {status_banned}"
 
         # 6. Non-admin unauthorized attempt (Target tries to kick Admin)
-        fake_admin_pkt = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, 76561198000000099, 1, 76561198000000001, admin_pid, 0, reason_kick)
+        fake_admin_pkt = struct.pack("<IBQBQII64s", MAGIC_HEADER, PACKET_ADMIN_COMMAND, target_steam_id, 1, 76561198000000001, admin_pid, 0, reason_kick)
         sock_target.sendto(fake_admin_pkt, addr)
         time.sleep(0.2)
         print("[+] Unauthorized admin command rejected by server authoritative check")

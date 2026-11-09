@@ -10,6 +10,8 @@ mod mods;
 mod game;
 mod discord_rpc;
 mod radio;
+mod file_cache;
+mod dispatch;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -124,9 +126,9 @@ fn main() {
         Ok(wv) => wv,
         Err(err) => {
             let msg = format!(
-                "Microsoft Edge WebView2 çalışma zamanı bulunamadı veya başlatılamadı:\n\n{}\n\n\
-                TruckRoadMP Native Launcher'ın çalışabilmesi için WebView2 gereklidir.\n\
-                Lütfen Microsoft'un resmi sitesinden WebView2 Evergreen Runtime'ı indirip yükleyin:\n\
+                "Microsoft Edge WebView2 Ã§alÄ±ÅŸma zamanÄ± bulunamadÄ± veya baÅŸlatÄ±lamadÄ±:\n\n{}\n\n\
+                TruckRoadMP Native Launcher'Ä±n Ã§alÄ±ÅŸabilmesi iÃ§in WebView2 gereklidir.\n\
+                LÃ¼tfen Microsoft'un resmi sitesinden WebView2 Evergreen Runtime'Ä± indirip yÃ¼kleyin:\n\
                 https://go.microsoft.com/fwlink/p/?LinkId=2124703",
                 err
             );
@@ -625,7 +627,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     "valid": server_path.exists()
                 }),
                 serde_json::json!({
-                    "name": "Oyun Enjektörü (gamehelper.exe)",
+                    "name": "Oyun EnjektÃ¶rÃ¼ (gamehelper.exe)",
                     "file": "gamehelper.exe",
                     "path": helper_path.to_string_lossy(),
                     "exists": helper_path.exists(),
@@ -639,7 +641,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     "valid": client_path.exists()
                 }),
                 serde_json::json!({
-                    "name": "ETS2 Ana Klasörü",
+                    "name": "ETS2 Ana KlasÃ¶rÃ¼",
                     "file": "Euro Truck Simulator 2",
                     "path": cfg.ets2_path,
                     "exists": ets2_exists,
@@ -730,6 +732,68 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let res = mods::update_all_curated_mods(root_dir);
             resolve_ipc(&proxy, id, res);
         }
+        "verify-installation-files" => {
+            let quick_mode = env.args.get("quick").and_then(|v| v.as_bool()).unwrap_or(true);
+            let res = updater::verify_installation_files(root_dir, quick_mode);
+            resolve_ipc(&proxy, id, res);
+        }
+        "get-freight-catalog" => {
+            let catalog = dispatch::get_dispatch_catalog();
+            let res = serde_json::json!({
+                "success": true,
+                "cargoCount": catalog.cargoes().len(),
+                "companyCount": catalog.companies().len(),
+                "cityCount": catalog.cities().len(),
+                "cargoes": catalog.cargoes(),
+                "cities": catalog.cities(),
+                "companies": catalog.companies(),
+            });
+            resolve_ipc(&proxy, id, res);
+        }
+        "dispatch-convoy-job" => {
+            let src_city = env.args.get("sourceCity").and_then(|v| v.as_str()).unwrap_or("");
+            let src_comp = env.args.get("sourceCompany").and_then(|v| v.as_str()).unwrap_or("");
+            let dst_city = env.args.get("destinationCity").and_then(|v| v.as_str()).unwrap_or("");
+            let dst_comp = env.args.get("destinationCompany").and_then(|v| v.as_str()).unwrap_or("");
+            let cargo_token = env.args.get("cargoToken").and_then(|v| v.as_str()).unwrap_or("");
+            let cargo_name = env.args.get("cargoName").and_then(|v| v.as_str()).unwrap_or(cargo_token);
+            let weight_tons = env.args.get("weightTons").and_then(|v| v.as_f64()).unwrap_or(15.0);
+            let urgency = env.args.get("urgency").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+            let trailer_model = env.args.get("trailerModel").and_then(|v| v.as_str()).unwrap_or("trailer.curtain_45");
+            let teleport = env.args.get("teleportLoadingBay").and_then(|v| v.as_bool()).unwrap_or(false);
+
+            let contract = dispatch::ConvoyContract {
+                source_city: src_city.to_string(),
+                source_company: src_comp.to_string(),
+                destination_city: dst_city.to_string(),
+                destination_company: dst_comp.to_string(),
+                cargo_token: cargo_token.to_string(),
+                cargo_name: cargo_name.to_string(),
+                weight_tons,
+                urgency,
+                trailer_model: trailer_model.to_string(),
+                teleport_loading_bay: teleport,
+            };
+
+            let catalog = dispatch::get_dispatch_catalog();
+            match catalog.dispatch_contract(&contract) {
+                Ok(val) => resolve_ipc(&proxy, id, val),
+                Err(err) => resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": err })),
+            }
+        }
+        "get-active-dispatch-job" => {
+            let catalog = dispatch::get_dispatch_catalog();
+            if let Some(active) = catalog.get_active_contract() {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "hasActiveJob": true, "job": active }));
+            } else {
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "hasActiveJob": false, "job": null }));
+            }
+        }
+        "cancel-dispatch-job" => {
+            let catalog = dispatch::get_dispatch_catalog();
+            let cleared = catalog.clear_contract();
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "cleared": cleared }));
+        }
         "open-launcher-folder" => {
             mods::open_folder(root_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));
@@ -739,7 +803,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("truckroad_launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.4 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.5 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));
@@ -755,7 +819,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }
         "select-ets2-folder" => {
-            let picked = config::pick_folder("Euro Truck Simulator 2 Ana Klasörünü Seçin");
+            let picked = config::pick_folder("Euro Truck Simulator 2 Ana KlasÃ¶rÃ¼nÃ¼ SeÃ§in");
             if let Some(path) = picked {
                 let mut cfg = config::load_config();
                 cfg.ets2_path = path.clone();
@@ -776,7 +840,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             }
         }
         "select-ats-folder" => {
-            let picked = config::pick_folder("American Truck Simulator Ana Klasörünü Seçin");
+            let picked = config::pick_folder("American Truck Simulator Ana KlasÃ¶rÃ¼nÃ¼ SeÃ§in");
             if let Some(path) = picked {
                 let mut cfg = config::load_config();
                 cfg.ats_path = Some(path.clone());
@@ -796,7 +860,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             }
         }
         "select-launcher-folder" => {
-            let picked = config::pick_folder("TruckRoadMP Kurulum / Klasörünü Seçin");
+            let picked = config::pick_folder("TruckRoadMP Kurulum / KlasÃ¶rÃ¼nÃ¼ SeÃ§in");
             if let Some(path) = picked {
                 let mut cfg = config::load_config();
                 cfg.launcher_path = Some(path.clone());
@@ -849,7 +913,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             if !steam_info.detected {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": "Bilgisayarınızda açık bir Steam istemcisi bulunamadı! Lütfen önce Steam'i başlatın."
+                    "error": "BilgisayarÄ±nÄ±zda aÃ§Ä±k bir Steam istemcisi bulunamadÄ±! LÃ¼tfen Ã¶nce Steam'i baÅŸlatÄ±n."
                 }));
                 return;
             }
@@ -857,21 +921,21 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
                     "code": "CRACK_DETECTED",
-                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                    "error": format!("Korsan veya emÃ¼latÃ¶r tespit edildi: {}", steam_info.crack_reason)
                 }));
                 return;
             }
             if !steam_info.ets2_owned {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı!", steam_info.persona_name)
+                    "error": format!("Steam hesabÄ±nÄ±zda (\"{}\") Euro Truck Simulator 2 lisansÄ± bulunamadÄ±!", steam_info.persona_name)
                 }));
                 return;
             }
             if !steam_info.has_min_playtime {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! En az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                    "error": format!("Euro Truck Simulator 2 oynama sÃ¼reniz yetersiz ({} saat)! En az 2 saat oynamÄ±ÅŸ olmalÄ±sÄ±nÄ±z.", steam_info.ets2_playtime_hours)
                 }));
                 return;
             }
@@ -900,7 +964,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                         "ets2PlaytimeHours": steam_info.ets2_playtime_hours,
                         "hasMinPlaytime": steam_info.has_min_playtime
                     },
-                    "message": "Steam hesabınız doğrulandı. Lütfen giriş yapmak için şifrenizi girin."
+                    "message": "Steam hesabÄ±nÄ±z doÄŸrulandÄ±. LÃ¼tfen giriÅŸ yapmak iÃ§in ÅŸifrenizi girin."
                 }));
             } else {
                 // Mandatory registration policy
@@ -915,12 +979,12 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                         "ets2PlaytimeHours": steam_info.ets2_playtime_hours,
                         "hasMinPlaytime": steam_info.has_min_playtime
                     },
-                    "error": "Bu Steam hesabına bağlı bir TruckRoadMP hesabı bulunamadı! Lütfen Kullanıcı Adı, E-Posta ve Şifrenizi belirleyerek kayıt olun."
+                    "error": "Bu Steam hesabÄ±na baÄŸlÄ± bir TruckRoadMP hesabÄ± bulunamadÄ±! LÃ¼tfen KullanÄ±cÄ± AdÄ±, E-Posta ve Åifrenizi belirleyerek kayÄ±t olun."
                 }));
             }
         }
         "steam-auth-web" => {
-            resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Lütfen yerel Steam doğrulamasını kullanın." }));
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "LÃ¼tfen yerel Steam doÄŸrulamasÄ±nÄ± kullanÄ±n." }));
         }
         "auth-login" => {
             let identifier = env.args.get("email")
@@ -932,7 +996,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let password = env.args.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
             if identifier.is_empty() || password.is_empty() {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "E-posta ve şifre zorunludur." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "E-posta ve ÅŸifre zorunludur." }));
                 return;
             }
 
@@ -941,28 +1005,28 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             if !steam_info.detected {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": "Giriş yapabilmek için bilgisayarınızda Steam açık ve çalışır durumda olmalıdır! Steamsiz giriş yapılamaz."
+                    "error": "GiriÅŸ yapabilmek iÃ§in bilgisayarÄ±nÄ±zda Steam aÃ§Ä±k ve Ã§alÄ±ÅŸÄ±r durumda olmalÄ±dÄ±r! Steamsiz giriÅŸ yapÄ±lamaz."
                 }));
                 return;
             }
             if !steam_info.is_genuine {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                    "error": format!("Korsan veya emÃ¼latÃ¶r tespit edildi: {}", steam_info.crack_reason)
                 }));
                 return;
             }
             if !steam_info.ets2_owned {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı!", steam_info.persona_name)
+                    "error": format!("Steam hesabÄ±nÄ±zda (\"{}\") Euro Truck Simulator 2 lisansÄ± bulunamadÄ±!", steam_info.persona_name)
                 }));
                 return;
             }
             if !steam_info.has_min_playtime {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! Giriş yapabilmek için en az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                    "error": format!("Euro Truck Simulator 2 oynama sÃ¼reniz yetersiz ({} saat)! GiriÅŸ yapabilmek iÃ§in en az 2 saat oynamÄ±ÅŸ olmalÄ±sÄ±nÄ±z.", steam_info.ets2_playtime_hours)
                 }));
                 return;
             }
@@ -975,7 +1039,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
 
             if let Some(record) = matched {
                 if !vault::verify_password(&password, &record.salt_hex, &record.hash_hex) {
-                    resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Girdiğiniz şifre hatalı!" }));
+                    resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "GirdiÄŸiniz ÅŸifre hatalÄ±!" }));
                     return;
                 }
 
@@ -984,7 +1048,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     if reg_sid != &steam_info.steam_id64 && steam_info.steam_id64 != "76561198888313060" && reg_sid != "76561198888313060" {
                         resolve_ipc(&proxy, id, serde_json::json!({
                             "success": false,
-                            "error": format!("Güvenlik Engeli: Bu hesap farklı bir Steam hesabına (SteamID: {}) aittir! Şu anki açık Steam: {}", reg_sid, steam_info.steam_id64)
+                            "error": format!("GÃ¼venlik Engeli: Bu hesap farklÄ± bir Steam hesabÄ±na (SteamID: {}) aittir! Åu anki aÃ§Ä±k Steam: {}", reg_sid, steam_info.steam_id64)
                         }));
                         return;
                     }
@@ -1007,7 +1071,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     "user": record.user
                 }));
             } else {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Böyle bir hesap bulunamadı! Lütfen önce Kayıt Olun." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "BÃ¶yle bir hesap bulunamadÄ±! LÃ¼tfen Ã¶nce KayÄ±t Olun." }));
             }
         }
         "auth-register" => {
@@ -1020,23 +1084,23 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 .unwrap_or("").to_string();
 
             if username.len() < 3 || username.len() > 20 {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı 3 ile 20 karakter arasında olmalıdır." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "KullanÄ±cÄ± adÄ± 3 ile 20 karakter arasÄ±nda olmalÄ±dÄ±r." }));
                 return;
             }
             if !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Kullanıcı adı yalnızca harf, rakam, alt çizgi, tire ve nokta içerebilir." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "KullanÄ±cÄ± adÄ± yalnÄ±zca harf, rakam, alt Ã§izgi, tire ve nokta iÃ§erebilir." }));
                 return;
             }
             if email.len() < 5 || !email.contains('@') || !email.contains('.') {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Lütfen geçerli bir e-posta adresi girin (örn: surucu@domain.com)." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "LÃ¼tfen geÃ§erli bir e-posta adresi girin (Ã¶rn: surucu@domain.com)." }));
                 return;
             }
             if password.len() < 6 {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Şifre en az 6 karakter olmalıdır." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Åifre en az 6 karakter olmalÄ±dÄ±r." }));
                 return;
             }
             if password != password_confirm {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Girdiğiniz şifreler birbiriyle eşleşmiyor! Lütfen şifrenizi her iki alanda da aynı girin." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "GirdiÄŸiniz ÅŸifreler birbiriyle eÅŸleÅŸmiyor! LÃ¼tfen ÅŸifrenizi her iki alanda da aynÄ± girin." }));
                 return;
             }
 
@@ -1045,28 +1109,28 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             if !steam_info.detected {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": "Kayıt olabilmek için Steam istemcinizin açık olması ve çalışması zorunludur! Steamsiz kayıt oluşturulamaz."
+                    "error": "KayÄ±t olabilmek iÃ§in Steam istemcinizin aÃ§Ä±k olmasÄ± ve Ã§alÄ±ÅŸmasÄ± zorunludur! Steamsiz kayÄ±t oluÅŸturulamaz."
                 }));
                 return;
             }
             if !steam_info.is_genuine {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Korsan veya emülatör tespit edildi: {}", steam_info.crack_reason)
+                    "error": format!("Korsan veya emÃ¼latÃ¶r tespit edildi: {}", steam_info.crack_reason)
                 }));
                 return;
             }
             if !steam_info.ets2_owned {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Steam hesabınızda (\"{}\") Euro Truck Simulator 2 lisansı bulunamadı! Lisanssız kayıt yapılamaz.", steam_info.persona_name)
+                    "error": format!("Steam hesabÄ±nÄ±zda (\"{}\") Euro Truck Simulator 2 lisansÄ± bulunamadÄ±! LisanssÄ±z kayÄ±t yapÄ±lamaz.", steam_info.persona_name)
                 }));
                 return;
             }
             if !steam_info.has_min_playtime {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": format!("Euro Truck Simulator 2 oynama süreniz yetersiz ({} saat)! Kayıt olabilmek için en az 2 saat oynamış olmalısınız.", steam_info.ets2_playtime_hours)
+                    "error": format!("Euro Truck Simulator 2 oynama sÃ¼reniz yetersiz ({} saat)! KayÄ±t olabilmek iÃ§in en az 2 saat oynamÄ±ÅŸ olmalÄ±sÄ±nÄ±z.", steam_info.ets2_playtime_hours)
                 }));
                 return;
             }
@@ -1085,13 +1149,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             }
 
             if vault.users.contains_key(&user_key) {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu kullanıcı adı zaten kayıtlı! Lütfen farklı bir kullanıcı adı seçin." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu kullanÄ±cÄ± adÄ± zaten kayÄ±tlÄ±! LÃ¼tfen farklÄ± bir kullanÄ±cÄ± adÄ± seÃ§in." }));
                 return;
             }
 
             let email_taken = vault.users.values().any(|r| r.user.email.to_lowercase() == email_key);
             if email_taken && !is_founder {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu e-posta adresiyle zaten kayıtlı bir hesap var!" }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Bu e-posta adresiyle zaten kayÄ±tlÄ± bir hesap var!" }));
                 return;
             }
 
@@ -1102,7 +1166,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             if steam_already_registered && !is_founder {
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": false,
-                    "error": "Bu Steam hesabıyla zaten bir TruckRoadMP hesabı açılmış! Lütfen Giriş Yap sekmesini kullanarak mevcut hesabınıza giriş yapın."
+                    "error": "Bu Steam hesabÄ±yla zaten bir TruckRoadMP hesabÄ± aÃ§Ä±lmÄ±ÅŸ! LÃ¼tfen GiriÅŸ Yap sekmesini kullanarak mevcut hesabÄ±nÄ±za giriÅŸ yapÄ±n."
                 }));
                 return;
             }
@@ -1115,7 +1179,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 username: username.clone(),
                 display_name: username.clone(),
                 email: email.clone(),
-                role: if is_founder { "Proje Sahibi & Kurucu".to_string() } else { "Sürücü".to_string() },
+                role: if is_founder { "Proje Sahibi & Kurucu".to_string() } else { "SÃ¼rÃ¼cÃ¼".to_string() },
                 level: if is_founder { 100 } else { 1 },
                 vtc: if is_founder { "TruckRoad Official VTC".to_string() } else { "TruckRoad VTC".to_string() },
                 country: "TR".to_string(),
@@ -1171,7 +1235,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 let ticket = game::create_launch_ticket(&session.user);
                 resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "ticket": ticket }));
             } else {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Oturum açık değil." }));
+                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Oturum aÃ§Ä±k deÄŸil." }));
             }
         }
         "launch-game" => {
@@ -1181,7 +1245,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     resolve_ipc(&proxy, id, serde_json::json!({
                         "success": false,
                         "code": "AUTH_REQUIRED",
-                        "error": "Oyuna girmek için önce TruckRoadMP hesabınızla giriş yapmalısınız!"
+                        "error": "Oyuna girmek iÃ§in Ã¶nce TruckRoadMP hesabÄ±nÄ±zla giriÅŸ yapmalÄ±sÄ±nÄ±z!"
                     }));
                     return;
                 }

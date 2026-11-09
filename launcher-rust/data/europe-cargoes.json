@@ -1,0 +1,7617 @@
+[
+  {
+    "token": "acetylene",
+    "name": "cn acetylene",
+    "adrClass": 2,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 240,
+    "unitRewardPerKm": 0.266,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_acetylene@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "acid",
+    "name": "cn acid",
+    "fragility": 0.6,
+    "adrClass": 8,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 200,
+    "unitRewardPerKm": 0.33,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_acid@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "air_mails",
+    "name": "cn air mails",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "probCoef": 2,
+    "volume": 2.6,
+    "mass": 330.2,
+    "unitRewardPerKm": 0.691,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_air_mails@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "aircft_tires",
+    "name": "cn aircraft tires",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 549,
+    "unitRewardPerKm": 0.697,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_aircraft_tires@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "almond",
+    "name": "cn almond",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 529.1,
+    "unitRewardPerKm": 0.562,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_almond@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "alu_ingot",
+    "name": "cn alu ingots",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 2.6,
+    "mass": 793.79,
+    "unitRewardPerKm": 0.69,
+    "unitLoadTime": 75,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_alu_ingots@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "alu_profile",
+    "name": "cn alu profiles",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 8000,
+    "unitRewardPerKm": 6.6,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_alu_profiles@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ammonia",
+    "name": "cn anhydrous ammonia",
+    "fragility": 0.6,
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 730,
+    "unitRewardPerKm": 1.05,
+    "unitLoadTime": 90,
+    "bodyTypes": [
+      "gastank"
+    ],
+    "nameLocalized": "@@cn_anhydrous_ammonia@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ammunition",
+    "name": "cn ammunition",
+    "fragility": 0.5,
+    "adrClass": 1,
+    "volume": 2.6,
+    "mass": 570,
+    "unitRewardPerKm": 0.753,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside"
+    ],
+    "nameLocalized": "@@cn_ammunition@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "apples",
+    "name": "cn apples",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 611.2,
+    "unitRewardPerKm": 0.602,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_apples@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "apples_c",
+    "name": "cn apples",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 611.2,
+    "unitRewardPerKm": 0.602,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_apples@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "arsenic",
+    "name": "cn arsenic",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 230,
+    "unitRewardPerKm": 0.288,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_arsenic@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "atl_cod_flt",
+    "name": "cn atlantic cod fillet",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 498.5,
+    "unitRewardPerKm": 0.608,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_atlantic_cod_fillet@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "backfl_prev",
+    "name": "cn backflow preventers",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 720.7,
+    "unitRewardPerKm": 0.764,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_backflow_preventers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "barley",
+    "name": "cn barley",
+    "fragility": 0.2,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 600,
+    "unitRewardPerKm": 0.4,
+    "unitLoadTime": 25,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_barley@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "basil",
+    "name": "cn basil",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 655.6,
+    "unitRewardPerKm": 0.555,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_basil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "battery",
+    "name": "cn batteries",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 522.1,
+    "unitRewardPerKm": 0.574,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "insulated",
+      "container"
+    ],
+    "nameLocalized": "@@cn_batteries@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "beans",
+    "name": "cn beans",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 374.5,
+    "unitRewardPerKm": 0.563,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_beans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "beef_meat",
+    "name": "cn beef meat",
+    "fragility": 0.2,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 655.2,
+    "unitRewardPerKm": 0.573,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_beef_meat@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "beverages",
+    "name": "cn beverages",
+    "fragility": 0.9,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 712.9,
+    "unitRewardPerKm": 0.604,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_beverages@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "beverages_c",
+    "name": "cn beverages",
+    "fragility": 0.9,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 712.9,
+    "unitRewardPerKm": 0.604,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_beverages@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "beverages_t",
+    "name": "cn beverages",
+    "fragility": 0.9,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 1,
+    "mass": 1000,
+    "unitRewardPerKm": 0.804,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_beverages@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "big_bag_seed",
+    "name": "cn big bags seeds",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.71,
+    "mass": 584.5,
+    "unitRewardPerKm": 0.585,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_big_bags_seeds@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "boric_acid",
+    "name": "cn boric acid",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 511.5,
+    "unitRewardPerKm": 0.765,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_boric_acid@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bottle_water",
+    "name": "cn bottled water",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 726.9,
+    "unitRewardPerKm": 0.608,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_bottled_water@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "brake_fluid",
+    "name": "cn brake fluid",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 177.2,
+    "unitRewardPerKm": 0.51,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_brake_fluid@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "brake_pads",
+    "name": "cn brake pads",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 630.6,
+    "unitRewardPerKm": 0.598,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_brake_pads@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bricks",
+    "name": "cn red bricks",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 2.71,
+    "mass": 613.86,
+    "unitRewardPerKm": 0.523,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_red_bricks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "can_sardines",
+    "name": "cn canned sardines",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 549.4,
+    "unitRewardPerKm": 0.598,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_canned_sardines@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "canned_beans",
+    "name": "cn canned beans",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 492.6,
+    "unitRewardPerKm": 0.564,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_canned_beans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "canned_beef",
+    "name": "cn canned beef",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 670,
+    "unitRewardPerKm": 0.574,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_canned_beef@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "canned_pork",
+    "name": "cn canned pork",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 680.6,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_canned_pork@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "canned_tuna",
+    "name": "cn canned tuna",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 573.3,
+    "unitRewardPerKm": 0.58,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_canned_tuna@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_balt1",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 84,
+    "unitRewardPerKm": 0.2175,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_anscat1"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_balt2",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 48,
+    "unitRewardPerKm": 0.213,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_van_anscat2"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_d",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 73.5,
+    "unitRewardPerKm": 0.2205,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_ansca_d"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_f",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 104,
+    "unitRewardPerKm": 0.243,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_ansca_f"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_gr",
+    "name": "cn suvs",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 121.8,
+    "unitRewardPerKm": 0.228,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_anscagr"
+    ],
+    "nameLocalized": "@@cn_suvs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_ibe",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 84,
+    "unitRewardPerKm": 0.228,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_anscabe"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "car_it",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 61.6,
+    "unitRewardPerKm": 0.2115,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_anscait"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "caravans",
+    "name": "cn caravans",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 63,
+    "unitRewardPerKm": 0.2115,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucanscans"
+    ],
+    "nameLocalized": "@@cn_caravans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "carb_water",
+    "name": "cn bottled carbonated water",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 726.4,
+    "unitRewardPerKm": 0.605,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_bottled_carbonated_water@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "carbn_pwdr_c",
+    "name": "cn carbon black powder",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 252.2,
+    "unitRewardPerKm": 0.564,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_carbon_black_powder@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "carrots",
+    "name": "cn carrots",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 512.6,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_carrots@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "carrots_c",
+    "name": "cn carrots",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 512.6,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_carrots@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cars_fr",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 90.1,
+    "unitRewardPerKm": 0.2325,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_anscafr"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cauliflower",
+    "name": "cn cauliflower",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 290.3,
+    "unitRewardPerKm": 0.61,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_cauliflower@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "caviar",
+    "name": "cn caviar",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 443.3,
+    "unitRewardPerKm": 0.62,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_caviar@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cement",
+    "name": "cn cement",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1442,
+    "unitRewardPerKm": 0.7,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "silo"
+    ],
+    "nameLocalized": "@@cn_cement@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cheese",
+    "name": "cn cheese",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 552.4,
+    "unitRewardPerKm": 0.623,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_cheese@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chem_granule",
+    "name": "cn chemical granules",
+    "fragility": 0.5,
+    "adrClass": 4,
+    "group": [
+      "adr"
+    ],
+    "volume": 2.6,
+    "mass": 520,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "insulated",
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_chemical_granules@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chem_sorb_c",
+    "name": "cn chemical sorbent",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 291.72,
+    "unitRewardPerKm": 0.5018,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_chemical_sorbent@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chem_sorbent",
+    "name": "cn chemical sorbent",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 360.1,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_chemical_sorbent@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chemicals",
+    "name": "cn chemicals",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 190,
+    "unitRewardPerKm": 0.292,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_chemicals@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chewing_gums",
+    "name": "cn chewing gums",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 720.4,
+    "unitRewardPerKm": 0.563,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_chewing_gums@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chicken_meat",
+    "name": "cn chicken meat",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 518,
+    "unitRewardPerKm": 0.57,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_chicken_meat@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chimney_syst",
+    "name": "cn chimney systems",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 559.1,
+    "unitRewardPerKm": 0.623,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_chimney_systems@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "chlorine",
+    "name": "cn chlorine",
+    "adrClass": 2,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 210,
+    "unitRewardPerKm": 0.284,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_chlorine@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "chlorine_t",
+    "name": "cn chlorine",
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 1562,
+    "unitRewardPerKm": 2.112,
+    "unitLoadTime": 90,
+    "bodyTypes": [
+      "gastank"
+    ],
+    "nameLocalized": "@@cn_chlorine@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "chocolate",
+    "name": "cn chocolate",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 722.5,
+    "unitRewardPerKm": 0.617,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_chocolate@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "clothes",
+    "name": "cn clothes",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 463.7,
+    "unitRewardPerKm": 0.586,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_clothes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "clothes_c",
+    "name": "cn clothes",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 624,
+    "unitRewardPerKm": 0.507,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_clothes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "coal",
+    "name": "cn coal",
+    "fragility": 0.1,
+    "maximumDistance": 800,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1460,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_coal@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "coconut_milk",
+    "name": "cn coconut milk",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 720.9,
+    "unitRewardPerKm": 0.61,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_coconut_milk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "coconut_oil",
+    "name": "cn coconut oil",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 716.1,
+    "unitRewardPerKm": 0.626,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_coconut_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "comp_process",
+    "name": "cn computer processors",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "containers"
+    ],
+    "probCoef": 2,
+    "volume": 2.6,
+    "mass": 116.8,
+    "unitRewardPerKm": 0.564,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_computer_processors@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "conc_juice_t",
+    "name": "cn concentrate juices",
+    "fragility": 0.5,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 1306.3,
+    "unitRewardPerKm": 0.872,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_concentrate_juices@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "concen_juice",
+    "name": "cn concentrate juices",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 726.3,
+    "unitRewardPerKm": 0.61,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_concentrate_juices@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "concr_beams2",
+    "name": "cn concr beams",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 7450,
+    "unitRewardPerKm": 6,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_concr_beams@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "concr_cent",
+    "name": "cn concr centering",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 12.4,
+    "mass": 2800,
+    "unitRewardPerKm": 2.7,
+    "unitLoadTime": 360,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_concr_centering@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "concr_stair",
+    "name": "cn concr stair",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 24.6,
+    "mass": 6000,
+    "unitRewardPerKm": 5,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_concr_stair@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cont_trees",
+    "name": "cn containerized trees",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 140,
+    "unitRewardPerKm": 0.542,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_containerized_trees@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "contamin",
+    "name": "cn contamin",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 260,
+    "unitRewardPerKm": 0.31,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_contamin@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "copp_rf_gutt",
+    "name": "cn copper roof gutters",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 250,
+    "unitRewardPerKm": 0.587,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_copper_roof_gutters@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "corks",
+    "name": "cn corks",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 155.5,
+    "unitRewardPerKm": 0.525,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_corks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cott_cheese",
+    "name": "cn cottage cheese",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 568.2,
+    "unitRewardPerKm": 0.627,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_cottage_cheese@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cott_harvest",
+    "name": "cn cotton harvester",
+    "fragility": 0.65,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 30500,
+    "unitRewardPerKm": 21.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_cotton_harvester@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "crawler",
+    "name": "cn crawler carrier",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 10800,
+    "unitRewardPerKm": 12.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_crawler_carrier@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cut_flowers",
+    "name": "cn cut flowers",
+    "fragility": 0.6,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 53.3,
+    "unitRewardPerKm": 0.652,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_cut_flowers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cyanide",
+    "name": "cn cyanide",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 280,
+    "unitRewardPerKm": 0.33,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_cyanide@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "czl_es300",
+    "name": "cn locomotive czloko es300",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 36000,
+    "unitRewardPerKm": 15.68,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_locomotive_czloko_es300@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "czl_muv75",
+    "name": "cn locomotive czloko muv75",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 14700,
+    "unitRewardPerKm": 6.16,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_locomotive_czloko_muv75@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "daf_tr",
+    "name": "cn trucks daf",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 145.9,
+    "unitRewardPerKm": 0.27255,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucansdatr"
+    ],
+    "nameLocalized": "@@cn_trucks_daf@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "desinfection",
+    "name": "cn desinfection",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 509.7,
+    "unitRewardPerKm": 0.598,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_desinfection@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "diesel",
+    "name": "cn diesel",
+    "fragility": 0.5,
+    "adrClass": 3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 850,
+    "unitRewardPerKm": 1.2,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "fueltank"
+    ],
+    "nameLocalized": "@@cn_diesel@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "diesel_gen",
+    "name": "cn diesel generators",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 652,
+    "unitRewardPerKm": 0.771,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_diesel_generators@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "digger1000",
+    "name": "cn wheel loader",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 15400,
+    "unitRewardPerKm": 22.155,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_wheel_loader@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "digger500",
+    "name": "cn backhoe loader",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 8380,
+    "unitRewardPerKm": 17.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_backhoe_loader@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "dryers",
+    "name": "cn dryers",
+    "fragility": 0.75,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 401.7,
+    "unitRewardPerKm": 0.655,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_dryers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "drymilk",
+    "name": "cn drymilk",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 563.7,
+    "unitRewardPerKm": 0.604,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_drymilk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "dynamite",
+    "name": "cn dynamite",
+    "fragility": 0.6,
+    "adrClass": 1,
+    "volume": 2.6,
+    "mass": 520,
+    "unitRewardPerKm": 0.769,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside"
+    ],
+    "nameLocalized": "@@cn_dynamite@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "elect_wiring",
+    "name": "cn electric wiring",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 465.4,
+    "unitRewardPerKm": 0.579,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_electric_wiring@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "electronics",
+    "name": "cn electronics",
+    "fragility": 0.8,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 248.3,
+    "unitRewardPerKm": 0.664,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_electronics@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "emp_wine_bar",
+    "name": "cn empty wine barrels",
+    "fragility": 0.6,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 248.6,
+    "unitRewardPerKm": 0.484,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_empty_wine_barrels@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "emp_wine_bot",
+    "name": "cn empty wine bottles",
+    "fragility": 0.71,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 422.5,
+    "unitRewardPerKm": 0.64,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_empty_wine_bottles@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "empty_barr",
+    "name": "cn empty barrels",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 279.6,
+    "unitRewardPerKm": 0.541,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_empty_barrels@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "empty_palet",
+    "name": "cn empty palettes",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 668.9,
+    "unitRewardPerKm": 0.523,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_empty_palettes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "empty_spool",
+    "name": "cn empty spool",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "probCoef": 1.5,
+    "volume": 20,
+    "mass": 260,
+    "unitRewardPerKm": 0.25,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "flatbed",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_empty_spool@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "emptytank",
+    "name": "cn tank",
+    "fragility": 0.3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 48,
+    "mass": 6700,
+    "unitRewardPerKm": 7,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_tank@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ethane",
+    "name": "cn ethane",
+    "fragility": 0.5,
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 544,
+    "unitRewardPerKm": 0.72,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "gastank"
+    ],
+    "nameLocalized": "@@cn_ethane@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "excav_soil",
+    "name": "cn excavated soil",
+    "fragility": 0.2,
+    "maximumDistance": 600,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1300,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_excavated_soil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "excavator",
+    "name": "cn excavator",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 21720,
+    "unitRewardPerKm": 22.08,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_excavator@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "exhausts_c",
+    "name": "cn exhaust systems",
+    "fragility": 0.68,
+    "group": [
+      "gooseneck"
+    ],
+    "volume": 2.6,
+    "mass": 250.2,
+    "unitRewardPerKm": 0.57,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_exhaust_systems@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "explosives",
+    "name": "cn explosives",
+    "fragility": 0.6,
+    "adrClass": 1,
+    "volume": 2.6,
+    "mass": 365,
+    "unitRewardPerKm": 0.761,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside"
+    ],
+    "nameLocalized": "@@cn_explosives@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fertilizer",
+    "name": "cn fertilizer",
+    "fragility": 0.2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 2.71,
+    "mass": 614.6,
+    "unitRewardPerKm": 0.645,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_fertilizer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fireworks",
+    "name": "cn fireworks",
+    "fragility": 0.5,
+    "adrClass": 1,
+    "volume": 2.6,
+    "mass": 300,
+    "unitRewardPerKm": 0.7,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside"
+    ],
+    "nameLocalized": "@@cn_fireworks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fish_chips",
+    "name": "cn fish chips",
+    "fragility": 0.3,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 520,
+    "unitRewardPerKm": 0.625,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_fish_chips@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "floorpanels",
+    "name": "cn floorpanels",
+    "fragility": 0.2,
+    "group": [
+      "construction"
+    ],
+    "volume": 1,
+    "mass": 234,
+    "unitRewardPerKm": 0.1998,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_paneoorflls"
+    ],
+    "nameLocalized": "@@cn_floorpanels@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "flour",
+    "name": "cn flour",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 612.7,
+    "unitRewardPerKm": 0.603,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_flour@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fluorine",
+    "name": "cn fluorine",
+    "adrClass": 2,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 170,
+    "unitRewardPerKm": 0.279,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_fluorine@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "food_oil_t",
+    "name": "cn food oil",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 920,
+    "unitRewardPerKm": 0.797,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_food_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "forklifts",
+    "name": "cn forklifts",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 18,
+    "mass": 4230,
+    "unitRewardPerKm": 5.825,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_forklifts@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fresh_fish",
+    "name": "cn fresh fish",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 561.2,
+    "unitRewardPerKm": 0.633,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_fresh_fish@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "froz_octopi",
+    "name": "cn froz octopi",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 436.4,
+    "unitRewardPerKm": 0.639,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_froz_octopi@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "frozen_hake",
+    "name": "cn frozen hake",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 527.6,
+    "unitRewardPerKm": 0.606,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_frozen_hake@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "frsh_herbs",
+    "name": "cn fresh herbs",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 171.2,
+    "unitRewardPerKm": 0.577,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_fresh_herbs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fuel_oil",
+    "name": "cn fuel oil",
+    "fragility": 0.2,
+    "adrClass": 3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 857,
+    "unitRewardPerKm": 1.21,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "fueltank"
+    ],
+    "nameLocalized": "@@cn_fuel_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fuel_tanks",
+    "name": "cn fuel tanks",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 310.1,
+    "unitRewardPerKm": 0.652,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_fuel_tanks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fueltanker",
+    "name": "cn tanker",
+    "fragility": 0.5,
+    "adrClass": 3,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 240,
+    "unitRewardPerKm": 0.283,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_tanker@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "furniture",
+    "name": "cn furniture",
+    "fragility": 0.71,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 496.4,
+    "unitRewardPerKm": 0.649,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_furniture@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "garlic",
+    "name": "cn garlic",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 375.3,
+    "unitRewardPerKm": 0.587,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_garlic@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "glass",
+    "name": "cn glass",
+    "group": [
+      "construction"
+    ],
+    "volume": 1,
+    "mass": 212.2,
+    "unitRewardPerKm": 0.21675,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_paneassglss"
+    ],
+    "nameLocalized": "@@cn_glass@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "glass_packed",
+    "name": "cn pck glass",
+    "group": [
+      "inloader"
+    ],
+    "volume": 1,
+    "mass": 223,
+    "unitRewardPerKm": 0.21735,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_gls_lergled"
+    ],
+    "nameLocalized": "@@cn_pck_glass@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "gnocchi",
+    "name": "cn gnocchi",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 558.8,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_gnocchi@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "goat_cheese",
+    "name": "cn goat cheese",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 477.3,
+    "unitRewardPerKm": 0.62,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_goat_cheese@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "granite_cube",
+    "name": "cn granite cubes",
+    "fragility": 0.15,
+    "maximumDistance": 800,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 2300,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_granite_cubes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "grapes",
+    "name": "cn grapes",
+    "fragility": 0.55,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 443,
+    "unitRewardPerKm": 0.604,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_grapes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "graph_grease",
+    "name": "cn graph grease",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 512.4,
+    "unitRewardPerKm": 0.576,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_graph_grease@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "grass_rolls",
+    "name": "cn grass rolls",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 463.6,
+    "unitRewardPerKm": 0.56,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_grass_rolls@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "gravel",
+    "name": "cn gravel",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1690,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_gravel@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "guard_rails",
+    "name": "cn guard rails",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 679.6,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_guard_rails@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "gummy_bears",
+    "name": "cn gummy bears",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 645.1,
+    "unitRewardPerKm": 0.564,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_gummy_bears@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "harvest_bins",
+    "name": "cn harvesting bins",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 85.6,
+    "unitRewardPerKm": 0.534,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_harvesting_bins@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hchemicals",
+    "name": "cn hot chem",
+    "fragility": 0.65,
+    "adrClass": 6,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 200,
+    "unitRewardPerKm": 0.327,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_hot_chem@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "hi_volt_cabl",
+    "name": "cn high voltage cables",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 650.9,
+    "unitRewardPerKm": 0.677,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_high_voltage_cables@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hipresstank",
+    "name": "cn presstank",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 10.8,
+    "mass": 900,
+    "unitRewardPerKm": 0.9,
+    "unitLoadTime": 300,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_presstank@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hmetal",
+    "name": "cn hmetal",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 250,
+    "unitRewardPerKm": 0.3,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_hmetal@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "honey",
+    "name": "cn honey",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 613.4,
+    "unitRewardPerKm": 0.626,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_honey@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "horse_tr",
+    "name": "cn horse trailer",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 72,
+    "unitRewardPerKm": 0.21825,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucanshotr"
+    ],
+    "nameLocalized": "@@cn_horse_trailer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hvac",
+    "name": "cn aircond",
+    "fragility": 0.85,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 18,
+    "mass": 3640,
+    "unitRewardPerKm": 4.4,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_aircond@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hwaste",
+    "name": "cn hwaste",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 290,
+    "unitRewardPerKm": 0.337,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_hwaste@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hydrochlor",
+    "name": "cn hydrochlor",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 220,
+    "unitRewardPerKm": 0.283,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_hydrochlor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "hydrogen",
+    "name": "cn hydrogen",
+    "fragility": 0.5,
+    "adrClass": 2,
+    "group": [
+      "adr"
+    ],
+    "volume": 1,
+    "mass": 71,
+    "unitRewardPerKm": 0.15,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_hydrogen@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ibc_cont",
+    "name": "cn ibc containers",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 337.5,
+    "unitRewardPerKm": 0.475,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_ibc_containers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "icecream",
+    "name": "cn icecream",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 427.3,
+    "unitRewardPerKm": 0.611,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated"
+    ],
+    "nameLocalized": "@@cn_icecream@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "iced_coffee",
+    "name": "cn canned iced coffee",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 644.2,
+    "unitRewardPerKm": 0.598,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_canned_iced_coffee@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "iron_pipes",
+    "name": "cn pipes",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 3.06,
+    "mass": 720,
+    "unitRewardPerKm": 0.65,
+    "unitLoadTime": 100,
+    "bodyTypes": [
+      "log"
+    ],
+    "nameLocalized": "@@cn_pipes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kerosene",
+    "name": "cn kerosene",
+    "fragility": 0.5,
+    "adrClass": 3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 786,
+    "unitRewardPerKm": 1.2,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "fueltank"
+    ],
+    "nameLocalized": "@@cn_kerosene@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ketchup",
+    "name": "cn ketchup",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 465.2,
+    "unitRewardPerKm": 0.556,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_ketchup@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lamb_stom",
+    "name": "cn lamb stomachs",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 400.3,
+    "unitRewardPerKm": 0.625,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_lamb_stomachs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "large_cont",
+    "name": "cn large containers",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 337.5,
+    "unitRewardPerKm": 0.475,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "flatbed",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_large_containers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "largetubes",
+    "name": "cn largetubes",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 14.5,
+    "mass": 3600,
+    "unitRewardPerKm": 3.13,
+    "unitLoadTime": 450,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont",
+      "log"
+    ],
+    "nameLocalized": "@@cn_largetubes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lavender",
+    "name": "cn lavender",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 466.7,
+    "unitRewardPerKm": 0.526,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_lavender@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lead",
+    "name": "cn lead",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 230,
+    "unitRewardPerKm": 0.295,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_lead@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "limonades",
+    "name": "cn limonades",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 727.2,
+    "unitRewardPerKm": 0.605,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_limonades@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "live_cattle",
+    "name": "cn live cattle",
+    "maximumDistance": 600,
+    "group": [
+      "livestock"
+    ],
+    "volume": 2.07,
+    "mass": 550,
+    "unitRewardPerKm": 0.85,
+    "unitLoadTime": 60,
+    "bodyTypes": [
+      "livestock"
+    ],
+    "nameLocalized": "@@cn_live_cattle@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "live_pigs",
+    "name": "cn live pigs",
+    "maximumDistance": 600,
+    "group": [
+      "livestock"
+    ],
+    "volume": 1.73,
+    "mass": 200,
+    "unitRewardPerKm": 0.32,
+    "unitLoadTime": 60,
+    "bodyTypes": [
+      "livestock"
+    ],
+    "nameLocalized": "@@cn_live_pigs@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "liver_paste",
+    "name": "cn liver paste",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 527.6,
+    "unitRewardPerKm": 0.589,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_liver_paste@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "logs",
+    "name": "cn logs",
+    "fragility": 0.1,
+    "group": [
+      "construction"
+    ],
+    "volume": 2.7,
+    "mass": 750,
+    "unitRewardPerKm": 0.57,
+    "unitLoadTime": 7.5,
+    "bodyTypes": [
+      "log"
+    ],
+    "nameLocalized": "@@cn_logs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lpg",
+    "name": "cn lpg",
+    "fragility": 0.5,
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 265,
+    "unitRewardPerKm": 0.35,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_lpg@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lpg_t",
+    "name": "cn lpg",
+    "fragility": 0.5,
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 550,
+    "unitRewardPerKm": 0.7,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "gastank"
+    ],
+    "nameLocalized": "@@cn_lpg@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lumber",
+    "name": "cn lumber",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 23.68,
+    "mass": 5200,
+    "unitRewardPerKm": 4.44,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_lumber@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lumber_p",
+    "name": "cn packed lumber",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 12.5,
+    "mass": 3200,
+    "unitRewardPerKm": 3.44,
+    "unitLoadTime": 360,
+    "bodyTypes": [
+      "flatbed"
+    ],
+    "nameLocalized": "@@cn_packed_lumber@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "lux_yacht",
+    "name": "cn luxury yacht",
+    "fragility": 0.99,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 9899.7,
+    "unitRewardPerKm": 26.28,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_luxury_yacht@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "magnesium",
+    "name": "cn magnesium",
+    "adrClass": 4,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 220,
+    "unitRewardPerKm": 0.268,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_magnesium@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "maple_syrup",
+    "name": "cn maple syrup",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 521.6,
+    "unitRewardPerKm": 0.595,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_maple_syrup@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "marb_blck",
+    "name": "cn marble block",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 23.8,
+    "mass": 12100,
+    "unitRewardPerKm": 10.62,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_marble_block@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "marb_blck2",
+    "name": "cn marble block",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 16.96,
+    "mass": 10500,
+    "unitRewardPerKm": 9,
+    "unitLoadTime": 500,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_marble_block@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "marb_slab",
+    "name": "cn marble slab",
+    "fragility": 0.2,
+    "group": [
+      "construction"
+    ],
+    "volume": 28,
+    "mass": 7800,
+    "unitRewardPerKm": 6.3,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_marble_slab@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mason_jars",
+    "name": "cn mason jars",
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 222.5,
+    "unitRewardPerKm": 0.657,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_mason_jars@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "mat_handler",
+    "name": "cn material handler",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.3,
+    "volume": 70,
+    "mass": 36150,
+    "unitRewardPerKm": 25.53,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_material_handler@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "med_equip",
+    "name": "cn medical equipment",
+    "fragility": 0.8,
+    "valuable": true,
+    "group": [
+      "containers"
+    ],
+    "probCoef": 2,
+    "volume": 2.6,
+    "mass": 158,
+    "unitRewardPerKm": 0.698,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_medical_equipment@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "med_vaccine",
+    "name": "cn medical vaccines",
+    "adrClass": 6,
+    "group": [
+      "containers"
+    ],
+    "probCoef": 2,
+    "volume": 2.6,
+    "mass": 164.5,
+    "unitRewardPerKm": 1.023,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_medical_vaccines@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "mercuric",
+    "name": "cn mercuric",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 280,
+    "unitRewardPerKm": 0.313,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_mercuric@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "metal_beams",
+    "name": "cn metal beams",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 11500,
+    "unitRewardPerKm": 9.505,
+    "unitLoadTime": 240,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_metal_beams@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "metal_cans",
+    "name": "cn metal cans",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 287.7,
+    "unitRewardPerKm": 0.376,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_metal_cans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "metal_pipes",
+    "name": "cn pipes",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 12190,
+    "unitRewardPerKm": 9.75,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_pipes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "milk",
+    "name": "cn milk",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 621.2,
+    "unitRewardPerKm": 0.63,
+    "unitLoadTime": 120,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_milk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "milk_t",
+    "name": "cn milk",
+    "fragility": 0.2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 1003,
+    "unitRewardPerKm": 1.054,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_milk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mobile_compr",
+    "name": "cn mobile air compressor",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 25,
+    "mass": 1200,
+    "unitRewardPerKm": 1.74,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_air_compressor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mondeos",
+    "name": "cn cars",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 78.6,
+    "unitRewardPerKm": 0.2085,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_ansmoos"
+    ],
+    "nameLocalized": "@@cn_cars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "moto_tires",
+    "name": "cn motorcycle tires",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 669.4,
+    "unitRewardPerKm": 0.616,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_motorcycle_tires@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "motor_oil",
+    "name": "cn motor oil",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 568.3,
+    "unitRewardPerKm": 0.63,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_motor_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "motor_oil_c",
+    "name": "cn motor oil",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 472.16,
+    "unitRewardPerKm": 0.54,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_motor_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "motorcycles",
+    "name": "cn motorcycles",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 456,
+    "unitRewardPerKm": 0.725,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_motorcycles@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mozzarela",
+    "name": "cn mozzarela",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 608.5,
+    "unitRewardPerKm": 0.609,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_mozzarela@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mtl_coil",
+    "name": "cn metal coil",
+    "fragility": 0.6,
+    "group": [
+      "construction"
+    ],
+    "volume": 12.8,
+    "mass": 12500,
+    "unitRewardPerKm": 10.33,
+    "unitLoadTime": 300,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_metal_coil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "natur_rubber",
+    "name": "cn natural rubber",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 658.5,
+    "unitRewardPerKm": 0.684,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_natural_rubber@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "neon",
+    "name": "cn neon",
+    "adrClass": 2,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 220,
+    "unitRewardPerKm": 0.266,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_neon@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "nitrocel",
+    "name": "cn nitrocel",
+    "adrClass": 4,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 170,
+    "unitRewardPerKm": 0.278,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_nitrocel@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "nitrogen",
+    "name": "cn nitrogen",
+    "adrClass": 2,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 230,
+    "unitRewardPerKm": 0.298,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_nitrogen@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "nonalco_beer",
+    "name": "cn nonalcoholic beer",
+    "fragility": 0.6,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 671.4,
+    "unitRewardPerKm": 0.604,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_nonalcoholic_beer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "nuts",
+    "name": "cn nuts",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 546.9,
+    "unitRewardPerKm": 0.582,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_nuts@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "nylon_cord",
+    "name": "cn nylon cord",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 726,
+    "unitRewardPerKm": 0.576,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_nylon_cord@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "oil",
+    "name": "cn oil",
+    "fragility": 0.4,
+    "adrClass": 3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 825,
+    "unitRewardPerKm": 0.9,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "fueltank"
+    ],
+    "nameLocalized": "@@cn_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "oil_filt_c",
+    "name": "cn oil filters",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 318.46,
+    "unitRewardPerKm": 0.5564,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_oil_filters@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "oil_filters",
+    "name": "cn oil filters",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 376,
+    "unitRewardPerKm": 0.648,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_oil_filters@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "olive_oil",
+    "name": "cn olive oil",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "liquid"
+    ],
+    "volume": 2.6,
+    "mass": 534.7,
+    "unitRewardPerKm": 0.597,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_olive_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "olive_oil_t",
+    "name": "cn olive oil",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 920,
+    "unitRewardPerKm": 0.797,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_olive_oil@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "olive_tree",
+    "name": "cn olive trees",
+    "fragility": 0.3,
+    "group": [
+      "construction"
+    ],
+    "volume": 45.9,
+    "mass": 2500,
+    "unitRewardPerKm": 4,
+    "unitLoadTime": 1400,
+    "bodyTypes": [
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_olive_trees@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "olives",
+    "name": "cn olives",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 554.9,
+    "unitRewardPerKm": 0.612,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_olives@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "onion",
+    "name": "cn onion",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 530.1,
+    "unitRewardPerKm": 0.605,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_onion@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "oranges",
+    "name": "cn oranges",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 615.5,
+    "unitRewardPerKm": 0.598,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_oranges@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ore",
+    "name": "cn ore",
+    "fragility": 0.1,
+    "maximumDistance": 800,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1850,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_ore@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "outdr_flr_tl",
+    "name": "cn outdoor floor tiles",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.71,
+    "mass": 623.6,
+    "unitRewardPerKm": 0.63,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_outdoor_floor_tiles@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "overweight",
+    "name": "cn trailers",
+    "fragility": 0.4,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 17600,
+    "unitRewardPerKm": 21.69,
+    "unitLoadTime": 2400,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_trailers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "packag_food",
+    "name": "cn packaged food",
+    "fragility": 0.8,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 526.2,
+    "unitRewardPerKm": 0.589,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_packaged_food@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "paper",
+    "name": "cn paper",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 552.4,
+    "unitRewardPerKm": 0.58,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_paper@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pasta",
+    "name": "cn pasta",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 618.4,
+    "unitRewardPerKm": 0.586,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_pasta@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pears",
+    "name": "cn pears",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 466.9,
+    "unitRewardPerKm": 0.616,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_pears@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "peas",
+    "name": "cn peas",
+    "fragility": 0.3,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 552.7,
+    "unitRewardPerKm": 0.599,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_peas@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "perfor_frks",
+    "name": "cn performance fork",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 513.9,
+    "unitRewardPerKm": 0.752,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_performance_fork@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pesticide",
+    "name": "cn pesticide",
+    "fragility": 0.5,
+    "adrClass": 6,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 270,
+    "unitRewardPerKm": 0.282,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_pesticide@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pesto",
+    "name": "cn pesto",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 573.5,
+    "unitRewardPerKm": 0.63,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_pesto@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pet_food",
+    "name": "cn pet food",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 623.3,
+    "unitRewardPerKm": 0.557,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_pet_food@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pet_food_c",
+    "name": "cn pet food",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 630,
+    "unitRewardPerKm": 0.478,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_pet_food@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "petrol",
+    "name": "cn petrol",
+    "fragility": 0.4,
+    "adrClass": 3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 725,
+    "unitRewardPerKm": 1.15,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "fueltank"
+    ],
+    "nameLocalized": "@@cn_petrol@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "phosphor",
+    "name": "cn phosphor",
+    "adrClass": 4,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 220,
+    "unitRewardPerKm": 0.254,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_phosphor@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "pickup_gr",
+    "name": "cn pickups",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 62,
+    "unitRewardPerKm": 0.228,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucanspigr"
+    ],
+    "nameLocalized": "@@cn_pickups@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plant_substr",
+    "name": "cn plant substrate",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.71,
+    "mass": 553.9,
+    "unitRewardPerKm": 0.55,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_plant_substrate@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plast_film",
+    "name": "cn plastic film rolls",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 546,
+    "unitRewardPerKm": 0.52,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_plastic_film_rolls@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plast_film_c",
+    "name": "cn plastic film rolls",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 378.56,
+    "unitRewardPerKm": 0.4472,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_plastic_film_rolls@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plast_pipes",
+    "name": "cn plastic pipes",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 21,
+    "mass": 1300,
+    "unitRewardPerKm": 1.2,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_plastic_pipes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plastic_gra",
+    "name": "cn plastic",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1300,
+    "unitRewardPerKm": 0.65,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "silo"
+    ],
+    "nameLocalized": "@@cn_plastic@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plumb_suppl",
+    "name": "cn plumbing supplies",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 555,
+    "unitRewardPerKm": 0.611,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_plumbing_supplies@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "plums",
+    "name": "cn plums",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 512.7,
+    "unitRewardPerKm": 0.602,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_plums@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pnut_butter",
+    "name": "cn pnut butter",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 592.1,
+    "unitRewardPerKm": 0.571,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_pnut_butter@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "polyst_box",
+    "name": "cn polystyrene boxes",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 94.6,
+    "unitRewardPerKm": 0.267,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_polystyrene_boxes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pork_meat",
+    "name": "cn pork meat",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 567.7,
+    "unitRewardPerKm": 0.569,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_pork_meat@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "post_packag",
+    "name": "cn post packages",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "probCoef": 2,
+    "volume": 2.6,
+    "mass": 347.7,
+    "unitRewardPerKm": 0.733,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_post_packages@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pot_flowers",
+    "name": "cn potted flowers",
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 109.7,
+    "unitRewardPerKm": 0.651,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_potted_flowers@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "potahydro",
+    "name": "cn potahydro",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 200,
+    "unitRewardPerKm": 0.292,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_potahydro@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "potassium",
+    "name": "cn potassium",
+    "adrClass": 4,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 250,
+    "unitRewardPerKm": 0.281,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_potassium@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "potatoes",
+    "name": "cn potatoes",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 671.5,
+    "unitRewardPerKm": 0.601,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_potatoes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "precast_strs",
+    "name": "cn precast stairs",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 673.9,
+    "unitRewardPerKm": 0.609,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_precast_stairs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "press_sl_val",
+    "name": "cn high pressure slide valves",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 578.1,
+    "unitRewardPerKm": 0.751,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_high_pressure_slide_valves@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "propane",
+    "name": "cn propane",
+    "fragility": 0.5,
+    "adrClass": 2,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 493,
+    "unitRewardPerKm": 0.65,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "gastank"
+    ],
+    "nameLocalized": "@@cn_propane@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "prosciutto",
+    "name": "cn prosciutto",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 487.9,
+    "unitRewardPerKm": 0.638,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_prosciutto@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "protec_cloth",
+    "name": "cn protective clothing",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 622.3,
+    "unitRewardPerKm": 0.599,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_protective_clothing@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "pumps",
+    "name": "cn pumps",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 438.4,
+    "unitRewardPerKm": 0.742,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_pumps@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "radiators",
+    "name": "cn radiators",
+    "fragility": 0.69,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 299.3,
+    "unitRewardPerKm": 0.543,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_radiators@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "re_bars",
+    "name": "cn re bars",
+    "fragility": 0.15,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 7600,
+    "unitRewardPerKm": 5.9,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_re_bars@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "refl_posts",
+    "name": "cn reflective posts",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 373.5,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_reflective_posts@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "rice",
+    "name": "cn rice",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 670.2,
+    "unitRewardPerKm": 0.6,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_rice@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "rice_c",
+    "name": "cn rice",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 568.1,
+    "unitRewardPerKm": 0.51,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_rice@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "roof_tiles",
+    "name": "cn roof tiles",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.71,
+    "mass": 617.1,
+    "unitRewardPerKm": 0.601,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed_brck"
+    ],
+    "nameLocalized": "@@cn_roof_tiles@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "roofing_felt",
+    "name": "cn roofing felt",
+    "fragility": 0.6,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 582.4,
+    "unitRewardPerKm": 0.602,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_roofing_felt@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "rooflights",
+    "name": "cn rooflights",
+    "fragility": 0.6,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 359.8,
+    "unitRewardPerKm": 0.546,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_rooflights@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "rye",
+    "name": "cn rye",
+    "fragility": 0.2,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 700,
+    "unitRewardPerKm": 0.4,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_rye@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "salm_fillet",
+    "name": "cn salmon fillet",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 452.1,
+    "unitRewardPerKm": 0.629,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_salmon_fillet@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "salt_spice_c",
+    "name": "cn salt spices",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 421.46,
+    "unitRewardPerKm": 0.481,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_salt_spices@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "salt_spices",
+    "name": "cn salt spices",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 491.8,
+    "unitRewardPerKm": 0.561,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_salt_spices@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sand",
+    "name": "cn sand",
+    "fragility": 0.1,
+    "maximumDistance": 800,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1442,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_sand@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sandwch_pnls",
+    "name": "cn sandwich panels",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 373.3,
+    "unitRewardPerKm": 0.643,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_sandwich_panels@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sausages",
+    "name": "cn sausages",
+    "fragility": 0.4,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 528.8,
+    "unitRewardPerKm": 0.622,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_sausages@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sawpanels",
+    "name": "cn sawpanels",
+    "fragility": 0.3,
+    "group": [
+      "construction",
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 653.3,
+    "unitRewardPerKm": 0.642,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_sawpanels@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "scaffoldings",
+    "name": "cn scaffoldings",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 670.5,
+    "unitRewardPerKm": 0.555,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_scaffoldings@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "scania_tr",
+    "name": "cn scania trucks",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 145.9,
+    "unitRewardPerKm": 0.27255,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucanssctr"
+    ],
+    "nameLocalized": "@@cn_scania_trucks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "scooters",
+    "name": "cn scooters",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 302.4,
+    "unitRewardPerKm": 0.714,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_scooters@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "scrap_metals",
+    "name": "cn scrap metals",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 2650,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_scrap_metals@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "seal_bearing",
+    "name": "cn sealed bearings",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 2.6,
+    "mass": 719.4,
+    "unitRewardPerKm": 0.677,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_sealed_bearings@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sheep_wool",
+    "name": "cn sheep wool",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 400.4,
+    "unitRewardPerKm": 0.552,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_sheep_wool@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "shock_absorb",
+    "name": "cn shock absorbers",
+    "fragility": 0.69,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 499.7,
+    "unitRewardPerKm": 0.739,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_shock_absorbers@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "silica",
+    "name": "cn silica",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 579.2,
+    "unitRewardPerKm": 0.602,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_silica@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "smokd_eel",
+    "name": "cn smoked eel",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 347.9,
+    "unitRewardPerKm": 0.628,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_smoked_eel@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "smokd_sprats",
+    "name": "cn smoked sprats",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 532.5,
+    "unitRewardPerKm": 0.629,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_smoked_sprats@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sodchlor",
+    "name": "cn sodchlor",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid"
+    ],
+    "volume": 0.3,
+    "mass": 190,
+    "unitRewardPerKm": 0.283,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_sodchlor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sodhydro",
+    "name": "cn sodhydro",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 230,
+    "unitRewardPerKm": 0.268,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_sodhydro@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sodium",
+    "name": "cn sodium",
+    "adrClass": 4,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 240,
+    "unitRewardPerKm": 0.263,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_sodium@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "soy_milk",
+    "name": "cn soy milk",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 652.1,
+    "unitRewardPerKm": 0.572,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_soy_milk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "soy_milk_t",
+    "name": "cn soy milk",
+    "fragility": 0.3,
+    "group": [
+      "liquid"
+    ],
+    "volume": 1,
+    "mass": 1032.1,
+    "unitRewardPerKm": 0.877,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "foodtank"
+    ],
+    "nameLocalized": "@@cn_soy_milk@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "spher_valves",
+    "name": "cn spherical valves",
+    "fragility": 0.69,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 671.9,
+    "unitRewardPerKm": 0.766,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_spherical_valves@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sq_tub",
+    "name": "cn square tubing",
+    "fragility": 0.5,
+    "group": [
+      "construction"
+    ],
+    "volume": 43,
+    "mass": 7300,
+    "unitRewardPerKm": 5.8,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_square_tubing@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "steel_cord",
+    "name": "cn steel cord",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 450.9,
+    "unitRewardPerKm": 0.543,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_steel_cord@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "stone_dust",
+    "name": "cn stone dust",
+    "fragility": 0.1,
+    "maximumDistance": 800,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 1700,
+    "unitRewardPerKm": 0.7,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_stone_dust@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "stone_wool",
+    "name": "cn stone wool",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 160,
+    "unitRewardPerKm": 0.531,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_stone_wool@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "stones",
+    "name": "cn stones",
+    "fragility": 0.15,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 2100,
+    "unitRewardPerKm": 0.75,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_stones@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "straw_bales",
+    "name": "cn straw bales",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 14,
+    "mass": 1300,
+    "unitRewardPerKm": 1.2,
+    "unitLoadTime": 400,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_straw_bales@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sugar",
+    "name": "cn sugar",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 677.9,
+    "unitRewardPerKm": 0.607,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_sugar@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sugar_b",
+    "name": "cn sugar",
+    "fragility": 0.3,
+    "group": [
+      "bulk"
+    ],
+    "volume": 2.6,
+    "mass": 677.9,
+    "unitRewardPerKm": 0.607,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "silo"
+    ],
+    "nameLocalized": "@@cn_sugar@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sulfur",
+    "name": "cn sulfur",
+    "fragility": 0.5,
+    "adrClass": 4,
+    "group": [
+      "adr"
+    ],
+    "volume": 2.6,
+    "mass": 550,
+    "unitRewardPerKm": 0.584,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "insulated",
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_sulfur@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sulfuric",
+    "name": "cn sulfuric",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 250,
+    "unitRewardPerKm": 0.289,
+    "unitLoadTime": 15,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_sulfuric@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sulfuric_t",
+    "name": "cn sulfuric",
+    "fragility": 0.5,
+    "adrClass": 8,
+    "group": [
+      "liquid",
+      "gooseneck"
+    ],
+    "volume": 1,
+    "mass": 1800,
+    "unitRewardPerKm": 2.69,
+    "unitLoadTime": 150,
+    "bodyTypes": [
+      "chemtank"
+    ],
+    "nameLocalized": "@@cn_sulfuric@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tableware",
+    "name": "cn tableware",
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 497.7,
+    "unitRewardPerKm": 0.652,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_tableware@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "ter_forklift",
+    "name": "cn rough terrain forklift",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 43,
+    "mass": 6400,
+    "unitRewardPerKm": 8,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_rough_terrain_forklift@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tomatoes",
+    "name": "cn tomatoes",
+    "fragility": 0.4,
+    "group": [
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 552.7,
+    "unitRewardPerKm": 0.615,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_tomatoes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "toys",
+    "name": "cn toys",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 286.1,
+    "unitRewardPerKm": 0.648,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_toys@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tractors",
+    "name": "cn tractors",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 8500,
+    "unitRewardPerKm": 10.63,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_tractors@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "train_part",
+    "name": "cn train parts",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 14,
+    "mass": 4600,
+    "unitRewardPerKm": 4.6,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_train_parts@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "train_part2",
+    "name": "cn train part2",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 28,
+    "mass": 6300,
+    "unitRewardPerKm": 7.8,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_train_part2@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "transmis",
+    "name": "cn transmissions",
+    "fragility": 0.9,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 431.5,
+    "unitRewardPerKm": 0.735,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_transmissions@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "truck_batt",
+    "name": "cn truck battery",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 567.9,
+    "unitRewardPerKm": 0.66,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_truck_battery@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "truck_batt_c",
+    "name": "cn truck battery",
+    "fragility": 0.3,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 484.12,
+    "unitRewardPerKm": 0.567,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_truck_battery@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "truck_rims",
+    "name": "cn truck rims",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 371.1,
+    "unitRewardPerKm": 0.59,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_truck_rims@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "truck_rims_c",
+    "name": "cn truck rims",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 333,
+    "unitRewardPerKm": 0.507,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_truck_rims@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "truck_tyres",
+    "name": "cn truck tyres",
+    "fragility": 0.15,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 411.4,
+    "unitRewardPerKm": 0.592,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_truck_tyres@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tyres",
+    "name": "cn tyres",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 493.5,
+    "unitRewardPerKm": 0.643,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_tyres@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "used_battery",
+    "name": "cn used car batteries",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 522.1,
+    "unitRewardPerKm": 0.574,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_used_car_batteries@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "used_packag",
+    "name": "cn used packaging",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 613.7,
+    "unitRewardPerKm": 0.5,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_used_packaging@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "used_plast",
+    "name": "cn used plastics",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 293.1,
+    "unitRewardPerKm": 0.33,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_used_plastics@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "used_plast_c",
+    "name": "cn used plastics",
+    "fragility": 0.1,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 238.42,
+    "unitRewardPerKm": 0.429,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_used_plastics@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vans_fd",
+    "name": "cn vans",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 61.5,
+    "unitRewardPerKm": 0.2115,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_van_ansvafd"
+    ],
+    "nameLocalized": "@@cn_vans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vans_id",
+    "name": "cn vans",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 61.5,
+    "unitRewardPerKm": 0.2115,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_van_ansvaid"
+    ],
+    "nameLocalized": "@@cn_vans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vans_vt",
+    "name": "cn vans",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 84,
+    "unitRewardPerKm": 0.2115,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucansvavt"
+    ],
+    "nameLocalized": "@@cn_vans@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vent_tube",
+    "name": "cn vent tube",
+    "fragility": 0.3,
+    "group": [
+      "construction"
+    ],
+    "volume": 40,
+    "mass": 2400,
+    "unitRewardPerKm": 3,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_vent_tube@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vinegar",
+    "name": "cn vinegar",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 463.6,
+    "unitRewardPerKm": 0.59,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_vinegar@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "vinegar_c",
+    "name": "cn vinegar",
+    "fragility": 0.4,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 327.1,
+    "unitRewardPerKm": 0.507,
+    "unitLoadTime": 40,
+    "bodyTypes": [
+      "container",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_vinegar@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_cars",
+    "name": "cn luxury suvs",
+    "fragility": 0.95,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 111,
+    "unitRewardPerKm": 0.249,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_car_ansvors"
+    ],
+    "nameLocalized": "@@cn_luxury_suvs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_tr",
+    "name": "cn volvo trucks",
+    "fragility": 0.9,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 146.8,
+    "unitRewardPerKm": 0.27255,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_trucansvotr"
+    ],
+    "nameLocalized": "@@cn_volvo_trucks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wallpanels",
+    "name": "cn wallpan",
+    "fragility": 0.2,
+    "maximumDistance": 800,
+    "group": [
+      "construction"
+    ],
+    "volume": 1,
+    "mass": 225.8,
+    "unitRewardPerKm": 0.2004,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_paneallwals"
+    ],
+    "nameLocalized": "@@cn_wallpan@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "watermelons",
+    "name": "cn watermelons",
+    "fragility": 0.5,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 611.2,
+    "unitRewardPerKm": 0.603,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_watermelons@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "watertank",
+    "name": "cn water tank",
+    "fragility": 0.3,
+    "group": [
+      "machinery"
+    ],
+    "volume": 40,
+    "mass": 1050,
+    "unitRewardPerKm": 10.86,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont",
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_water_tank@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wheat",
+    "name": "cn wheat",
+    "fragility": 0.2,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 650,
+    "unitRewardPerKm": 0.4,
+    "unitLoadTime": 25,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_wheat@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "windml_eng",
+    "name": "cn windmill engine",
+    "fragility": 0.71,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 21300,
+    "unitRewardPerKm": 24.675,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_windmill_engine@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "windml_tube",
+    "name": "cn windmill tube",
+    "fragility": 0.4,
+    "group": [
+      "machinery"
+    ],
+    "volume": 45,
+    "mass": 9810,
+    "unitRewardPerKm": 14.7,
+    "unitLoadTime": 1100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_windmill_tube@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wood_bark",
+    "name": "cn wood bark",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 240,
+    "unitRewardPerKm": 0.19,
+    "unitLoadTime": 12,
+    "bodyTypes": [
+      "dumper"
+    ],
+    "nameLocalized": "@@cn_wood_bark@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wooden_beams",
+    "name": "cn wooden beams",
+    "fragility": 0.2,
+    "group": [
+      "containers"
+    ],
+    "volume": 43,
+    "mass": 6500,
+    "unitRewardPerKm": 5.8,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "flatbed",
+      "flatbed_cont",
+      "log"
+    ],
+    "nameLocalized": "@@cn_wooden_beams@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wrk_cloth",
+    "name": "cn work clothes",
+    "fragility": 0.2,
+    "group": [
+      "construction",
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 498.6,
+    "unitRewardPerKm": 0.557,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan"
+    ],
+    "nameLocalized": "@@cn_work_clothes@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wshavings",
+    "name": "cn wshavings",
+    "fragility": 0.1,
+    "group": [
+      "bulk"
+    ],
+    "volume": 1,
+    "mass": 163,
+    "unitRewardPerKm": 0.19,
+    "unitLoadTime": 12,
+    "bodyTypes": [
+      "dumper",
+      "silo"
+    ],
+    "nameLocalized": "@@cn_wshavings@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "yogurt",
+    "name": "cn yogurt",
+    "fragility": 0.6,
+    "group": [
+      "containers",
+      "refrigerated"
+    ],
+    "volume": 2.6,
+    "mass": 522.1,
+    "unitRewardPerKm": 0.628,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_yogurt@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "young_seed",
+    "name": "cn young seedlings",
+    "fragility": 0.5,
+    "group": [
+      "containers"
+    ],
+    "volume": 2.6,
+    "mass": 110.2,
+    "unitRewardPerKm": 0.546,
+    "unitLoadTime": 78,
+    "bodyTypes": [
+      "curtainside",
+      "dryvan",
+      "refrigerated",
+      "insulated"
+    ],
+    "nameLocalized": "@@cn_young_seedlings@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_d30",
+    "name": "cn forklifts bobcat d30",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 40,
+    "mass": 4500,
+    "unitRewardPerKm": 5.925,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_forklifts_bobcat_d30@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_e10e",
+    "name": "cn mini excavator bobcat e10e",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 25,
+    "mass": 1200,
+    "unitRewardPerKm": 1.72,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed"
+    ],
+    "nameLocalized": "@@cn_mini_excavator_bobcat_e10e@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_e60",
+    "name": "cn excavator bobcat e60",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 6100,
+    "unitRewardPerKm": 9.08,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_excavator_bobcat_e60@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_l95",
+    "name": "cn wheel loader bobcat l95",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 5400,
+    "unitRewardPerKm": 7.555,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_wheel_loader_bobcat_l95@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_pa127v",
+    "name": "cn compressor bobcat pa127v",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 25,
+    "mass": 1200,
+    "unitRewardPerKm": 1.74,
+    "unitLoadTime": 750,
+    "bodyTypes": [
+      "flatbed",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_compressor_bobcat_pa127v@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_s86",
+    "name": "cn skid steer loader bobcat s86",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 40,
+    "mass": 4500,
+    "unitRewardPerKm": 6.155,
+    "unitLoadTime": 1200,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_skid_steer_loader_bobcat_s86@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "bob_tl3070a",
+    "name": "cn agricultural telehandler bobcat tl3070",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 5800,
+    "unitRewardPerKm": 7.58,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_agricultural_telehandler_bobcat_tl3070@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "auger_wag",
+    "name": "cn auger wagon",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 7900,
+    "unitRewardPerKm": 11.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_auger_wagon@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "disc_harrows",
+    "name": "cn disc harrows",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 6000,
+    "unitRewardPerKm": 11.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_disc_harrows@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "fert_spread",
+    "name": "cn fertilizer spreader",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 14500,
+    "unitRewardPerKm": 20.5,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_fertilizer_spreader@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "forage_harv",
+    "name": "cn forage harvester",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 13500,
+    "unitRewardPerKm": 20.5,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_forage_harvester@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "planter",
+    "name": "cn planter",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 8900,
+    "unitRewardPerKm": 11.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_planter@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "sprayer",
+    "name": "cn sprayer",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 15000,
+    "unitRewardPerKm": 20.5,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_sprayer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "square_baler",
+    "name": "cn square baler",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 7900,
+    "unitRewardPerKm": 11.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_square_baler@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tractor_au",
+    "name": "cn autonomous tractor",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 8900,
+    "unitRewardPerKm": 11.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_autonomous_tractor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tractor_c",
+    "name": "cn crawler tractor",
+    "fragility": 0.65,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 25000,
+    "unitRewardPerKm": 21.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_crawler_tractor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "ffb_eut35",
+    "name": "Feldbinder EUT",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_ffb_t35ff35"
+    ],
+    "dlcGuard": 19
+  },
+  {
+    "token": "ffb_kip60",
+    "name": "Feldbinder KIP",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_ffb_p60ff60"
+    ],
+    "dlcGuard": 19
+  },
+  {
+    "token": "ffb_tsaadr22",
+    "name": "Feldbinder TSA ADR",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_ffb_r22ff22"
+    ],
+    "dlcGuard": 19
+  },
+  {
+    "token": "ffb_tsalm32",
+    "name": "Feldbinder TSA LM",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_ffb_m32ff32"
+    ],
+    "dlcGuard": 19
+  },
+  {
+    "token": "exc_craw",
+    "name": "cn forestry crawler excavator",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 17200,
+    "unitRewardPerKm": 25,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_forestry_crawler_excavator@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "forwarder",
+    "name": "cn forwarder",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 20100,
+    "unitRewardPerKm": 30,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_forwarder@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "log_harvest",
+    "name": "cn log harvester",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 22200,
+    "unitRewardPerKm": 30,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_log_harvester@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "log_stacker",
+    "name": "cn log stacker",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 54000,
+    "unitRewardPerKm": 80,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_log_stacker@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mob_tr_winch",
+    "name": "cn mobile traction winch",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 60,
+    "mass": 10700,
+    "unitRewardPerKm": 15,
+    "unitLoadTime": 1800,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_traction_winch@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mulcher",
+    "name": "cn mulcher",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 60,
+    "mass": 14800,
+    "unitRewardPerKm": 22,
+    "unitLoadTime": 1800,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mulcher@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "skidder",
+    "name": "cn skidder",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 19600,
+    "unitRewardPerKm": 28,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_skidder@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "wood_chipper",
+    "name": "cn wood chipper",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 26600,
+    "unitRewardPerKm": 37,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_wood_chipper@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "asph_miller",
+    "name": "cn asph miller",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 44050,
+    "unitRewardPerKm": 25.11,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_asph_miller@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "cable_reel",
+    "name": "cn cable reel",
+    "fragility": 0.15,
+    "overweight": true,
+    "group": [
+      "construction"
+    ],
+    "probCoef": 1.5,
+    "volume": 50,
+    "mass": 34520,
+    "unitRewardPerKm": 17.25,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_cable_reel@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "concr_beams",
+    "name": "cn concr beams",
+    "fragility": 0.15,
+    "overweight": true,
+    "group": [
+      "construction"
+    ],
+    "volume": 90,
+    "mass": 51030,
+    "unitRewardPerKm": 18.225,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_concr_beams@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "dozer",
+    "name": "cn dozer",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.9,
+    "volume": 50,
+    "mass": 39010,
+    "unitRewardPerKm": 28.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_dozer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "locomotive",
+    "name": "cn locomotive",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 61750,
+    "unitRewardPerKm": 25.68,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_locomotive@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "metal_center",
+    "name": "cn metal center",
+    "fragility": 0.4,
+    "overweight": true,
+    "group": [
+      "construction"
+    ],
+    "probCoef": 1.2,
+    "volume": 50,
+    "mass": 28200,
+    "unitRewardPerKm": 21.66,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_metal_center@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mob_crusher",
+    "name": "cn mobile crusher",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.9,
+    "volume": 50,
+    "mass": 40200,
+    "unitRewardPerKm": 28.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_crusher@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mob_screener",
+    "name": "cn mobile screener",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.9,
+    "volume": 75,
+    "mass": 39010,
+    "unitRewardPerKm": 28.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_screener@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mob_stacker",
+    "name": "cn mobile stacker",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.9,
+    "volume": 50,
+    "mass": 10800,
+    "unitRewardPerKm": 15.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_stacker@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "mobile_crane",
+    "name": "cn mobile crane",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 0.3,
+    "volume": 70,
+    "mass": 36150,
+    "unitRewardPerKm": 25.53,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_mobile_crane@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "transformat",
+    "name": "cn transformer",
+    "fragility": 0.3,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "probCoef": 1.1,
+    "volume": 50,
+    "mass": 47850,
+    "unitRewardPerKm": 24.995,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_transformer@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_bhl4cx",
+    "name": "cn backhoe loader jcb 4cx",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 8380,
+    "unitRewardPerKm": 12.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_backhoe_loader_jcb_4cx@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_dmp6t2",
+    "name": "cn site dumper jcb 6t2",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 5000,
+    "unitRewardPerKm": 6.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_site_dumper_jcb_6t2@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_dmphtd5e",
+    "name": "cn dumpster jcb htd5e",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 11.8,
+    "mass": 500,
+    "unitRewardPerKm": 0.61,
+    "unitLoadTime": 330,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_dumpster_jcb_htd5e@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_exc245xr",
+    "name": "cn excavator jcb 245xr",
+    "fragility": 0.5,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 28000,
+    "unitRewardPerKm": 30.08,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_excavator_jcb_245xr@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_ft4220",
+    "name": "cn tractor jcb fastrac 4220",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 9240,
+    "unitRewardPerKm": 13.825,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_tractor_jcb_fastrac_4220@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_g100rs",
+    "name": "cn compact generators jcb g100rs",
+    "fragility": 0.69,
+    "valuable": true,
+    "group": [
+      "containers",
+      "machinery"
+    ],
+    "volume": 21.12,
+    "mass": 2800,
+    "unitRewardPerKm": 3.51,
+    "unitLoadTime": 600,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_compact_generators_jcb_g100rs@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_mexc19ce",
+    "name": "cn excavator jcb 19ce",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 22.86,
+    "mass": 1900,
+    "unitRewardPerKm": 2.34,
+    "unitLoadTime": 660,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_excavator_jcb_19ce@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_pw125qe",
+    "name": "cn powerpack jcb 125qe",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 3.6,
+    "mass": 530,
+    "unitRewardPerKm": 0.593,
+    "unitLoadTime": 75,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_powerpack_jcb_125qe@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_th540180",
+    "name": "cn telescopic handler jcb 540 180",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 11380,
+    "unitRewardPerKm": 15.08,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_telescopic_handler_jcb_540_180@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "jcb_wload457",
+    "name": "cn wheel loader jcb 457",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 20500,
+    "unitRewardPerKm": 22.155,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_wheel_loader_jcb_457@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "krone_box",
+    "name": "tn krone boxliner",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 108.8,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_boxlboxkrox"
+    ],
+    "nameLocalized": "@@tn_krone_boxliner@@",
+    "dlcGuard": 15
+  },
+  {
+    "token": "krone_cool",
+    "name": "tn krone coolliner",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_coolr17krol"
+    ],
+    "nameLocalized": "@@tn_krone_coolliner@@",
+    "dlcGuard": 15
+  },
+  {
+    "token": "krone_profi",
+    "name": "tn krone profiliner",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_profr17krfi"
+    ],
+    "nameLocalized": "@@tn_krone_profiliner@@",
+    "dlcGuard": 15
+  },
+  {
+    "token": "krone_profib",
+    "name": "tn krone profiliner bm",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 1,
+    "mass": 0.0001,
+    "unitRewardPerKm": 0.24975,
+    "unitLoadTime": 30,
+    "bodyTypes": [
+      "_profebmkrib"
+    ],
+    "nameLocalized": "@@tn_krone_profiliner_bm@@",
+    "dlcGuard": 15
+  },
+  {
+    "token": "kr_bigm450",
+    "name": "cn mower conditioner krone bigm450",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 15500,
+    "unitRewardPerKm": 22.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_mower_conditioner_krone_bigm450@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_bigp1290",
+    "name": "cn square baler krone bigp1290",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 10200,
+    "unitRewardPerKm": 14.825,
+    "unitLoadTime": 2700,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_square_baler_krone_bigp1290@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_bigx1180",
+    "name": "cn forage harvester krone bigx1180",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 17100,
+    "unitRewardPerKm": 24.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_forage_harvester_krone_bigx1180@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_ecb880cv",
+    "name": "cn disk mower krone ecb880cv",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 2950,
+    "unitRewardPerKm": 4.25,
+    "unitLoadTime": 300,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_disk_mower_krone_ecb880cv@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_gx520",
+    "name": "cn wagon krone gx520",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 10100,
+    "unitRewardPerKm": 14.9,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_wagon_krone_gx520@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_stc1370",
+    "name": "cn rotary rakes krone stc1370",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 4850,
+    "unitRewardPerKm": 6.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy"
+    ],
+    "nameLocalized": "@@cn_rotary_rakes_krone_stc1370@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "kr_vpv190xc",
+    "name": "cn round baler krone vpv190xc",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 4100,
+    "unitRewardPerKm": 6,
+    "unitLoadTime": 1500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_round_baler_krone_vpv190xc@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "windblade",
+    "name": "cn windblade",
+    "fragility": 0.4,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 5500,
+    "unitRewardPerKm": 36,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_windblade@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "dumper_tire",
+    "name": "cn huge tire",
+    "fragility": 0.2,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 20000,
+    "unitRewardPerKm": 31.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_huge_tire@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "boiler_parts",
+    "name": "cn boiler parts",
+    "fragility": 0.4,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 45000,
+    "unitRewardPerKm": 36,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_boiler_parts@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "condensator",
+    "name": "cn condensator",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 60000,
+    "unitRewardPerKm": 39,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_condensator@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "ex_bucket",
+    "name": "cn excavator bucket",
+    "fragility": 0.2,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 25000,
+    "unitRewardPerKm": 31.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_excavator_bucket@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "heat_exch",
+    "name": "cn heat exchanger",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 70000,
+    "unitRewardPerKm": 40.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_heat_exchanger@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "lattice",
+    "name": "cn construction staircase",
+    "fragility": 0.3,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 50000,
+    "unitRewardPerKm": 33,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_construction_staircase@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "mystery_box",
+    "name": "cn mystery box",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 44000,
+    "unitRewardPerKm": 39,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_mystery_box@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "mystery_cyl",
+    "name": "cn mystery cyl",
+    "fragility": 0.4,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 45000,
+    "unitRewardPerKm": 36,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_mystery_cyl@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "silo",
+    "name": "cn silo",
+    "fragility": 0.35,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 40000,
+    "unitRewardPerKm": 34.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_silo@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "pilot_boat",
+    "name": "cn pilot boat",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 25000,
+    "unitRewardPerKm": 37.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_pilot_boat@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "dumper",
+    "name": "cn haul truck",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 55000,
+    "unitRewardPerKm": 39,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_haul_truck@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "art_dumper",
+    "name": "cn articulated hauler",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 43998.5,
+    "unitRewardPerKm": 40.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_articulated_hauler@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "tank",
+    "name": "cn ovs tank",
+    "fragility": 0.2,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 35000,
+    "unitRewardPerKm": 31.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_ovs_tank@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "wagon",
+    "name": "cn wagon",
+    "fragility": 0.8,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 39000,
+    "unitRewardPerKm": 36,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_wagon@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "load_un",
+    "name": "cn underground loader",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 54400,
+    "unitRewardPerKm": 38,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_underground_loader@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "czl_es1000",
+    "name": "cn locomotive czloko es1000",
+    "fragility": 0.8,
+    "valuable": true,
+    "group": [
+      "oversize"
+    ],
+    "overweight": true,
+    "volume": 100,
+    "mass": 80000,
+    "unitRewardPerKm": 40.5,
+    "bodyTypes": [
+      "_oversize"
+    ],
+    "nameLocalized": "@@cn_locomotive_czloko_es1000@@",
+    "unitLoadTime": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "aircond",
+    "name": "cn aircond",
+    "fragility": 0.85,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 16,
+    "mass": 2750,
+    "unitRewardPerKm": 4.7,
+    "unitLoadTime": 500,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_aircond@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "driller",
+    "name": "cn driller",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 90,
+    "mass": 8500,
+    "unitRewardPerKm": 18.975,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_driller@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "helicopter",
+    "name": "cn helicopter",
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 3500,
+    "unitRewardPerKm": 28.275,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_helicopter@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "roller",
+    "name": "cn roller",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 39,
+    "mass": 8500,
+    "unitRewardPerKm": 24.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_roller@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tracks",
+    "name": "cn tracks",
+    "fragility": 0.15,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 11300,
+    "unitRewardPerKm": 23.265,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_tracks@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tractor",
+    "name": "cn rstractor",
+    "fragility": 0.65,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 13400,
+    "unitRewardPerKm": 21.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_rstractor@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "tube",
+    "name": "cn tube",
+    "fragility": 0.15,
+    "valuable": true,
+    "group": [
+      "construction"
+    ],
+    "volume": 75,
+    "mass": 21800,
+    "unitRewardPerKm": 20.325,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_tube@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "yacht",
+    "name": "cn yacht",
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 6500,
+    "unitRewardPerKm": 27.78,
+    "unitLoadTime": 2400,
+    "bodyTypes": [
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_yacht@@",
+    "fragility": 0,
+    "dlcGuard": 0
+  },
+  {
+    "token": "vol_ew240emh",
+    "name": "cn excavator volvo ew240emh",
+    "fragility": 0.5,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 26000,
+    "unitRewardPerKm": 22.08,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_excavator_volvo_ew240emh@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_a25g",
+    "name": "cn articulated hauler volvo a25g",
+    "fragility": 0.6,
+    "valuable": true,
+    "overweight": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 25000,
+    "unitRewardPerKm": 21.93,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_articulated_hauler_volvo_a25g@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_bucket",
+    "name": "cn bucket volvo spn p t seg",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 3600,
+    "unitRewardPerKm": 15.05,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_bucket_volvo_spn_p_t_seg@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_ec220e",
+    "name": "cn excavator volvo ec220e",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 70,
+    "mass": 20470,
+    "unitRewardPerKm": 22.08,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_excavator_volvo_ec220e@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_l250h",
+    "name": "cn wheel loader volvo l250h",
+    "fragility": 0.6,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 35300,
+    "unitRewardPerKm": 22.155,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_wheel_loader_volvo_l250h@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_rims",
+    "name": "cn wheels with volvo rims",
+    "fragility": 0.4,
+    "group": [
+      "machinery"
+    ],
+    "volume": 15.24,
+    "mass": 2300,
+    "unitRewardPerKm": 3,
+    "unitLoadTime": 450,
+    "bodyTypes": [
+      "flatbed",
+      "flatbed_cont"
+    ],
+    "nameLocalized": "@@cn_wheels_with_volvo_rims@@",
+    "dlcGuard": 0
+  },
+  {
+    "token": "volvo_sd160b",
+    "name": "cn compactor volvo sd160b",
+    "fragility": 0.5,
+    "valuable": true,
+    "group": [
+      "machinery"
+    ],
+    "volume": 50,
+    "mass": 16691,
+    "unitRewardPerKm": 20.825,
+    "unitLoadTime": 2100,
+    "bodyTypes": [
+      "lowboy",
+      "lowbed"
+    ],
+    "nameLocalized": "@@cn_compactor_volvo_sd160b@@",
+    "dlcGuard": 0
+  }
+]

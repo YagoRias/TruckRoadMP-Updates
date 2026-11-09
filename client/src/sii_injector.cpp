@@ -124,6 +124,101 @@ bool SiiInjector::get_active_job(JobContract& out_job) {
         out_job = m_active_job;
         return true;
     }
+
+    // 1. Win32 Named Shared Memory'den oku (Local ve Global ad alanları)
+    const char* map_names[] = { "Local\\TruckRoad_JobDispatcher", "Global\\TruckRoad_JobDispatcher" };
+    for (const char* name : map_names) {
+        HANDLE hMap = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
+        if (hMap) {
+            auto* data = reinterpret_cast<const SharedMemoryJobData*>(MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(SharedMemoryJobData)));
+            if (data) {
+                if (data->magic == 0x54524A42 && data->active == 1) { // "TRJB" & Active
+                    out_job.source_city = std::string(data->source_city, strnlen(data->source_city, sizeof(data->source_city)));
+                    out_job.source_company = std::string(data->source_company, strnlen(data->source_company, sizeof(data->source_company)));
+                    out_job.destination_city = std::string(data->dest_city, strnlen(data->dest_city, sizeof(data->dest_city)));
+                    out_job.destination_company = std::string(data->dest_company, strnlen(data->dest_company, sizeof(data->dest_company)));
+                    out_job.cargo_name = std::string(data->cargo_name, strnlen(data->cargo_name, sizeof(data->cargo_name)));
+                    out_job.cargo_id = std::string(data->cargo_id, strnlen(data->cargo_id, sizeof(data->cargo_id)));
+                    out_job.weight_tons = (data->weight_tons > 0.0) ? data->weight_tons : 15.0;
+                    out_job.urgency = static_cast<int>(data->urgency);
+                    out_job.trailer_model = std::string(data->trailer_model, strnlen(data->trailer_model, sizeof(data->trailer_model)));
+                    if (out_job.trailer_model.empty()) {
+                        out_job.trailer_model = "trailer.curtain_45";
+                    }
+
+                    UnmapViewOfFile(data);
+                    CloseHandle(hMap);
+
+                    m_active_job = out_job;
+                    m_has_active_job = true;
+                    return true;
+                }
+                UnmapViewOfFile(data);
+            }
+            CloseHandle(hMap);
+        }
+    }
+
+    // 2. Yedek: AppData altındaki active_job.json dosyasını oku
+    char app_data[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", app_data, sizeof(app_data)) > 0) {
+        std::string job_json = std::string(app_data) + "\\truckroad-launcher\\active_job.json";
+        if (std::filesystem::exists(job_json)) {
+            std::ifstream ifs(job_json);
+            if (ifs.is_open()) {
+                std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+                auto extract_str = [&](const std::string& key) -> std::string {
+                    std::string needle = "\"" + key + "\": \"";
+                    size_t p = content.find(needle);
+                    if (p != std::string::npos) {
+                        size_t start = p + needle.length();
+                        size_t end = content.find("\"", start);
+                        if (end != std::string::npos) return content.substr(start, end - start);
+                    }
+                    return "";
+                };
+                auto extract_num = [&](const std::string& key, double def_val) -> double {
+                    std::string needle = "\"" + key + "\": ";
+                    size_t p = content.find(needle);
+                    if (p != std::string::npos) {
+                        size_t start = p + needle.length();
+                        char* end_ptr = nullptr;
+                        double val = strtod(content.c_str() + start, &end_ptr);
+                        if (end_ptr != content.c_str() + start) return val;
+                    }
+                    return def_val;
+                };
+
+                std::string c_name = extract_str("cargoName");
+                std::string c_id = extract_str("cargoId");
+                if (c_id.empty()) c_id = extract_str("cargo_token");
+                if (c_name.empty()) c_name = extract_str("cargo_name");
+
+                if (!c_name.empty() || !c_id.empty()) {
+                    out_job.cargo_name = c_name.empty() ? c_id : c_name;
+                    out_job.cargo_id = c_id.empty() ? c_name : c_id;
+                    out_job.source_city = extract_str("sourceCity");
+                    if (out_job.source_city.empty()) out_job.source_city = extract_str("source_city");
+                    out_job.source_company = extract_str("sourceCompany");
+                    if (out_job.source_company.empty()) out_job.source_company = extract_str("source_company");
+                    out_job.destination_city = extract_str("destinationCity");
+                    if (out_job.destination_city.empty()) out_job.destination_city = extract_str("destination_city");
+                    out_job.destination_company = extract_str("destinationCompany");
+                    if (out_job.destination_company.empty()) out_job.destination_company = extract_str("destination_company");
+                    out_job.trailer_model = extract_str("trailerModel");
+                    if (out_job.trailer_model.empty()) out_job.trailer_model = extract_str("trailer_model");
+                    if (out_job.trailer_model.empty()) out_job.trailer_model = "trailer.curtain_45";
+                    out_job.weight_tons = extract_num("weightTons", extract_num("weight_tons", 15.0));
+                    out_job.urgency = static_cast<int>(extract_num("urgency", 1.0));
+
+                    m_active_job = out_job;
+                    m_has_active_job = true;
+                    return true;
+                }
+            }
+        }
+    }
+
     return false;
 }
 
@@ -131,21 +226,40 @@ void SiiInjector::clear_job() {
     m_has_active_job = false;
     m_active_job = JobContract{};
 
-    HANDLE hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\TruckRoad_JobDispatcher");
-    if (hMap) {
-        auto* data = reinterpret_cast<SharedMemoryJobData*>(MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, sizeof(SharedMemoryJobData)));
-        if (data) {
-            data->active = 0;
-            UnmapViewOfFile(data);
+    const char* map_names[] = { "Local\\TruckRoad_JobDispatcher", "Global\\TruckRoad_JobDispatcher" };
+    for (const char* name : map_names) {
+        HANDLE hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, name);
+        if (hMap) {
+            auto* data = reinterpret_cast<SharedMemoryJobData*>(MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, sizeof(SharedMemoryJobData)));
+            if (data) {
+                data->active = 0;
+                UnmapViewOfFile(data);
+            }
+            CloseHandle(hMap);
         }
-        CloseHandle(hMap);
     }
 }
 
 bool SiiInjector::write_shared_memory(const JobContract& job) {
-    HANDLE hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedMemoryJobData), "Local\\TruckRoad_JobDispatcher");
+    // UAC yalıtımını aşmak ve farklı ayrıcalık seviyelerinde (Standart Kullanıcı vs Yönetici)
+    // çift yönlü IPC erişimi sağlamak için NULL DACL güvenlik tanımlayıcısı hazırla
+    SECURITY_DESCRIPTOR sd;
+    InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+    SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE);
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa.lpSecurityDescriptor = &sd;
+    sa.bInheritHandle = FALSE;
+
+    HANDLE hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, sizeof(SharedMemoryJobData), "Local\\TruckRoad_JobDispatcher");
     if (!hMap) {
         hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\TruckRoad_JobDispatcher");
+    }
+    if (!hMap) {
+        hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, sizeof(SharedMemoryJobData), "Global\\TruckRoad_JobDispatcher");
+    }
+    if (!hMap) {
+        hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Global\\TruckRoad_JobDispatcher");
     }
     if (!hMap) return false;
 
@@ -170,7 +284,7 @@ bool SiiInjector::write_shared_memory(const JobContract& job) {
     data->active = 1;
 
     UnmapViewOfFile(data);
-    // Keep hMap open for lifetime of client
+    // hMap tutulur
     return true;
 }
 
@@ -184,6 +298,10 @@ bool SiiInjector::write_sii_save_manifest(const JobContract& job, const std::str
     std::string clean_dst_comp = ToCleanSiiIdentifier(job.destination_company);
     std::string clean_dst_city = ToCleanSiiIdentifier(job.destination_city);
     std::string clean_cargo = ToCleanSiiIdentifier(job.cargo_id.empty() ? job.cargo_name : job.cargo_id);
+    std::string clean_trailer = ToCleanSiiIdentifier(job.trailer_model);
+    if (clean_trailer.rfind("trailer.", 0) == 0) {
+        clean_trailer = clean_trailer.substr(8);
+    }
 
     ofs << "SiiNunit\n"
         << "{\n"
@@ -197,7 +315,7 @@ bool SiiInjector::write_sii_save_manifest(const JobContract& job, const std::str
         << " cargo: \"cargo." << clean_cargo << "\"\n"
         << " company_truck: \"\"\n"
         << " trailer_variant: \"default\"\n"
-        << " trailer_definition: \"trailer." << ToCleanSiiIdentifier(job.trailer_model) << "\"\n"
+        << " trailer_definition: \"trailer." << clean_trailer << "\"\n"
         << " units_count: " << static_cast<int>(job.weight_tons) << "\n"
         << " fill_ratio: 1\n"
         << " military_cargo: false\n"
@@ -226,6 +344,11 @@ bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobCo
     // If job already present in savegame, update target & cargo
     size_t job_pos = content.find("job_offer_data");
     if (job_pos != std::string::npos) {
+        std::string clean_trailer = ToCleanSiiIdentifier(job.trailer_model);
+        if (clean_trailer.rfind("trailer.", 0) == 0) {
+            clean_trailer = clean_trailer.substr(8);
+        }
+
         std::ostringstream block;
         block << "job_offer_data : _nameless.truckroad.job {\n"
               << " target: \"company.volatile." << clean_dst_comp << "." << clean_dst_city << "\"\n"
@@ -237,7 +360,7 @@ bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobCo
               << " cargo: \"cargo." << clean_cargo << "\"\n"
               << " company_truck: \"\"\n"
               << " trailer_variant: \"default\"\n"
-              << " trailer_definition: \"trailer." << ToCleanSiiIdentifier(job.trailer_model) << "\"\n"
+              << " trailer_definition: \"trailer." << clean_trailer << "\"\n"
               << " units_count: " << static_cast<int>(job.weight_tons) << "\n"
               << " fill_ratio: 1\n"
               << " military_cargo: false\n"

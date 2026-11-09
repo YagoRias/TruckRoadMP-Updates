@@ -43,6 +43,7 @@ set(CLIENT_SOURCES
     src/voice_chat.cpp
     src/sii_injector.cpp
     src/actor_injector.cpp
+    src/road_network.cpp
     ${IMGUI_SOURCES}
     ${MINHOOK_SOURCES}
 )

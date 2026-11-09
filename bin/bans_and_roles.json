@@ -2,7 +2,49 @@
   "roles": {
     "76561198000000000": "Owner",
     "76561198000000001": "Admin",
-    "76561198000000010": "Admin"
+    "76561198000000010": "Admin",
+    "76561198888313060": "Owner"
   },
-  "bans": []
+  "bans": [
+    {
+      "steam_id": 76561198000000099,
+      "player_name": "SteamID: 76561198000000099",
+      "banned_by": 76561198000000001,
+      "reason": "Perma Ban - Kural Ihlali",
+      "banned_at": 1794185359,
+      "expires_at": 1794271759
+    },
+    {
+      "steam_id": 76561198000040039,
+      "player_name": "SteamID: 76561198000040039",
+      "banned_by": 76561198000000001,
+      "reason": "Perma Ban - Kural Ihlali",
+      "banned_at": 1794186939,
+      "expires_at": 1794273339
+    },
+    {
+      "steam_id": 76561198000261209,
+      "player_name": "SteamID: 76561198000261209",
+      "banned_by": 76561198000000001,
+      "reason": "Perma Ban - Kural Ihlali",
+      "banned_at": 1794186260,
+      "expires_at": 1794272660
+    },
+    {
+      "steam_id": 76561198000337213,
+      "player_name": "SteamID: 76561198000337213",
+      "banned_by": 76561198000000001,
+      "reason": "Perma Ban - Kural Ihlali",
+      "banned_at": 1794185436,
+      "expires_at": 1794271836
+    },
+    {
+      "steam_id": 76561198000646692,
+      "player_name": "SteamID: 76561198000646692",
+      "banned_by": 76561198000000001,
+      "reason": "Perma Ban - Kural Ihlali",
+      "banned_at": 1794185745,
+      "expires_at": 1794272145
+    }
+  ]
 }

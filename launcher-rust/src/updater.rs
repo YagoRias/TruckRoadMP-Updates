@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipArchive;
 
-const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.4";
+const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.5";
 
 pub fn get_current_version(root_dir: &Path) -> String {
     let ver_file = root_dir.join("version.json");
@@ -93,7 +93,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
         "updateAvailable": false,
         "currentVersion": current_ver,
         "latestVersion": current_ver,
-        "message": "Sistem güncel"
+        "message": "Sistem gÃ¼ncel"
     })
 }
 
@@ -122,7 +122,7 @@ where
     F: Fn(u32),
 {
     if download_url.is_empty() {
-        return serde_json::json!({ "success": false, "error": "İndirme URL'si boş" });
+        return serde_json::json!({ "success": false, "error": "Ä°ndirme URL'si boÅŸ" });
     }
 
     let temp_zip_path = std::env::temp_dir().join(format!("trmp_patch_{}.tmp", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
@@ -187,10 +187,10 @@ where
                 let _ = fs::remove_file(&temp_zip_path);
                 persist_version(root_dir, target_version);
                 progress_fn(100);
-                return serde_json::json!({ "success": true, "newVersion": target_version, "message": "Güncelleme kuruldu!" });
+                return serde_json::json!({ "success": true, "newVersion": target_version, "message": "GÃ¼ncelleme kuruldu!" });
             }
             let _ = fs::remove_file(&temp_zip_path);
-            return serde_json::json!({ "success": false, "error": "Geçersiz ZIP veya DLL paketi" });
+            return serde_json::json!({ "success": false, "error": "GeÃ§ersiz ZIP veya DLL paketi" });
         }
     };
 
@@ -242,7 +242,7 @@ where
     serde_json::json!({
         "success": true,
         "newVersion": target_version,
-        "message": format!("v{} güncellemesi başarıyla kuruldu!", target_version.trim_start_matches('v'))
+        "message": format!("v{} gÃ¼ncellemesi baÅŸarÄ±yla kuruldu!", target_version.trim_start_matches('v'))
     })
 }
 
@@ -289,7 +289,67 @@ pub fn auto_fix_ets2_version(steam_libraries: &[PathBuf]) -> serde_json::Value {
     serde_json::json!({
         "success": true,
         "patchedManifests": patched,
-        "message": "ETS2 eski beta kilidi kaldırıldı ve Steam otomatik doğrulama başlatıldı!"
+        "message": "ETS2 eski beta kilidi kaldÄ±rÄ±ldÄ± ve Steam otomatik doÄŸrulama baÅŸlatÄ±ldÄ±!"
+    })
+}
+
+pub fn verify_installation_files(root_dir: &Path, quick_mode: bool) -> serde_json::Value {
+    let start = std::time::Instant::now();
+    let mut cache = crate::file_cache::get_global_file_cache().lock().unwrap();
+
+    let candidates = [
+        ("TruckRoadLauncher.exe", root_dir.join("TruckRoadLauncher.exe")),
+        ("TruckRoadClient.dll", root_dir.join("bin").join("TruckRoadClient.dll")),
+        ("truckroad-server.exe", root_dir.join("bin").join("truckroad-server.exe")),
+        ("roads.bin", root_dir.join("bin").join("roads.bin")),
+        ("ncz_zones.txt", root_dir.join("ncz_zones.txt")),
+    ];
+
+    let mut verified = 0;
+    let mut missing = Vec::new();
+    let mut verified_files = Vec::new();
+
+    for (label, path) in &candidates {
+        if path.exists() {
+            let norm_key = path.to_string_lossy().to_string();
+            let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                verified_files.push(serde_json::json!({
+                    "name": label,
+                    "path": path.to_string_lossy(),
+                    "sizeBytes": 0,
+                    "md5": "",
+                    "valid": false,
+                    "error": "0 bayt bozuk dosya"
+                }));
+                continue;
+            }
+
+            if let Some(md5) = cache.get_or_calculate_md5(path, &norm_key) {
+                verified += 1;
+                verified_files.push(serde_json::json!({
+                    "name": label,
+                    "path": path.to_string_lossy(),
+                    "sizeBytes": size,
+                    "md5": md5,
+                    "valid": true
+                }));
+            }
+        } else {
+            missing.push(label.to_string());
+        }
+    }
+
+    let elapsed = start.elapsed();
+
+    serde_json::json!({
+        "success": missing.is_empty(),
+        "quickMode": quick_mode,
+        "verifiedCount": verified,
+        "missingCount": missing.len(),
+        "missingFiles": missing,
+        "files": verified_files,
+        "durationMs": elapsed.as_millis()
     })
 }
 
@@ -305,5 +365,25 @@ mod tests {
         assert!(!is_newer_version("v0.3.1", "v0.3.1"));
         assert!(!is_newer_version("v0.3.0", "v0.3.1"));
         assert!(!is_newer_version("0.2.9", "0.3.0"));
+    }
+
+    #[test]
+    fn test_verify_installation_files() {
+        let temp_dir = std::env::temp_dir().join(format!("trmp_verify_test_{}", std::process::id()));
+        let bin_dir = temp_dir.join("bin");
+        let _ = fs::create_dir_all(&bin_dir);
+
+        fs::write(temp_dir.join("TruckRoadLauncher.exe"), b"launcher_bin").unwrap();
+        fs::write(bin_dir.join("TruckRoadClient.dll"), b"client_dll").unwrap();
+        fs::write(bin_dir.join("truckroad-server.exe"), b"server_bin").unwrap();
+        fs::write(bin_dir.join("roads.bin"), b"roads_data").unwrap();
+        fs::write(temp_dir.join("ncz_zones.txt"), b"ncz_data").unwrap();
+
+        let res = verify_installation_files(&temp_dir, true);
+        assert_eq!(res["success"], true);
+        assert_eq!(res["verifiedCount"], 5);
+        assert_eq!(res["missingCount"], 0);
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

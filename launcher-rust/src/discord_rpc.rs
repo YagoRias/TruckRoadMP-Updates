@@ -138,17 +138,17 @@ impl DiscordIpc {
             "state": state,
             "assets": {
                 "large_image": "truckroad_logo",
-                "large_text": "TruckRoadMP Multiplayer v0.3.4",
+                "large_text": "TruckRoadMP Multiplayer v0.3.5",
                 "small_image": if is_in_game { "ets2" } else { "garage" },
                 "small_text": if is_in_game { "Euro Truck Simulator 2" } else { "TruckRoadMP Launcher" }
             },
             "buttons": [
                 {
-                    "label": "TruckRoadMP İndir",
+                    "label": "TruckRoadMP Ä°ndir",
                     "url": "https://truckroadmp.com"
                 },
                 {
-                    "label": "Discord Topluluğu",
+                    "label": "Discord TopluluÄŸu",
                     "url": "https://discord.gg/truckroadmp"
                 }
             ]
@@ -278,21 +278,21 @@ pub fn start_discord_rpc_worker() {
                     format!("Simulation 1 Sunucusu [60 Hz]")
                 };
                 let s = if is_en {
-                    "On the Road • Driving".to_string()
+                    "On the Road â€¢ Driving".to_string()
                 } else {
-                    "Yolda • Sürüş Halinde".to_string()
+                    "Yolda â€¢ SÃ¼rÃ¼ÅŸ Halinde".to_string()
                 };
                 (d, s, Some(game_start_time))
             } else {
                 let d = if is_en {
                     "TruckRoadMP Launcher".to_string()
                 } else {
-                    "TruckRoadMP Başlatıcı".to_string()
+                    "TruckRoadMP BaÅŸlatÄ±cÄ±".to_string()
                 };
                 let s = if is_en {
-                    "Ready in Garage • v0.3.4".to_string()
+                    "Ready in Garage â€¢ v0.3.5".to_string()
                 } else {
-                    "Garajda Hazır • v0.3.4".to_string()
+                    "Garajda HazÄ±r â€¢ v0.3.5".to_string()
                 };
                 (d, s, Some(launcher_start_time))
             };
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn test_activity_json_structure() {
         let details = "Simulation 1 Sunucusu";
-        let state = "Yolda • Sürüş Halinde";
+        let state = "Yolda â€¢ SÃ¼rÃ¼ÅŸ Halinde";
         let frame = serde_json::json!({
             "cmd": "SET_ACTIVITY",
             "args": {
