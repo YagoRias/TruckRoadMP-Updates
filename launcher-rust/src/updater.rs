@@ -93,7 +93,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
         "updateAvailable": false,
         "currentVersion": current_ver,
         "latestVersion": current_ver,
-        "message": "Sistem gÃ¼ncel"
+        "message": "Sistem güncel"
     })
 }
 
@@ -122,7 +122,7 @@ where
     F: Fn(u32),
 {
     if download_url.is_empty() {
-        return serde_json::json!({ "success": false, "error": "Ä°ndirme URL'si boÅŸ" });
+        return serde_json::json!({ "success": false, "error": "İndirme URL'si boş" });
     }
 
     let temp_zip_path = std::env::temp_dir().join(format!("trmp_patch_{}.tmp", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
@@ -187,10 +187,10 @@ where
                 let _ = fs::remove_file(&temp_zip_path);
                 persist_version(root_dir, target_version);
                 progress_fn(100);
-                return serde_json::json!({ "success": true, "newVersion": target_version, "message": "GÃ¼ncelleme kuruldu!" });
+                return serde_json::json!({ "success": true, "newVersion": target_version, "message": "Güncelleme kuruldu!" });
             }
             let _ = fs::remove_file(&temp_zip_path);
-            return serde_json::json!({ "success": false, "error": "GeÃ§ersiz ZIP veya DLL paketi" });
+            return serde_json::json!({ "success": false, "error": "Geçersiz ZIP veya DLL paketi" });
         }
     };
 
@@ -242,7 +242,7 @@ where
     serde_json::json!({
         "success": true,
         "newVersion": target_version,
-        "message": format!("v{} gÃ¼ncellemesi baÅŸarÄ±yla kuruldu!", target_version.trim_start_matches('v'))
+        "message": format!("v{} güncellemesi başarıyla kuruldu!", target_version.trim_start_matches('v'))
     })
 }
 
@@ -289,7 +289,7 @@ pub fn auto_fix_ets2_version(steam_libraries: &[PathBuf]) -> serde_json::Value {
     serde_json::json!({
         "success": true,
         "patchedManifests": patched,
-        "message": "ETS2 eski beta kilidi kaldÄ±rÄ±ldÄ± ve Steam otomatik doÄŸrulama baÅŸlatÄ±ldÄ±!"
+        "message": "ETS2 eski beta kilidi kaldırıldı ve Steam otomatik doğrulama başlatıldı!"
     })
 }
 

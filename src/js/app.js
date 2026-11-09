@@ -40,7 +40,7 @@ async function initAppVersion() {
 
     const hudBadge = document.getElementById('hudAppVersionBadge');
     if (hudBadge) {
-        hudBadge.innerText = `${currentVer} KararlÃ„Â±`;
+        hudBadge.innerText = `${currentVer} Kararlı`;
     }
 
     const modalCurVer = document.getElementById('currentLauncherVersionText');
@@ -49,7 +49,7 @@ async function initAppVersion() {
     }
 
     document.querySelectorAll('.trmp-app-version').forEach(el => {
-        el.innerText = `${currentVer} KararlÃ„Â±`;
+        el.innerText = `${currentVer} Kararlı`;
     });
 }
 
@@ -132,7 +132,7 @@ function setLauncherUpdateRequiredState(info) {
         }
     }
     if (playText) {
-        playText.innerText = pendingLauncherUpdateInfo ? 'GÃƒÅ“NCELLE' : 'OYNA';
+        playText.innerText = pendingLauncherUpdateInfo ? 'GÜNCELLE' : 'OYNA';
     }
 }
 
@@ -157,11 +157,11 @@ function initPlayButton() {
             return;
         }
 
-        // Mandatory Update Gate: If Launcher is outdated, clicking "GÃƒÅ“NCELLE" downloads & installs the new version instead of launching the game
+        // Mandatory Update Gate: If Launcher is outdated, clicking "GÜNCELLE" downloads & installs the new version instead of launching the game
         if (pendingLauncherUpdateInfo) {
             if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
             playBtn.classList.add('loading');
-            if (playText) playText.innerText = 'Ã„Â°NDÃ„Â°RÃ„Â°LÃ„Â°YOR... %0';
+            if (playText) playText.innerText = 'İNDİRİLİYOR... %0';
             showLauncherUpdateModal(pendingLauncherUpdateInfo);
             await handleStartLauncherUpdate();
             return;
@@ -170,9 +170,9 @@ function initPlayButton() {
         // Security Gate: Block game launch if user is not logged in
         if (typeof window.isUserAuthenticated === 'function' && !window.isUserAuthenticated()) {
             if (window.soundFX) window.soundFX.playClick();
-            showToast('Oyuna girmek iÃƒÂ§in ÃƒÂ¶nce hesabÃ„Â±nÃ„Â±zla giriÃ…Å¸ yapmalÃ„Â±sÃ„Â±nÃ„Â±z!', 'error');
+            showToast('Oyuna girmek için önce hesabınızla giriş yapmalısınız!', 'error');
             if (typeof openAuthModal === 'function') {
-                openAuthModal('login', 'Oyuna baÃ„Å¸lanabilmek iÃƒÂ§in lÃƒÂ¼tfen TruckRoadMP hesabÃ„Â±nÃ„Â±zla giriÃ…Å¸ yapÃ„Â±n.');
+                openAuthModal('login', 'Oyuna bağlanabilmek için lütfen TruckRoadMP hesabınızla giriş yapın.');
             }
             return;
         }
@@ -184,18 +184,18 @@ function initPlayButton() {
         }
 
         playBtn.classList.add('loading');
-        if (playText) playText.innerText = 'Ãƒâ€¡ALIÃ…ÂTIRILIYOR...';
+        if (playText) playText.innerText = 'ÇALIŞTIRILIYOR...';
 
         try {
             const res = await window.api.launchGame('ets2');
             if (res && !res.success) {
                 resetPlayButton();
                 if (res.code === 'OUTDATED_LAUNCHER') {
-                    setLauncherUpdateRequiredState(res.updateInfo || { latestVersion: 'Yeni SÃƒÂ¼rÃƒÂ¼m', downloadUrl: activeUpdateDownloadUrl });
-                    showToast(res.error || 'Launcher sÃƒÂ¼rÃƒÂ¼mÃƒÂ¼nÃƒÂ¼z eski! LÃƒÂ¼tfen GÃƒÅ“NCELLE butonuna tÃ„Â±klayÃ„Â±n.', 'error');
+                    setLauncherUpdateRequiredState(res.updateInfo || { latestVersion: 'Yeni Sürüm', downloadUrl: activeUpdateDownloadUrl });
+                    showToast(res.error || 'Launcher sürümünüz eski! Lütfen GÜNCELLE butonuna tıklayın.', 'error');
                     showLauncherUpdateModal(pendingLauncherUpdateInfo);
                 } else if (res.code === 'AUTH_REQUIRED') {
-                    showToast(res.error || 'GiriÃ…Å¸ yapmanÃ„Â±z gerekiyor!', 'error');
+                    showToast(res.error || 'Giriş yapmanız gerekiyor!', 'error');
                     if (typeof openAuthModal === 'function') {
                         openAuthModal('login', res.error);
                     }
@@ -217,7 +217,7 @@ function initPlayButton() {
             console.log('[Game Status]:', data);
             if (data.state === 'auth_required') {
                 resetPlayButton();
-                showToast(data.message || 'GiriÃ…Å¸ yapmalÃ„Â±sÃ„Â±nÃ„Â±z!', 'error');
+                showToast(data.message || 'Giriş yapmalısınız!', 'error');
                 if (typeof openAuthModal === 'function') {
                     openAuthModal('login', data.message);
                 }
@@ -226,13 +226,13 @@ function initPlayButton() {
                 showVersionMismatchModal(data.message, data.version);
             } else if (data.state === 'starting' || data.state === 'launching_game') {
                 playBtn.classList.add('loading');
-                if (playText) playText.innerText = 'OYUN AÃƒâ€¡ILIYOR...';
+                if (playText) playText.innerText = 'OYUN AÇILIYOR...';
             } else if (data.state === 'waiting_for_process') {
                 playBtn.classList.add('loading');
-                if (playText) playText.innerText = 'BEKLENÃ„Â°YOR...';
+                if (playText) playText.innerText = 'BEKLENİYOR...';
             } else if (data.state === 'injecting') {
                 playBtn.classList.add('loading');
-                if (playText) playText.innerText = 'ENJEKTE EDÃ„Â°LÃ„Â°YOR...';
+                if (playText) playText.innerText = 'ENJEKTE EDİLİYOR...';
             } else if (data.state === 'in_game') {
                 playBtn.classList.remove('loading');
                 playBtn.classList.add('in-game');
@@ -270,10 +270,10 @@ function initPlayButton() {
                 if (pBox) pBox.style.display = 'block';
                 if (pBar) pBar.style.width = pct + '%';
                 if (pText) pText.innerText = pct + '%';
-                if (playText) playText.innerText = `Ã„Â°NDÃ„Â°RÃ„Â°LÃ„Â°YOR... %${pct}`;
+                if (playText) playText.innerText = `İNDİRİLİYOR... %${pct}`;
             } else if (data.status === 'installed') {
                 setLauncherUpdateRequiredState(null);
-                showToast(data.message || 'GÃƒÂ¼ncelleme baÃ…Å¸arÃ„Â±yla yÃƒÂ¼klendi!', 'info');
+                showToast(data.message || 'Güncelleme başarıyla yüklendi!', 'info');
                 closeLauncherUpdateModal();
             }
         });
@@ -292,7 +292,7 @@ function resetPlayButton() {
         }
     }
     if (playText) {
-        playText.innerText = pendingLauncherUpdateInfo ? 'GÃƒÅ“NCELLE' : 'OYNA';
+        playText.innerText = pendingLauncherUpdateInfo ? 'GÜNCELLE' : 'OYNA';
     }
 }
 
@@ -309,23 +309,23 @@ function initVerificationModal() {
         modal.classList.add('active');
 
         const listContainer = document.getElementById('verifyResultsList');
-        listContainer.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Dosyalar taranÃ„Â±yor...</div>';
+        listContainer.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Dosyalar taranıyor...</div>';
 
         const res = await window.api.verifyFiles();
         listContainer.innerHTML = res.checks.map(c => `
             <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid rgba(255,255,255,0.06); font-size:13px;">
                 <span>${c.name}</span>
                 <span style="color:${c.exists ? '#2ed573' : '#ff4757'}; font-weight:700;">
-                    ${c.exists ? '[DOÃ„ÂRULANDI] Mevcut' : '[EKSÃ„Â°K] Dosya Yok'}
+                    ${c.exists ? '[DOĞRULANDI] Mevcut' : '[EKSİK] Dosya Yok'}
                 </span>
             </div>
         `).join('');
 
         const statusEl = document.getElementById('verifySummaryStatus');
         if (res.allOk) {
-            statusEl.innerHTML = '<span style="color:#2ed573; font-weight:700;">TÃƒÂ¼m multiplayer dosyalarÃ„Â± hazÃ„Â±r ve gÃƒÂ¼ncel!</span>';
+            statusEl.innerHTML = '<span style="color:#2ed573; font-weight:700;">Tüm multiplayer dosyaları hazır ve güncel!</span>';
         } else {
-            statusEl.innerHTML = '<span style="color:#ffa502; font-weight:700;">BazÃ„Â± bileÃ…Å¸enler eksik, lÃƒÂ¼tfen build_all.bat ÃƒÂ§alÃ„Â±Ã…Å¸tÃ„Â±rÃ„Â±n.</span>';
+            statusEl.innerHTML = '<span style="color:#ffa502; font-weight:700;">Bazı bileşenler eksik, lütfen build_all.bat çalıştırın.</span>';
         }
     });
 }
@@ -462,9 +462,9 @@ function renderEvents(eventsList = null) {
         container.innerHTML = `
             <div style="text-align: center; padding: 50px 24px; background: rgba(13, 22, 38, 0.6); border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; margin-top: 14px;">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="#94a3b8" style="margin-bottom: 14px; opacity: 0.5;"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
-                <div style="font-size: 16px; font-weight: 600; color: #fff; margin-bottom: 6px;">PlanlanmÃ„Â±Ã…Å¸ Resmi Konvoy Bulunmuyor</div>
+                <div style="font-size: 16px; font-weight: 600; color: #fff; margin-bottom: 6px;">Planlanmış Resmi Konvoy Bulunmuyor</div>
                 <div style="font-size: 12.5px; color: #94a3b8; max-width: 480px; margin: 0 auto; line-height: 1.5;">
-                    Ã…Âu anda planlanmÃ„Â±Ã…Å¸ aktif bir topluluk etkinliÃ„Å¸i veya resmi konvoy seferi bulunmamaktadÃ„Â±r. Yeni seferler ve resmi konvoy takvimi belirlendiÃ„Å¸inde bu ekrandan duyurulacaktÃ„Â±r.
+                    Şu anda planlanmış aktif bir topluluk etkinliği veya resmi konvoy seferi bulunmamaktadır. Yeni seferler ve resmi konvoy takvimi belirlendiğinde bu ekrandan duyurulacaktır.
                 </div>
             </div>
         `;
@@ -495,11 +495,11 @@ function renderEvents(eventsList = null) {
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:11.5px; color:var(--text-muted);">
                         <span>Sunucu: <strong style="color:#fff;">${escapeHtml(e.server)}</strong></span>
-                        <span>Durum: <strong style="color:#2ed573;">${escapeHtml(e.status || 'KayÃ„Â±t AÃƒÂ§Ã„Â±k')}</strong></span>
+                        <span>Durum: <strong style="color:#2ed573;">${escapeHtml(e.status || 'Kayıt Açık')}</strong></span>
                     </div>
                     <button class="btn-connect-sm" style="margin-top:6px; padding:7px; font-size:11.5px; display:inline-flex; align-items:center; justify-content:center; gap:6px;" onclick="handleEventRsvp('${e.id || 'convoy'}', '${escapeHtml(e.title)}')">
                         <svg class="inline-svg" viewBox="0 0 24 24" style="width:13px; height:13px; fill:currentColor;"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>
-                        <span>Konvoya KatÃ„Â±l (KayÃ„Â±t Ol)</span>
+                        <span>Konvoya Katıl (Kayıt Ol)</span>
                     </button>
                 </div>
             `).join('')}
@@ -514,21 +514,21 @@ window.handleEventRsvp = function (eventId, eventTitle) {
 
     if (typeof window.isUserAuthenticated === 'function' && !window.isUserAuthenticated()) {
         if (typeof showToast === 'function') {
-            showToast('Konvoya kaydolmak iÃƒÂ§in ÃƒÂ¶nce TruckRoadMP hesabÃ„Â±nÃ„Â±zla giriÃ…Å¸ yapmalÃ„Â±sÃ„Â±nÃ„Â±z!', 'error');
+            showToast('Konvoya kaydolmak için önce TruckRoadMP hesabınızla giriş yapmalısınız!', 'error');
         }
         if (typeof closeNewsModal === 'function') {
             closeNewsModal();
         }
         if (typeof openAuthModal === 'function') {
-            openAuthModal('login', 'Konvoy katÃ„Â±lÃ„Â±mÃ„Â±nÃ„Â±zÃ„Â± kaydetmek iÃƒÂ§in lÃƒÂ¼tfen hesabÃ„Â±nÃ„Â±zla giriÃ…Å¸ yapÃ„Â±n.');
+            openAuthModal('login', 'Konvoy katılımınızı kaydetmek için lütfen hesabınızla giriş yapın.');
         }
         return;
     }
 
     const user = typeof window.getCurrentUser === 'function' ? window.getCurrentUser() : null;
-    const name = (user && (user.displayName || user.username)) ? (user.displayName || user.username) : 'SÃƒÂ¼rÃƒÂ¼cÃƒÂ¼';
+    const name = (user && (user.displayName || user.username)) ? (user.displayName || user.username) : 'Sürücü';
     if (typeof showToast === 'function') {
-        showToast(`SayÃ„Â±n ${name}, '${eventTitle || 'Konvoy'}' seferine kaydÃ„Â±nÃ„Â±z baÃ…Å¸arÃ„Â±yla oluÃ…Å¸turuldu!`);
+        showToast(`Sayın ${name}, '${eventTitle || 'Konvoy'}' seferine kaydınız başarıyla oluşturuldu!`);
     }
 };
 
@@ -563,14 +563,14 @@ function updateDriverStatsUI(stats) {
     if (weekEl) weekEl.innerText = formatPlaytime(stats.weekSeconds);
     if (monthEl) monthEl.innerText = formatPlaytime(stats.monthSeconds);
 
-    // AylÃ„Â±k toplam mesafe
+    // Aylık toplam mesafe
     const monthKm = (stats.monthDistanceKm !== undefined) ? stats.monthDistanceKm : (stats.totalDistanceKm || 0);
     if (monthKmEl) {
         const displayMonth = (monthKm > 0 && monthKm < 10) ? (Math.round(monthKm * 10) / 10).toFixed(1) : Math.round(monthKm).toLocaleString('tr-TR');
         monthKmEl.innerText = displayMonth + ' km';
     }
 
-    // Bu oturumda (oyunu aÃƒÂ§Ã„Â±p kapatmada) yapÃ„Â±lan mesafe
+    // Bu oturumda (oyunu açıp kapatmada) yapılan mesafe
     const sessionKm = stats.sessionDistanceKm || 0;
     if (sessionKmEl) {
         const displayVal = (sessionKm > 0 && sessionKm < 10) ? (Math.round(sessionKm * 10) / 10).toFixed(1) : Math.round(sessionKm).toLocaleString('tr-TR');
@@ -580,11 +580,11 @@ function updateDriverStatsUI(stats) {
     if (statusDot && statusLabel) {
         if (stats.isDriving) {
             statusDot.classList.add('driving');
-            statusLabel.innerText = 'Yolda (CanlÃ„Â± Sefer Kaydediliyor)';
+            statusLabel.innerText = 'Yolda (Canlı Sefer Kaydediliyor)';
             statusLabel.style.color = '#2ed573';
         } else {
             statusDot.classList.remove('driving');
-            statusLabel.innerText = 'Garajda HazÃ„Â±r Ã¢â‚¬Â¢ Takip Aktif';
+            statusLabel.innerText = 'Garajda Hazır • Takip Aktif';
             statusLabel.style.color = '#94a3b8';
         }
     }
@@ -659,7 +659,7 @@ window.autoDetectEts2PathUI = async function() {
                 }
             } else {
                 if (typeof showToast === 'function') {
-                    showToast('ETS2 standart Steam dizinlerinde bulunamadÃ„Â±. LÃƒÂ¼tfen yolu manuel girin.', 'error');
+                    showToast('ETS2 standart Steam dizinlerinde bulunamadı. Lütfen yolu manuel girin.', 'error');
                 }
             }
         } catch (e) {
@@ -675,7 +675,7 @@ window.browseEts2PathUI = async function() {
         if (res && res.success && res.path) {
             const el = document.getElementById('inputEts2Path');
             if (el) el.value = res.path;
-            if (typeof showToast === 'function') showToast(`ETS2 Dizini GÃƒÂ¼ncellendi: ${res.path}`);
+            if (typeof showToast === 'function') showToast(`ETS2 Dizini Güncellendi: ${res.path}`);
         }
     }
 };
@@ -687,7 +687,7 @@ window.browseAtsPathUI = async function() {
         if (res && res.success && res.path) {
             const el = document.getElementById('inputAtsPath');
             if (el) el.value = res.path;
-            if (typeof showToast === 'function') showToast(`ATS Dizini GÃƒÂ¼ncellendi: ${res.path}`);
+            if (typeof showToast === 'function') showToast(`ATS Dizini Güncellendi: ${res.path}`);
         }
     }
 };
@@ -711,7 +711,7 @@ function showVersionMismatchModal(customMsg, currentVer) {
         bodyEl.innerText = customMsg;
     }
     if (detailsEl) {
-        detailsEl.innerHTML = `Tespit Edilen SÃƒÂ¼rÃƒÂ¼m: <strong>${currentVer || 'Eski / Uyumsuz'}</strong><br>Gereken Minimum SÃƒÂ¼rÃƒÂ¼m: <strong>v1.50+</strong>`;
+        detailsEl.innerHTML = `Tespit Edilen Sürüm: <strong>${currentVer || 'Eski / Uyumsuz'}</strong><br>Gereken Minimum Sürüm: <strong>v1.50+</strong>`;
     }
     modal.classList.add('active');
     if (window.soundFX && window.soundFX.playClick) window.soundFX.playClick();
@@ -731,7 +731,7 @@ function showLauncherUpdateModal(info) {
     const curVer = (info && info.currentVersion) || window.__TRMP_VERSION__ || 'v0.3.5';
     const newVer = (info && info.latestVersion) || curVer;
     if (metaEl) {
-        metaEl.innerHTML = `Mevcut SÃƒÂ¼rÃƒÂ¼m: <strong>${curVer}</strong> | Yeni SÃƒÂ¼rÃƒÂ¼m: <strong style="color:#38bdf8;">${newVer}</strong>`;
+        metaEl.innerHTML = `Mevcut Sürüm: <strong>${curVer}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${newVer}</strong>`;
     }
     activeUpdateDownloadUrl = (info && info.downloadUrl) ? info.downloadUrl : '';
     activeUpdateTargetVersion = newVer;
@@ -748,7 +748,7 @@ async function handleStartLauncherUpdate() {
     const btn = document.getElementById('btnApplyUpdateAction');
     if (btn) {
         btn.disabled = true;
-        btn.innerText = 'Ã„Â°ndiriliyor...';
+        btn.innerText = 'İndiriliyor...';
     }
     const pBox = document.getElementById('launcherUpdateProgressBox');
     if (pBox) pBox.style.display = 'block';
@@ -757,9 +757,9 @@ async function handleStartLauncherUpdate() {
         if (window.api && window.api.applyUpdate) {
             const res = await window.api.applyUpdate(activeUpdateDownloadUrl, activeUpdateTargetVersion);
             if (res && res.success) {
-                showToast('GÃƒÂ¼ncelleme baÃ…Å¸arÃ„Â±yla kuruldu! Launcher yeniden baÃ…Å¸latÃ„Â±lÃ„Â±yor...', 'info');
+                showToast('Güncelleme başarıyla kuruldu! Launcher yeniden başlatılıyor...', 'info');
                 if (btn) {
-                    btn.innerText = 'Yeniden BaÃ…Å¸latÃ„Â±lÃ„Â±yor...';
+                    btn.innerText = 'Yeniden Başlatılıyor...';
                 }
                 setTimeout(async () => {
                     if (window.api && window.api.restartLauncher) {
@@ -769,18 +769,18 @@ async function handleStartLauncherUpdate() {
                     }
                 }, 1800);
             } else {
-                showToast('GÃƒÂ¼ncelleme uygulanamadÃ„Â±: ' + ((res && res.error) || 'Hata'), 'error');
+                showToast('Güncelleme uygulanamadı: ' + ((res && res.error) || 'Hata'), 'error');
                 if (btn) {
                     btn.disabled = false;
-                    btn.innerText = 'Ã…Âimdi GÃƒÂ¼ncelle';
+                    btn.innerText = 'Şimdi Güncelle';
                 }
             }
         }
     } catch (err) {
-        showToast('GÃƒÂ¼ncelleme hatasÃ„Â±: ' + err.message, 'error');
+        showToast('Güncelleme hatası: ' + err.message, 'error');
         if (btn) {
             btn.disabled = false;
-            btn.innerText = 'Ã…Âimdi GÃƒÂ¼ncelle';
+            btn.innerText = 'Şimdi Güncelle';
         }
     }
 }
@@ -790,16 +790,16 @@ async function handleAutoFixEts2Version() {
     const btn = document.getElementById('btnAutoFixEts2Version');
     if (btn) {
         btn.disabled = true;
-        btn.innerText = 'Steam GÃƒÂ¼ncellemesi Tetikleniyor...';
+        btn.innerText = 'Steam Güncellemesi Tetikleniyor...';
     }
     try {
         if (window.api && window.api.autoFixEts2Version) {
             const res = await window.api.autoFixEts2Version();
             if (res && res.success) {
-                showToast(res.message || 'ETS2 beta kilidi sÃ„Â±fÃ„Â±rlandÃ„Â± ve Steam otomatik gÃƒÂ¼ncellemesi baÃ…Å¸latÃ„Â±ldÃ„Â±!', 'info');
+                showToast(res.message || 'ETS2 beta kilidi sıfırlandı ve Steam otomatik güncellemesi başlatıldı!', 'info');
                 closeVersionMismatchModal();
             } else {
-                showToast((res && res.error) || 'Steam gÃƒÂ¼ncellemesi tetiklenemedi.', 'error');
+                showToast((res && res.error) || 'Steam güncellemesi tetiklenemedi.', 'error');
             }
         }
     } catch (err) {
@@ -807,7 +807,7 @@ async function handleAutoFixEts2Version() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = "ETS2'yi Otomatik GÃƒÂ¼ncelle & Onar (Steam)";
+            btn.innerText = "ETS2'yi Otomatik Güncelle & Onar (Steam)";
         }
     }
 }

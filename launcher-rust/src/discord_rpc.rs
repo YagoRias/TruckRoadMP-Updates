@@ -144,11 +144,11 @@ impl DiscordIpc {
             },
             "buttons": [
                 {
-                    "label": "TruckRoadMP Ä°ndir",
+                    "label": "TruckRoadMP İndir",
                     "url": "https://truckroadmp.com"
                 },
                 {
-                    "label": "Discord TopluluÄŸu",
+                    "label": "Discord Topluluğu",
                     "url": "https://discord.gg/truckroadmp"
                 }
             ]
@@ -278,21 +278,21 @@ pub fn start_discord_rpc_worker() {
                     format!("Simulation 1 Sunucusu [60 Hz]")
                 };
                 let s = if is_en {
-                    "On the Road â€¢ Driving".to_string()
+                    "On the Road • Driving".to_string()
                 } else {
-                    "Yolda â€¢ SÃ¼rÃ¼ÅŸ Halinde".to_string()
+                    "Yolda • Sürüş Halinde".to_string()
                 };
                 (d, s, Some(game_start_time))
             } else {
                 let d = if is_en {
                     "TruckRoadMP Launcher".to_string()
                 } else {
-                    "TruckRoadMP BaÅŸlatÄ±cÄ±".to_string()
+                    "TruckRoadMP Başlatıcı".to_string()
                 };
                 let s = if is_en {
-                    "Ready in Garage â€¢ v0.3.5".to_string()
+                    "Ready in Garage • v0.3.5".to_string()
                 } else {
-                    "Garajda HazÄ±r â€¢ v0.3.5".to_string()
+                    "Garajda Hazır • v0.3.5".to_string()
                 };
                 (d, s, Some(launcher_start_time))
             };
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn test_activity_json_structure() {
         let details = "Simulation 1 Sunucusu";
-        let state = "Yolda â€¢ SÃ¼rÃ¼ÅŸ Halinde";
+        let state = "Yolda • Sürüş Halinde";
         let frame = serde_json::json!({
             "cmd": "SET_ACTIVITY",
             "args": {

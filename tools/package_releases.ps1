@@ -194,39 +194,45 @@ Write-Host "[OK] Created $patchZipTarget and $patchZipDesktop (Size: $patchSizeM
 # -------------------------------------------------------------
 # 6. Synchronize user Desktop installation if present
 # -------------------------------------------------------------
-$desktopInstall = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.7\TruckRoadMP"
-if (Test-Path $desktopInstall) {
-    Write-Host "Updating local desktop installation at $desktopInstall..." -ForegroundColor Yellow
-    Copy-Item "D:\TruckRoadMP\TruckRoadLauncher.exe" -Destination "$desktopInstall\TruckRoadLauncher.exe" -Force
-    Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\version.json" -Force
-    Copy-Item "D:\TruckRoadMP\ncz_zones.txt" -Destination "$desktopInstall\ncz_zones.txt" -Force -ErrorAction SilentlyContinue
+$desktopInstalls = @(
+    "$env:USERPROFILE\Desktop\TruckRoadMP",
+    "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.2.7\TruckRoadMP"
+)
+foreach ($desktopInstall in $desktopInstalls) {
+    if (Test-Path $desktopInstall) {
+        Write-Host "Updating local desktop installation at $desktopInstall..." -ForegroundColor Yellow
+        Copy-Item "D:\TruckRoadMP\TruckRoadLauncher.exe" -Destination "$desktopInstall\TruckRoadLauncher.exe" -Force
+        Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\version.json" -Force
+        Copy-Item "D:\TruckRoadMP\ncz_zones.txt" -Destination "$desktopInstall\ncz_zones.txt" -Force -ErrorAction SilentlyContinue
 
-    New-Item -ItemType Directory -Path "$desktopInstall\src" -Force | Out-Null
-    Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\src\" -Recurse -Force
+        New-Item -ItemType Directory -Path "$desktopInstall\src" -Force | Out-Null
+        Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\src\" -Recurse -Force
 
-    Copy-Item "D:\TruckRoadMP\bin\TruckRoadClient.dll" -Destination "$desktopInstall\bin\TruckRoadClient.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\dinput8.dll" -Destination "$desktopInstall\bin\dinput8.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\TruckRoadLauncher.exe" -Destination "$desktopInstall\bin\TruckRoadLauncher.exe" -Force
-    Copy-Item "D:\TruckRoadMP\bin\truckroad-launcher.exe" -Destination "$desktopInstall\bin\truckroad-launcher.exe" -Force
-    Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$desktopInstall\bin\truckroad-auth.exe" -Force
-    Copy-Item "D:\TruckRoadMP\bin\scs-telemetry.dll" -Destination "$desktopInstall\bin\scs-telemetry.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\gamehelper.exe" -Destination "$desktopInstall\bin\gamehelper.exe" -Force
-    Copy-Item "D:\TruckRoadMP\bin\libgcc_s_seh-1.dll" -Destination "$desktopInstall\bin\libgcc_s_seh-1.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\libstdc++-6.dll" -Destination "$desktopInstall\bin\libstdc++-6.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\libwinpthread-1.dll" -Destination "$desktopInstall\bin\libwinpthread-1.dll" -Force
-    Copy-Item "D:\TruckRoadMP\bin\roads.bin" -Destination "$desktopInstall\bin\roads.bin" -Force
-    Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$desktopInstall\bin\ncz_zones.txt" -Force
+        New-Item -ItemType Directory -Path "$desktopInstall\bin" -Force | Out-Null
+        Copy-Item "D:\TruckRoadMP\bin\TruckRoadClient.dll" -Destination "$desktopInstall\bin\TruckRoadClient.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\dinput8.dll" -Destination "$desktopInstall\bin\dinput8.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\TruckRoadLauncher.exe" -Destination "$desktopInstall\bin\TruckRoadLauncher.exe" -Force
+        Copy-Item "D:\TruckRoadMP\bin\truckroad-launcher.exe" -Destination "$desktopInstall\bin\truckroad-launcher.exe" -Force
+        Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$desktopInstall\bin\truckroad-auth.exe" -Force
+        Copy-Item "D:\TruckRoadMP\bin\scs-telemetry.dll" -Destination "$desktopInstall\bin\scs-telemetry.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\gamehelper.exe" -Destination "$desktopInstall\bin\gamehelper.exe" -Force
+        Copy-Item "D:\TruckRoadMP\bin\libgcc_s_seh-1.dll" -Destination "$desktopInstall\bin\libgcc_s_seh-1.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\libstdc++-6.dll" -Destination "$desktopInstall\bin\libstdc++-6.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\libwinpthread-1.dll" -Destination "$desktopInstall\bin\libwinpthread-1.dll" -Force
+        Copy-Item "D:\TruckRoadMP\bin\roads.bin" -Destination "$desktopInstall\bin\roads.bin" -Force
+        Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$desktopInstall\bin\ncz_zones.txt" -Force
 
-    New-Item -ItemType Directory -Path "$desktopInstall\tools" -Force | Out-Null
-    Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$desktopInstall\tools\" -Force
-    Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$desktopInstall\tools\" -Force
+        New-Item -ItemType Directory -Path "$desktopInstall\tools" -Force | Out-Null
+        Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$desktopInstall\tools\" -Force
+        Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$desktopInstall\tools\" -Force
 
-    # If old launcher-dist exists, also refresh app assets there
-    if (Test-Path "$desktopInstall\launcher-dist\resources\app") {
-        Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\launcher-dist\resources\app\src\" -Recurse -Force
-        Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\launcher-dist\resources\app\version.json" -Force
+        # If old launcher-dist exists, also refresh app assets there
+        if (Test-Path "$desktopInstall\launcher-dist\resources\app") {
+            Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\launcher-dist\resources\app\src\" -Recurse -Force
+            Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\launcher-dist\resources\app\version.json" -Force
+        }
+        Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.5 at $desktopInstall!" -ForegroundColor Green
     }
-    Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.5!" -ForegroundColor Green
 }
 
 # Cleanup stage
