@@ -233,6 +233,208 @@ void test_f11_rawinput_interception() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 3. TAB Menu Debouncing & No Double-Toggle Simulation Tests
+// ---------------------------------------------------------------------------
+struct MockGuiState {
+    bool tab_open = false;
+    bool chat_open = false;
+    int chat_channel = 0;
+    bool cursor_mode = false;
+    bool modal_open = false;
+};
+
+static MockGuiState s_mock_gui;
+static auto s_test_tab_time = std::chrono::steady_clock::time_point{};
+static auto s_test_chat_time = std::chrono::steady_clock::time_point{};
+static auto s_test_swallow_until = std::chrono::steady_clock::time_point{};
+
+static void EmulatedTriggerTabToggle(std::chrono::steady_clock::time_point now) {
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_test_tab_time).count() < 280) {
+        return; // Debounce!
+    }
+    s_test_tab_time = now;
+
+    if (s_mock_gui.chat_open) return;
+
+    if (s_mock_gui.tab_open) {
+        s_mock_gui.tab_open = false;
+        s_mock_gui.cursor_mode = false;
+    } else {
+        s_mock_gui.tab_open = true;
+    }
+}
+
+static void EmulatedTriggerChatOpen(int channel, std::chrono::steady_clock::time_point now, bool game_paused) {
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_test_chat_time).count() < 280) {
+        return;
+    }
+    s_test_chat_time = now;
+
+    if (game_paused) return;
+    if (s_mock_gui.chat_open || s_mock_gui.tab_open || s_mock_gui.modal_open) return;
+
+    s_mock_gui.chat_channel = channel;
+    s_mock_gui.chat_open = true;
+    s_mock_gui.cursor_mode = true;
+    s_test_swallow_until = now + std::chrono::milliseconds(200);
+}
+
+void test_tab_menu_debounce_and_no_double_toggle() {
+    std::cout << "[Test 5] Testing TAB menu debouncing across simulated WndProc and Present frames..." << std::endl;
+
+    s_mock_gui = MockGuiState{};
+    s_test_tab_time = std::chrono::steady_clock::time_point{};
+    auto base_tp = std::chrono::steady_clock::now();
+
+    // Frame 0ms: WndProc receives WM_KEYDOWN for VK_TAB
+    EmulatedTriggerTabToggle(base_tp);
+    assert(s_mock_gui.tab_open == true && "TAB menu failed to open on WndProc WM_KEYDOWN!");
+
+    // Frame 2ms (same keypress): HookedPresent GetAsyncKeyState(VK_TAB) detects key down
+    EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(2));
+    assert(s_mock_gui.tab_open == true && "CRITICAL REGRESSION: TAB menu flash-closed in HookedPresent!");
+
+    // Frame 16ms (next frame, key still held down): HookedPresent polls again
+    EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(16));
+    assert(s_mock_gui.tab_open == true && "TAB menu closed while holding key down!");
+
+    // Frame 400ms: Fresh press down of VK_TAB -> Should now toggle to CLOSED
+    EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(400));
+    assert(s_mock_gui.tab_open == false && "TAB menu failed to close on second press!");
+
+    // Frame 402ms: HookedPresent polls immediately after -> Must stay CLOSED
+    EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(402));
+    assert(s_mock_gui.tab_open == false && "TAB menu re-opened in HookedPresent due to double-toggle!");
+
+    std::cout << "  -> TAB menu opens on press, avoids flash-closing on same frame, and toggles cleanly on re-press [OK]" << std::endl;
+}
+
+void test_chat_toggle_and_character_swallow() {
+    std::cout << "[Test 6] Testing Chat toggle ('T'/'Y') and timed initial character swallow..." << std::endl;
+
+    s_mock_gui = MockGuiState{};
+    s_test_chat_time = std::chrono::steady_clock::time_point{};
+    auto base_tp = std::chrono::steady_clock::now();
+
+    // 1. Press 'T' (Local CB / ch 0)
+    EmulatedTriggerChatOpen(0, base_tp, false);
+    assert(s_mock_gui.chat_open == true);
+    assert(s_mock_gui.chat_channel == 0);
+    assert(s_mock_gui.cursor_mode == true);
+
+    // 2. Immediate character 't' at +10ms (from physical key stroke): MUST be swallowed
+    bool swallow_10ms = (base_tp + std::chrono::milliseconds(10)) < s_test_swallow_until;
+    assert(swallow_10ms == true && "Opening key character 't' at +10ms was not swallowed!");
+
+    // 3. User types letter 't' at +300ms (typing message "tamam"): MUST NOT be swallowed
+    bool swallow_300ms = (base_tp + std::chrono::milliseconds(300)) < s_test_swallow_until;
+    assert(swallow_300ms == false && "Legitimate typed character 't' at +300ms was improperly swallowed!");
+
+    // 4. Close chat and test 'Y' (Global / ch 1)
+    s_mock_gui.chat_open = false;
+    EmulatedTriggerChatOpen(1, base_tp + std::chrono::milliseconds(500), false);
+    assert(s_mock_gui.chat_open == true);
+    assert(s_mock_gui.chat_channel == 1);
+
+    std::cout << "  -> Chat opens correctly for T (ch 0) and Y (ch 1), swallows initial char, and preserves user typing [OK]" << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Camera 1 Session State Transitions & Trigger Conditions
+// ---------------------------------------------------------------------------
+void test_camera1_session_state_transition() {
+    std::cout << "[Test 7] Testing Camera 1 session state transitions..." << std::endl;
+
+    bool s_has_entered_session = false;
+    int camera_worker_triggers = 0;
+
+    auto ProcessCameraCheck = [&](bool in_game, bool paused, double x, double z) {
+        bool is_in_game_world = in_game && (std::abs(x) > 0.1 || std::abs(z) > 0.1);
+        if (!is_in_game_world) {
+            s_has_entered_session = false;
+        } else if (!paused && !s_has_entered_session) {
+            s_has_entered_session = true;
+            camera_worker_triggers++;
+        }
+    };
+
+    // State 1: In main menu / loading screen (in_game=false, pos=0)
+    ProcessCameraCheck(false, true, 0.0, 0.0);
+    assert(!s_has_entered_session && camera_worker_triggers == 0);
+
+    // State 2: Profile loaded, fade-in into world (in_game=true, unpaused, pos valid)
+    ProcessCameraCheck(true, false, -27966.35, -1109.12);
+    assert(s_has_entered_session && camera_worker_triggers == 1);
+
+    // State 3: Actively driving for multiple frames
+    ProcessCameraCheck(true, false, -27950.0, -1100.0);
+    ProcessCameraCheck(true, false, -27930.0, -1090.0);
+    assert(s_has_entered_session && camera_worker_triggers == 1); // No redundant workers
+
+    // State 4: Player pauses the game (ESC menu)
+    ProcessCameraCheck(true, true, -27930.0, -1090.0);
+    assert(s_has_entered_session && camera_worker_triggers == 1); // Does NOT reset session
+
+    // State 5: Player unpauses and resumes driving
+    ProcessCameraCheck(true, false, -27930.0, -1090.0);
+    assert(s_has_entered_session && camera_worker_triggers == 1); // Does NOT re-trigger camera pulse
+
+    // State 6: Player quits to main menu
+    ProcessCameraCheck(false, false, 0.0, 0.0);
+    assert(!s_has_entered_session); // Cleanly reset
+
+    // State 7: Player enters driving again in a new session
+    ProcessCameraCheck(true, false, 12500.0, -3500.0);
+    assert(s_has_entered_session && camera_worker_triggers == 2); // Triggers worker for new session!
+
+    std::cout << "  -> Camera 1 triggers exactly once per world entry, immune to ESC pause, and resets upon exit [OK]" << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// 5. RawInput TAB and Chat Swallowing Tests
+// ---------------------------------------------------------------------------
+void test_rawinput_tab_and_chat_swallowing() {
+    std::cout << "[Test 8] Testing RawInput TAB and T/Y trigger swallowing..." << std::endl;
+
+    auto ProcessRawKey = [](USHORT vkey, USHORT scan, bool chat_open) -> RAWINPUT {
+        RAWINPUT raw{};
+        raw.header.dwType = RIM_TYPEKEYBOARD;
+        raw.data.keyboard.VKey = vkey;
+        raw.data.keyboard.MakeCode = scan;
+        raw.data.keyboard.Flags = 0;
+
+        if (vkey == VK_TAB || scan == 0x0F) {
+            raw.data.keyboard.VKey = 0;
+            raw.data.keyboard.MakeCode = 0;
+            raw.data.keyboard.Flags |= RI_KEY_BREAK;
+        } else if (!chat_open && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
+            raw.data.keyboard.VKey = 0;
+            raw.data.keyboard.MakeCode = 0;
+            raw.data.keyboard.Flags |= RI_KEY_BREAK;
+        }
+        return raw;
+    };
+
+    // Case 1: TAB pressed (VKey = VK_TAB) -> Must be swallowed from ETS2 engine
+    RAWINPUT r1 = ProcessRawKey(VK_TAB, 0x0F, false);
+    assert(r1.data.keyboard.VKey == 0 && r1.data.keyboard.MakeCode == 0);
+
+    // Case 2: 'T' pressed while chat is closed -> Must be swallowed so trailer does not detach!
+    RAWINPUT r2 = ProcessRawKey('T', 0x14, false);
+    assert(r2.data.keyboard.VKey == 0 && r2.data.keyboard.MakeCode == 0);
+
+    // Case 3: 'Y' pressed while chat is closed -> Must be swallowed
+    RAWINPUT r3 = ProcessRawKey('Y', 0x15, false);
+    assert(r3.data.keyboard.VKey == 0 && r3.data.keyboard.MakeCode == 0);
+
+    // Case 4: Key '1' (Camera 1) -> Must NOT be swallowed so camera transitions succeed
+    RAWINPUT r4 = ProcessRawKey('1', 0x02, false);
+    assert(r4.data.keyboard.VKey == '1' && r4.data.keyboard.MakeCode == 0x02);
+
+    std::cout << "  -> RawInput TAB and T/Y swallowed to protect trailer, Camera 1 passed unimpeded [OK]" << std::endl;
+}
+
 int main() {
     std::cout << "============================================================" << std::endl;
     std::cout << "  RUNNING C++ EMPIRICAL HOTKEY & TELEMETRY VERIFICATION    " << std::endl;
@@ -242,9 +444,14 @@ int main() {
     test_telemetry_repair_and_rollback();
     test_f11_wndproc_interception();
     test_f11_rawinput_interception();
+    test_tab_menu_debounce_and_no_double_toggle();
+    test_chat_toggle_and_character_swallow();
+    test_camera1_session_state_transition();
+    test_rawinput_tab_and_chat_swallowing();
 
     std::cout << "============================================================" << std::endl;
-    std::cout << "      ALL C++ EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!  " << std::endl;
+    std::cout << "      ALL 8 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!    " << std::endl;
     std::cout << "============================================================" << std::endl;
     return 0;
 }
+

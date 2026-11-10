@@ -90,11 +90,120 @@ static TelemetryReader g_telemetry_reader;
 static VehicleTelemetryData g_telemetry_data;
 
 static std::chrono::steady_clock::time_point g_last_sync_time = std::chrono::steady_clock::now();
-static bool s_swallow_next_chat_char = false;
+static auto s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
 
 // Static cursor coordinates for liberating mouse in ETS2 RawInput (RIDEV_NOLEGACY)
 static float s_cursor_x = 960.0f;
 static float s_cursor_y = 540.0f;
+
+// Unified hotkey debounce timestamps (shared across RawInput, HookedWndProc, and HookedPresent)
+static auto s_last_tab_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_chat_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_esc_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_f12_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_f10_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_f3_toggle_time = std::chrono::steady_clock::time_point{};
+
+static void TriggerTabToggle() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_tab_toggle_time).count() < 280) {
+        return; // Debounce to prevent cancellation across multiple input layers
+    }
+    s_last_tab_toggle_time = now;
+
+    if (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput) {
+        return;
+    }
+
+    if (g_gui.is_tab_open()) {
+        g_gui.set_tab_open(false);
+        g_gui.close_all_modals();
+        g_gui.set_cursor_mode(false);
+        ImGui::GetIO().MouseDrawCursor = false;
+        ClipCursor(nullptr);
+        while (ShowCursor(FALSE) >= 0);
+    } else {
+        g_gui.set_tab_open(true);
+    }
+}
+
+static void TriggerChatOpen(int channel) {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_chat_toggle_time).count() < 280) {
+        return; // Debounce
+    }
+    s_last_chat_toggle_time = now;
+
+    if (g_telemetry_data.game_paused) return;
+    if (g_gui.is_chat_open() || g_gui.is_tab_open() || g_gui.is_modal_open()) return;
+
+    g_gui.set_chat_channel(channel);
+    g_gui.set_chat_open(true);
+    g_gui.set_cursor_mode(true);
+    ClipCursor(nullptr);
+    while (ShowCursor(TRUE) < 0);
+    ImGui::GetIO().MouseDrawCursor = true;
+    ReleaseCapture();
+    s_swallow_chat_char_until = now + std::chrono::milliseconds(200);
+}
+
+static void TriggerEscapeClose() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_esc_toggle_time).count() < 250) {
+        return;
+    }
+    s_last_esc_toggle_time = now;
+
+    if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+        g_gui.set_tab_open(false);
+        g_gui.set_chat_open(false);
+        g_gui.close_all_modals();
+        g_gui.set_cursor_mode(false);
+        ImGui::GetIO().MouseDrawCursor = false;
+        ClipCursor(nullptr);
+        while (ShowCursor(FALSE) >= 0);
+    }
+}
+
+static void TriggerStreamerToggle() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_f12_toggle_time).count() < 300) {
+        return;
+    }
+    s_last_f12_toggle_time = now;
+
+    if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+        g_gui.toggle_streamer_mode();
+    }
+}
+
+static void TriggerCinemaToggle() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_f10_toggle_time).count() < 300) {
+        return;
+    }
+    s_last_f10_toggle_time = now;
+
+    if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+        g_gui.toggle_cinema_mode();
+        bool active = g_gui.is_cinema_mode();
+        g_net_client.add_local_system_chat(active ?
+            "[TruckRoad] Sinematik / Temiz Ekran Modu: AKTIF (HUD ve 3D isimlikler gizlendi. Geri almak icin F10'a basin)." :
+            "[TruckRoad] Sinematik / Temiz Ekran Modu: DEVRE DISI (HUD ve 3D isimlikler gosteriliyor).");
+    }
+}
+
+static void TriggerF3Cycle() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_f3_toggle_time).count() < 300) {
+        return;
+    }
+    s_last_f3_toggle_time = now;
+
+    if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
+        g_gui.cycle_f3_state();
+    }
+}
 
 // Hook SetCursorPos: Prevent ETS2 from centering/locking cursor while user is interacting with UI
 static BOOL WINAPI HookedSetCursorPos(int X, int Y) {
@@ -137,6 +246,7 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
         if (raw->header.dwType == RIM_TYPEKEYBOARD) {
             USHORT vkey = raw->data.keyboard.VKey;
             USHORT scan = raw->data.keyboard.MakeCode;
+            bool is_key_down = !(raw->data.keyboard.Flags & RI_KEY_BREAK);
             // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
             if (vkey == VK_F9 || scan == 0x43) {
                 if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
@@ -152,15 +262,33 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (vkey == VK_TAB || scan == 0x0F) {
-                // Swallow TAB hotkey from ETS2 engine
+                // Instantly toggle TAB menu on key-down and swallow from ETS2
+                if (is_key_down) {
+                    TriggerTabToggle();
+                }
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
-                // Swallow Chat trigger keys from ETS2 so trailer does not detach!
+                // Instantly open Chat on key-down and swallow from ETS2 so trailer does not detach!
+                if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
+                    if (vkey == 'T' || scan == 0x14) {
+                        TriggerChatOpen(0);
+                    } else {
+                        TriggerChatOpen(1);
+                    }
+                }
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
+            } else if (vkey == VK_ESCAPE || scan == 0x01) {
+                // Close TAB or Chat on Escape
+                if (is_key_down && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                    TriggerEscapeClose();
+                    raw->data.keyboard.VKey = 0;
+                    raw->data.keyboard.MakeCode = 0;
+                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                }
             } else if (g_initialized && (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
                 // Swallow raw keystrokes while typing in chat so truck controls don't fire
                 raw->data.keyboard.VKey = 0;
@@ -288,9 +416,33 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
             } else if (pri->header.dwType == RIM_TYPEKEYBOARD) {
                 USHORT vkey = pri->data.keyboard.VKey;
                 USHORT scan = pri->data.keyboard.MakeCode;
-                if (vkey == VK_TAB || scan == 0x0F ||
-                    (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) ||
-                    (g_initialized && (g_gui.is_chat_open() || io.WantTextInput))) {
+                bool is_key_down = !(pri->data.keyboard.Flags & RI_KEY_BREAK);
+                if (vkey == VK_TAB || scan == 0x0F) {
+                    if (is_key_down) {
+                        TriggerTabToggle();
+                    }
+                    pri->data.keyboard.VKey = 0;
+                    pri->data.keyboard.MakeCode = 0;
+                    pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
+                    if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
+                        if (vkey == 'T' || scan == 0x14) {
+                            TriggerChatOpen(0);
+                        } else {
+                            TriggerChatOpen(1);
+                        }
+                    }
+                    pri->data.keyboard.VKey = 0;
+                    pri->data.keyboard.MakeCode = 0;
+                    pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                } else if (vkey == VK_ESCAPE || scan == 0x01) {
+                    if (is_key_down && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                        TriggerEscapeClose();
+                        pri->data.keyboard.VKey = 0;
+                        pri->data.keyboard.MakeCode = 0;
+                        pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                    }
+                } else if (g_initialized && (g_gui.is_chat_open() || io.WantTextInput)) {
                     pri->data.keyboard.VKey = 0;
                     pri->data.keyboard.MakeCode = 0;
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
@@ -382,63 +534,32 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 if (lParam & (1 << 30)) {
                     return true;
                 }
-
-                // TAB toggles between showing and closing the player list
-                if (g_gui.is_tab_open()) {
-                    g_gui.set_tab_open(false);
-                    g_gui.close_all_modals();
-                    g_gui.set_cursor_mode(false);
-                    ImGui::GetIO().MouseDrawCursor = false;
-                    ClipCursor(nullptr);
-                    while (ShowCursor(FALSE) >= 0);
-                } else {
-                    g_gui.set_tab_open(true);
-                }
+                TriggerTabToggle();
                 return true;
-            } else if (wParam == 'T' || wParam == 't' || wParam == 'Y' || wParam == 'y') {
-                if (g_telemetry_data.game_paused) {
-                    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
-                }
+            } else if (wParam == 'T' || wParam == 't') {
                 if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    g_gui.set_chat_channel((wParam == 'Y' || wParam == 'y') ? 1 : 0);
-                    g_gui.set_chat_open(true);
-                    g_gui.set_cursor_mode(true);
-                    ClipCursor(nullptr);
-                    while (ShowCursor(TRUE) < 0);
-                    ImGui::GetIO().MouseDrawCursor = true;
-                    ReleaseCapture();
-                    s_swallow_next_chat_char = true;
+                    TriggerChatOpen(0);
+                    return true;
+                }
+            } else if (wParam == 'Y' || wParam == 'y') {
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    TriggerChatOpen(1);
                     return true;
                 }
             } else if (wParam == VK_ESCAPE) {
-                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open()) {
-                    g_gui.set_tab_open(false);
-                    g_gui.set_chat_open(false);
-                    g_gui.close_all_modals();
-                    g_gui.set_cursor_mode(false);
-                    ImGui::GetIO().MouseDrawCursor = false;
-                    ClipCursor(nullptr);
-                    while (ShowCursor(FALSE) >= 0);
+                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+                    TriggerEscapeClose();
                     return true;
                 }
             } else if (wParam == VK_F12) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.toggle_streamer_mode();
-                    return true;
-                }
+                TriggerStreamerToggle();
+                return true;
             } else if (wParam == VK_F10) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.toggle_cinema_mode();
-                    bool active = g_gui.is_cinema_mode();
-                    g_net_client.add_local_system_chat(active ?
-                        "[TruckRoad] Sinematik / Temiz Ekran Modu: AKTIF (HUD ve 3D isimlikler gizlendi. Geri almak icin F10'a basin)." :
-                        "[TruckRoad] Sinematik / Temiz Ekran Modu: DEVRE DISI (HUD ve 3D isimlikler gosteriliyor).");
-                    return true;
-                }
+                TriggerCinemaToggle();
+                return true;
             } else if (wParam == VK_F3) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.cycle_f3_state();
-                }
+                TriggerF3Cycle();
+                return true;
             } else if (wParam == VK_F11) {
                 // Requirement R2: F11 must open NO window/widget under any condition;
                 // all settings and controls are strictly accessible via the TAB menu.
@@ -452,9 +573,9 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 return true;
             }
         } else if (uMsg == WM_CHAR) {
-            // Swallow initial 't' / 'y' char produced from opening chat keypress
-            if (s_swallow_next_chat_char) {
-                s_swallow_next_chat_char = false;
+            auto now = std::chrono::steady_clock::now();
+            if (now < s_swallow_chat_char_until) {
+                s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
                 if (wParam == 't' || wParam == 'T' || wParam == 'y' || wParam == 'Y') {
                     return true;
                 }
@@ -725,48 +846,79 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
 
-    // Auto-switch to Interior Cabin Camera (Camera 1) as requested by user upon entering drive mode
+    // Deterministic Auto-switch to Interior Cabin Camera (Camera 1) upon transitioning into active drive mode
     static bool s_was_driving = false;
+    static int s_cam_pulses_remaining = 0;
+    static auto s_last_cam_pulse_time = std::chrono::steady_clock::now();
+    static bool s_cam_key_is_down = false;
+    static auto s_cam_key_down_time = std::chrono::steady_clock::now();
     static auto s_ghost_until = std::chrono::steady_clock::now();
+
     bool is_driving = g_telemetry_data.in_game && !g_telemetry_data.game_paused &&
                       (std::abs(g_telemetry_data.pos_x) > 0.1 || std::abs(g_telemetry_data.pos_z) > 0.1);
+
     if (is_driving && !s_was_driving) {
+        s_was_driving = true;
+        s_cam_pulses_remaining = 8; // 8 pulses spaced 400ms apart across ~3.2 seconds
+        s_last_cam_pulse_time = std::chrono::steady_clock::now();
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        HookLog("Entering active drive mode: Launching Camera 1 (Interior Cabin) transition worker...");
-        std::thread([]() {
-            for (int step = 0; step < 4; ++step) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(step == 0 ? 700 : 700));
-
-                // 1. DirectInput hardware scan code via SendInput (0x02 = DIK_1 / Key '1')
-                INPUT inputs[2] = {};
-                inputs[0].type = INPUT_KEYBOARD;
-                inputs[0].ki.wVk = '1';
-                inputs[0].ki.wScan = 0x02;
-                inputs[0].ki.dwFlags = KEYEVENTF_SCANCODE;
-
-                inputs[1].type = INPUT_KEYBOARD;
-                inputs[1].ki.wVk = '1';
-                inputs[1].ki.wScan = 0x02;
-                inputs[1].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
-
-                SendInput(2, inputs, sizeof(INPUT));
-
-                // 2. Win32 keybd_event with scan code 0x02
-                keybd_event('1', 0x02, 0, 0);
-                std::this_thread::sleep_for(std::chrono::milliseconds(25));
-                keybd_event('1', 0x02, KEYEVENTF_KEYUP, 0);
-
-                // 3. PostMessage to ETS2 window
-                HWND hTarget = g_hwnd ? g_hwnd : GetForegroundWindow();
-                if (hTarget) {
-                    PostMessage(hTarget, WM_KEYDOWN, '1', 0x00020001);
-                    PostMessage(hTarget, WM_KEYUP, '1', 0xC0020001);
-                }
-            }
-            HookLog("Interior Cabin Camera (Camera 1) pulse sequence finished.");
-        }).detach();
+        HookLog("Entered active drive mode: Beginning Camera 1 (Interior Cabin) auto-transition sequence...");
+    } else if (!is_driving) {
+        s_was_driving = false;
     }
-    s_was_driving = is_driving;
+
+    // Release held camera key after 60ms so ETS2 DirectInput8 / RawInput register the key press
+    if (s_cam_key_is_down) {
+        auto now_cam = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_cam_key_down_time).count() >= 60) {
+            s_cam_key_is_down = false;
+            // Send Key Up for Top row '1' (scan 0x02) and Numpad '1' (scan 0x4F)
+            INPUT inputs_up[2] = {};
+            inputs_up[0].type = INPUT_KEYBOARD;
+            inputs_up[0].ki.wVk = '1';
+            inputs_up[0].ki.wScan = 0x02;
+            inputs_up[0].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+
+            inputs_up[1].type = INPUT_KEYBOARD;
+            inputs_up[1].ki.wVk = VK_NUMPAD1;
+            inputs_up[1].ki.wScan = 0x4F;
+            inputs_up[1].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+
+            SendInput(2, inputs_up, sizeof(INPUT));
+            if (g_hwnd) {
+                PostMessage(g_hwnd, WM_KEYUP, '1', 0xC0020001);
+            }
+        }
+    }
+
+    // Dispatch next camera pulse if remaining
+    if (s_cam_pulses_remaining > 0 && !s_cam_key_is_down) {
+        auto now_cam = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_last_cam_pulse_time).count() >= 400) {
+            s_last_cam_pulse_time = now_cam;
+            s_cam_pulses_remaining--;
+            s_cam_key_is_down = true;
+            s_cam_key_down_time = now_cam;
+
+            // Send Key Down for Top row '1' (scan 0x02) and Numpad '1' (scan 0x4F)
+            INPUT inputs_down[2] = {};
+            inputs_down[0].type = INPUT_KEYBOARD;
+            inputs_down[0].ki.wVk = '1';
+            inputs_down[0].ki.wScan = 0x02;
+            inputs_down[0].ki.dwFlags = KEYEVENTF_SCANCODE;
+
+            inputs_down[1].type = INPUT_KEYBOARD;
+            inputs_down[1].ki.wVk = VK_NUMPAD1;
+            inputs_down[1].ki.wScan = 0x4F;
+            inputs_down[1].ki.dwFlags = KEYEVENTF_SCANCODE;
+
+            SendInput(2, inputs_down, sizeof(INPUT));
+            if (g_hwnd) {
+                PostMessage(g_hwnd, WM_KEYDOWN, '1', 0x00020001);
+            }
+            HookLog("Camera 1 pulse sent (remaining: " + std::to_string(s_cam_pulses_remaining) + ")");
+        }
+    }
 
     if (std::chrono::steady_clock::now() < s_ghost_until) {
         g_telemetry_data.flags |= FLAG_GHOST_MODE;
@@ -852,7 +1004,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         HWND fg_hwnd = GetForegroundWindow();
         DWORD fg_pid = 0;
         if (fg_hwnd) GetWindowThreadProcessId(fg_hwnd, &fg_pid);
-        bool is_ets2_foreground = (fg_pid == GetCurrentProcessId());
+        bool is_ets2_foreground = (!fg_hwnd || fg_hwnd == g_hwnd || fg_pid == GetCurrentProcessId());
 
         if (is_ets2_foreground) {
             bool tab_down = (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
@@ -863,43 +1015,18 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             bool f10_down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
             bool f3_down = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
 
-            // 1. TAB Menu Toggle: Only toggle on fresh press down (edge-triggered)
+            // 1. TAB Menu Toggle: Only toggle on fresh press down (edge-triggered + unified debounce)
             if (tab_down && !s_last_tab_down) {
-                if (!g_gui.is_chat_open() && !io.WantTextInput) {
-                    if (g_gui.is_tab_open()) {
-                        g_gui.set_tab_open(false);
-                        g_gui.close_all_modals();
-                        g_gui.set_cursor_mode(false);
-                        io.MouseDrawCursor = false;
-                        ClipCursor(nullptr);
-                        while (ShowCursor(FALSE) >= 0);
-                    } else {
-                        g_gui.set_tab_open(true);
-                    }
-                }
+                TriggerTabToggle();
             }
             s_last_tab_down = tab_down;
 
             // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
             if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
                 if (t_down && !s_last_t_down) {
-                    g_gui.set_chat_channel(0);
-                    g_gui.set_chat_open(true);
-                    g_gui.set_cursor_mode(true);
-                    ClipCursor(nullptr);
-                    while (ShowCursor(TRUE) < 0);
-                    io.MouseDrawCursor = true;
-                    ReleaseCapture();
-                    s_swallow_next_chat_char = true;
+                    TriggerChatOpen(0);
                 } else if (y_down && !s_last_y_down) {
-                    g_gui.set_chat_channel(1);
-                    g_gui.set_chat_open(true);
-                    g_gui.set_cursor_mode(true);
-                    ClipCursor(nullptr);
-                    while (ShowCursor(TRUE) < 0);
-                    io.MouseDrawCursor = true;
-                    ReleaseCapture();
-                    s_swallow_next_chat_char = true;
+                    TriggerChatOpen(1);
                 }
             }
             s_last_t_down = t_down;
@@ -907,43 +1034,25 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
             // 3. ESC: Closes TAB or Chat or any Modal
             if (esc_down && !s_last_esc_down) {
-                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open()) {
-                    g_gui.set_tab_open(false);
-                    g_gui.set_chat_open(false);
-                    g_gui.close_all_modals();
-                    g_gui.set_cursor_mode(false);
-                    io.MouseDrawCursor = false;
-                    ClipCursor(nullptr);
-                    while (ShowCursor(FALSE) >= 0);
-                }
+                TriggerEscapeClose();
             }
             s_last_esc_down = esc_down;
 
             // 4. F12 Streamer Mode
             if (f12_down && !s_last_f12_down) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.toggle_streamer_mode();
-                }
+                TriggerStreamerToggle();
             }
             s_last_f12_down = f12_down;
 
             // 5. F10 Cinema Mode
             if (f10_down && !s_last_f10_down) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.toggle_cinema_mode();
-                    bool active = g_gui.is_cinema_mode();
-                    g_net_client.add_local_system_chat(active ?
-                        "[TruckRoad] Sinematik / Temiz Ekran Modu: AKTIF (HUD ve 3D isimlikler gizlendi. Geri almak icin F10'a basin)." :
-                        "[TruckRoad] Sinematik / Temiz Ekran Modu: DEVRE DISI (HUD ve 3D isimlikler gosteriliyor).");
-                }
+                TriggerCinemaToggle();
             }
             s_last_f10_down = f10_down;
 
             // 6. F3 GPS Mini-map State
             if (f3_down && !s_last_f3_down) {
-                if (g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
-                    g_gui.cycle_f3_state();
-                }
+                TriggerF3Cycle();
             }
             s_last_f3_down = f3_down;
         }
