@@ -173,79 +173,130 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
             try {
                 sdkActive = (raw[0x00] != 0);
                 paused = (raw[0x04] != 0);
+                out_data.game_paused = (sdkActive && paused);
 
-                // Detect MOZA::MEMBUF::telemetry_state_t_v100 (`scs-telemetry.dll` / `SCSTelemetrySharedv4_eut2`)
+                // Priority 1: Check standard SCS Telemetry MMF layout (offset 2200 for coordinates, offset 948 for speed)
+                // This matches scs-telemetry.dll in bin/ (which creates SCSTelemetrySharedv4 using scsTelemetryMap_s)
+                double scs_x = *reinterpret_cast<const double*>(raw + 2200);
+                double scs_y = *reinterpret_cast<const double*>(raw + 2208);
+                double scs_z = *reinterpret_cast<const double*>(raw + 2216);
+
+                bool has_scs_coords = std::isfinite(scs_x) && std::isfinite(scs_y) && std::isfinite(scs_z) &&
+                                      (std::abs(scs_x) > 0.001 || std::abs(scs_z) > 0.001) &&
+                                      std::abs(scs_x) < 2000000.0 && std::abs(scs_z) < 2000000.0;
+
+                // Priority 2: Alternative MOZA raw buffer layout (offset 0x11d for coordinates)
                 double v4_x = *reinterpret_cast<const double*>(raw + 0x11d);
                 double v4_y = *reinterpret_cast<const double*>(raw + 0x125);
                 double v4_z = *reinterpret_cast<const double*>(raw + 0x12d);
-                bool has_v4_coords = std::isfinite(v4_x) && std::isfinite(v4_y) && std::isfinite(v4_z) &&
+                bool has_v4_coords = !has_scs_coords && std::isfinite(v4_x) && std::isfinite(v4_y) && std::isfinite(v4_z) &&
                                      (std::abs(v4_x) > 0.001 || std::abs(v4_z) > 0.001) &&
                                      std::abs(v4_x) < 2000000.0 && std::abs(v4_z) < 2000000.0;
 
-                if (m_is_v4_layout || has_v4_coords) {
-                    // `SCSTelemetrySharedv4_eut2` / `_ats` layout
-                    out_data.game_paused = (sdkActive && paused);
+                if (has_scs_coords) {
+                    out_data.pos_x = scs_x;
+                    out_data.pos_y = scs_y;
+                    out_data.pos_z = scs_z;
 
-                    // Truck brand & model id
-                    char brand_id[33] = {0};
-                    char model_id[33] = {0};
-                    memcpy(brand_id, raw + 0x01, 32);
-                    memcpy(model_id, raw + 0x41, 32);
-                    if (brand_id[0] != '\0') {
-                        strncpy_s(out_data.truck_make, brand_id, sizeof(out_data.truck_make) - 1);
-                    }
-                    if (model_id[0] != '\0') {
-                        strncpy_s(out_data.truck_model, model_id, sizeof(out_data.truck_model) - 1);
+                    // Speed (m/s -> km/h) at offset 948 (truck_f.speed)
+                    float scs_speed_mps = *reinterpret_cast<const float*>(raw + 948);
+                    if (std::isfinite(scs_speed_mps) && scs_speed_mps >= -60.0f && scs_speed_mps <= 250.0f) {
+                        out_data.speed_kph = scs_speed_mps * 3.6f;
                     }
 
-                    if (has_v4_coords) {
-                        out_data.pos_x = v4_x;
-                        out_data.pos_y = v4_y;
-                        out_data.pos_z = v4_z;
+                    // Engine RPM at offset 952
+                    float scs_rpm = *reinterpret_cast<const float*>(raw + 952);
+                    if (std::isfinite(scs_rpm) && scs_rpm >= 0.0f && scs_rpm <= 6000.0f) {
+                        out_data.engine_rpm = scs_rpm;
                     }
 
-                    // Orientation in turns (0.0 .. 1.0 counter-clockwise or normalized) -> convert to degrees 0..360
-                    // Note: SCS SDK heading is 0.0 North (-Z), 0.25 West (-X), 0.5 South (+Z), 0.75 East (+X) (CCW in turns).
-                    // Standard compass clockwise degrees (0=North -Z, 90=East +X): (1.0 - raw_heading) * 360.0f
-                    float raw_heading = *reinterpret_cast<const float*>(raw + 0x135);
-                    float raw_pitch   = *reinterpret_cast<const float*>(raw + 0x139);
-                    float raw_roll    = *reinterpret_cast<const float*>(raw + 0x13d);
+                    // Steering at offset 972 (gameSteer) or 956 (userSteer)
+                    float scs_steer = *reinterpret_cast<const float*>(raw + 972);
+                    if (!std::isfinite(scs_steer) || std::abs(scs_steer) < 0.0001f) {
+                        scs_steer = *reinterpret_cast<const float*>(raw + 956);
+                    }
+                    if (std::isfinite(scs_steer) && scs_steer >= -1.5f && scs_steer <= 1.5f) {
+                        out_data.steer_angle = scs_steer;
+                    }
 
-                    if (std::isfinite(raw_heading)) {
-                        float h_deg = (std::abs(raw_heading) <= 1.0001f)
-                            ? ((1.0f - raw_heading) * 360.0f)
-                            : raw_heading;
+                    // Gear at offset 504
+                    out_data.gear = *reinterpret_cast<const int32_t*>(raw + 504);
+
+                    // Heading/Yaw in turns at offset 2232, Pitch at 2224, Roll at 2240
+                    double scs_yaw   = *reinterpret_cast<const double*>(raw + 2232);
+                    double scs_pitch = *reinterpret_cast<const double*>(raw + 2224);
+                    double scs_roll  = *reinterpret_cast<const double*>(raw + 2240);
+                    if (std::isfinite(scs_yaw)) {
+                        float h_deg = (std::abs(scs_yaw) <= 1.0001)
+                            ? static_cast<float>((1.0 - scs_yaw) * 360.0)
+                            : static_cast<float>(scs_yaw);
                         while (h_deg < 0.0f) h_deg += 360.0f;
                         while (h_deg >= 360.0f) h_deg -= 360.0f;
                         out_data.heading = h_deg;
                     }
-                    if (std::isfinite(raw_pitch)) {
-                        out_data.pitch = (std::abs(raw_pitch) <= 1.0001f) ? (raw_pitch * 360.0f) : raw_pitch;
+                    if (std::isfinite(scs_pitch)) {
+                        out_data.pitch = (std::abs(scs_pitch) <= 1.0001) ? static_cast<float>(scs_pitch * 360.0) : static_cast<float>(scs_pitch);
                     }
-                    if (std::isfinite(raw_roll)) {
-                        out_data.roll = (std::abs(raw_roll) <= 1.0001f) ? (raw_roll * 360.0f) : raw_roll;
+                    if (std::isfinite(scs_roll)) {
+                        out_data.roll = (std::abs(scs_roll) <= 1.0001) ? static_cast<float>(scs_roll * 360.0) : static_cast<float>(scs_roll);
                     }
 
-                    // Speed (m/s -> km/h), RPM, Gear, Steering
+                    // Lights & Signals bitmask from Zone 5 (offset 1566: truck_b)
+                    uint32_t scs_flags = 0;
+                    if (raw[1578] || raw[1580]) scs_flags |= FLAG_BLINKER_LEFT;
+                    if (raw[1579] || raw[1581]) scs_flags |= FLAG_BLINKER_RIGHT;
+                    if (raw[1588]) scs_flags |= FLAG_LIGHTS_HAZARD;
+                    if (raw[1582]) scs_flags |= FLAG_LIGHTS_PARKING;
+                    if (raw[1583]) scs_flags |= FLAG_LIGHTS_BEAM_LOW;
+                    if (raw[1584]) scs_flags |= FLAG_LIGHTS_BEAM_HIGH;
+                    if (raw[1585]) scs_flags |= FLAG_LIGHTS_BEACON;
+                    if (raw[1586]) scs_flags |= FLAG_LIGHTS_BRAKE;
+                    if (raw[1587]) scs_flags |= FLAG_LIGHTS_REVERSE;
+                    if (raw[1577]) scs_flags |= FLAG_WIPERS;
+                    out_data.flags = scs_flags;
+
+                    // Brand and Model from Zone 9 (offset 2300 and 2428)
+                    const char* brand_str = reinterpret_cast<const char*>(raw + 2300);
+                    const char* model_str = reinterpret_cast<const char*>(raw + 2428);
+                    if (brand_str[0] != '\0') strncpy_s(out_data.truck_make, brand_str, sizeof(out_data.truck_make) - 1);
+                    if (model_str[0] != '\0') strncpy_s(out_data.truck_model, model_str, sizeof(out_data.truck_model) - 1);
+
+                } else if (has_v4_coords) {
+                    out_data.pos_x = v4_x;
+                    out_data.pos_y = v4_y;
+                    out_data.pos_z = v4_z;
+
+                    char brand_id[33] = {0};
+                    char model_id[33] = {0};
+                    memcpy(brand_id, raw + 0x01, 32);
+                    memcpy(model_id, raw + 0x41, 32);
+                    if (brand_id[0] != '\0') strncpy_s(out_data.truck_make, brand_id, sizeof(out_data.truck_make) - 1);
+                    if (model_id[0] != '\0') strncpy_s(out_data.truck_model, model_id, sizeof(out_data.truck_model) - 1);
+
+                    float raw_heading = *reinterpret_cast<const float*>(raw + 0x135);
+                    float raw_pitch   = *reinterpret_cast<const float*>(raw + 0x139);
+                    float raw_roll    = *reinterpret_cast<const float*>(raw + 0x13d);
+                    if (std::isfinite(raw_heading)) {
+                        float h_deg = (std::abs(raw_heading) <= 1.0001f) ? ((1.0f - raw_heading) * 360.0f) : raw_heading;
+                        while (h_deg < 0.0f) h_deg += 360.0f;
+                        while (h_deg >= 360.0f) h_deg -= 360.0f;
+                        out_data.heading = h_deg;
+                    }
+                    if (std::isfinite(raw_pitch)) out_data.pitch = (std::abs(raw_pitch) <= 1.0001f) ? (raw_pitch * 360.0f) : raw_pitch;
+                    if (std::isfinite(raw_roll)) out_data.roll = (std::abs(raw_roll) <= 1.0001f) ? (raw_roll * 360.0f) : raw_roll;
+
                     float speed_mps = *reinterpret_cast<const float*>(raw + 0x1bd);
                     if (std::isfinite(speed_mps) && speed_mps >= -60.0f && speed_mps <= 200.0f) {
                         out_data.speed_kph = speed_mps * 3.6f;
                     }
-
                     float rpm = *reinterpret_cast<const float*>(raw + 0x1c1);
-                    if (std::isfinite(rpm) && rpm >= 0.0f && rpm <= 5000.0f) {
-                        out_data.engine_rpm = rpm;
-                    }
+                    if (std::isfinite(rpm) && rpm >= 0.0f && rpm <= 5000.0f) out_data.engine_rpm = rpm;
                     out_data.gear = *reinterpret_cast<const int32_t*>(raw + 0x1c5);
-
                     float eff_steer = *reinterpret_cast<const float*>(raw + 0x1dd);
                     float inp_steer = *reinterpret_cast<const float*>(raw + 0x1cd);
                     float steer_val = (std::isfinite(eff_steer) && std::abs(eff_steer) > 0.0001f) ? eff_steer : inp_steer;
-                    if (std::isfinite(steer_val) && steer_val >= -1.5f && steer_val <= 1.5f) {
-                        out_data.steer_angle = steer_val;
-                    }
+                    if (std::isfinite(steer_val) && steer_val >= -1.5f && steer_val <= 1.5f) out_data.steer_angle = steer_val;
 
-                    // Lights & Signals bitmask
                     uint32_t lights_mask = 0;
                     if (raw[0x230]) lights_mask |= FLAG_BLINKER_LEFT;
                     if (raw[0x231]) lights_mask |= FLAG_BLINKER_RIGHT;
@@ -258,10 +309,10 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     if (raw[0x242]) lights_mask |= FLAG_LIGHTS_REVERSE;
                     if (raw[0x243]) lights_mask |= FLAG_WIPERS;
                     out_data.flags = lights_mask;
+
                 } else {
-                    // Legacy / fallback shared memory layout
+                    // Priority 3: Legacy / fallback shared memory layout
                     const SCSTelemetryHeader* hdr = reinterpret_cast<const SCSTelemetryHeader*>(raw);
-                    out_data.game_paused = (sdkActive && paused);
                     out_data.game_time = hdr->time;
 
                     float raw_speed_ms = *reinterpret_cast<const float*>(raw + 0x40);
@@ -277,18 +328,6 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                         out_data.pos_x = cx;
                         out_data.pos_y = cy;
                         out_data.pos_z = cz;
-                    } else {
-                        // Offset 2200 (0x898) in scsTelemetryMap_s (Local\SCSTelemetry truck_dp.coordinateX/Y/Z)
-                        double scs_x = *reinterpret_cast<const double*>(raw + 2200);
-                        double scs_y = *reinterpret_cast<const double*>(raw + 2208);
-                        double scs_z = *reinterpret_cast<const double*>(raw + 2216);
-                        if (std::isfinite(scs_x) && std::isfinite(scs_y) && std::isfinite(scs_z) &&
-                            (std::abs(scs_x) > 0.001 || std::abs(scs_z) > 0.001) &&
-                            std::abs(scs_x) < 2000000.0 && std::abs(scs_z) < 2000000.0) {
-                            out_data.pos_x = scs_x;
-                            out_data.pos_y = scs_y;
-                            out_data.pos_z = scs_z;
-                        }
                     }
 
                     float yaw = *reinterpret_cast<const float*>(raw + 0x78);
@@ -310,34 +349,53 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     out_data.flags = raw_flags;
                 }
 
-                // Read wear / damage metrics if present in telemetry shared buffer
-                float wear_eng = *reinterpret_cast<const float*>(raw + 0x24D);
-                float wear_trans = *reinterpret_cast<const float*>(raw + 0x251);
-                float wear_cab = *reinterpret_cast<const float*>(raw + 0x255);
-                float wear_chass = *reinterpret_cast<const float*>(raw + 0x259);
-                float wear_whl = *reinterpret_cast<const float*>(raw + 0x25D);
+                // Read wear / damage metrics from standard SCS SDK offsets (1036) or fallback 0x24D/0x5DC
+                float wear_eng = *reinterpret_cast<const float*>(raw + 1036);
+                float wear_trans = *reinterpret_cast<const float*>(raw + 1040);
+                float wear_cab = *reinterpret_cast<const float*>(raw + 1044);
+                float wear_chass = *reinterpret_cast<const float*>(raw + 1048);
+                float wear_whl = *reinterpret_cast<const float*>(raw + 1052);
                 float wear_trl = *reinterpret_cast<const float*>(raw + 0x3D);
 
-                // Fallback to standard SCS SDK offsets (0x5DC-0x5F0) if 0x24D is zero
                 if (wear_eng == 0.0f) {
-                    float a_eng = *reinterpret_cast<const float*>(raw + 0x5DC);
+                    float a_eng = *reinterpret_cast<const float*>(raw + 0x24D);
                     if (a_eng > 0.0f && a_eng <= 1.0f) wear_eng = a_eng;
+                    else {
+                        float b_eng = *reinterpret_cast<const float*>(raw + 0x5DC);
+                        if (b_eng > 0.0f && b_eng <= 1.0f) wear_eng = b_eng;
+                    }
                 }
                 if (wear_trans == 0.0f) {
-                    float a_trans = *reinterpret_cast<const float*>(raw + 0x5E0);
+                    float a_trans = *reinterpret_cast<const float*>(raw + 0x251);
                     if (a_trans > 0.0f && a_trans <= 1.0f) wear_trans = a_trans;
+                    else {
+                        float b_trans = *reinterpret_cast<const float*>(raw + 0x5E0);
+                        if (b_trans > 0.0f && b_trans <= 1.0f) wear_trans = b_trans;
+                    }
                 }
                 if (wear_cab == 0.0f) {
-                    float a_cab = *reinterpret_cast<const float*>(raw + 0x5E4);
+                    float a_cab = *reinterpret_cast<const float*>(raw + 0x255);
                     if (a_cab > 0.0f && a_cab <= 1.0f) wear_cab = a_cab;
+                    else {
+                        float b_cab = *reinterpret_cast<const float*>(raw + 0x5E4);
+                        if (b_cab > 0.0f && b_cab <= 1.0f) wear_cab = b_cab;
+                    }
                 }
                 if (wear_chass == 0.0f) {
-                    float a_chass = *reinterpret_cast<const float*>(raw + 0x5E8);
+                    float a_chass = *reinterpret_cast<const float*>(raw + 0x259);
                     if (a_chass > 0.0f && a_chass <= 1.0f) wear_chass = a_chass;
+                    else {
+                        float b_chass = *reinterpret_cast<const float*>(raw + 0x5E8);
+                        if (b_chass > 0.0f && b_chass <= 1.0f) wear_chass = b_chass;
+                    }
                 }
                 if (wear_whl == 0.0f) {
-                    float a_whl = *reinterpret_cast<const float*>(raw + 0x5EC);
+                    float a_whl = *reinterpret_cast<const float*>(raw + 0x25D);
                     if (a_whl > 0.0f && a_whl <= 1.0f) wear_whl = a_whl;
+                    else {
+                        float b_whl = *reinterpret_cast<const float*>(raw + 0x5EC);
+                        if (b_whl > 0.0f && b_whl <= 1.0f) wear_whl = b_whl;
+                    }
                 }
                 if (wear_trl == 0.0f) {
                     float a_trl = *reinterpret_cast<const float*>(raw + 0x5F0);
@@ -467,11 +525,19 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     bool is_ets2_process = (exe_str.find("eurotrucks2") != std::string::npos || exe_str.find("amtrucks") != std::string::npos);
 
     if (is_ets2_process) {
-        out_data.in_game = sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
+        out_data.in_game = has_shared_memory && sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
         out_data.connected = has_shared_memory;
     } else {
         out_data.in_game = true;
         out_data.connected = true;
+    }
+
+    static auto s_last_diag = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::seconds>(now_tp - s_last_diag).count() >= 5) {
+        s_last_diag = now_tp;
+        LogTelemetry("INFO", "Telemetry Diag: map=%s sdk=%d paused=%d in_game=%d pos=(%.1f, %.1f, %.1f) spd=%.1f km/h",
+                     m_map_name.c_str(), sdkActive ? 1 : 0, out_data.game_paused ? 1 : 0, out_data.in_game ? 1 : 0,
+                     out_data.pos_x, out_data.pos_y, out_data.pos_z, out_data.speed_kph);
     }
 
     return true;

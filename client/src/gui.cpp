@@ -445,71 +445,48 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         });
     }
 
-    // When game is paused (ESC menu or settings), immediately dismiss all overlays and release mouse
-    if (telemetry.game_paused) {
-        if (m_show_tab || m_show_chat || m_show_context_popup || m_show_report_modal ||
-            m_show_dispatcher_modal || m_show_admin_modal || m_show_history_modal ||
-            m_show_tag_modal || m_show_settings || m_cursor_mode) {
-            m_show_tab = false;
-            m_show_chat = false;
-            m_show_context_popup = false;
-            m_show_report_modal = false;
-            m_show_dispatcher_modal = false;
-            m_show_admin_modal = false;
-            m_show_history_modal = false;
-            m_show_tag_modal = false;
-            m_show_settings = false;
-            m_cursor_mode = false;
-            ImGui::GetIO().MouseDrawCursor = false;
-            ClipCursor(nullptr);
-            while (ShowCursor(FALSE) >= 0);
-        }
-    }
-
     render_watermark(net, telemetry);
 
-    // Only render 3D in-world elements when actively driving
+    // Render 3D in-world elements ONLY when actively in game and driving (not paused or in menu)
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
         render_nametags(net, telemetry);
         render_gps_dots(net, telemetry);
         render_voice_hud(net, telemetry);
     }
 
-    // Do NOT render TAB menu, Chat, or Modals during pause / ESC menu
-    if (!telemetry.game_paused) {
-        if (m_show_tab) {
-            render_tab_menu(net, telemetry);
-        }
+    // Always render TAB menu, Chat, and Modals when toggled open by the user
+    if (m_show_tab) {
+        render_tab_menu(net, telemetry);
+    }
 
-        if (m_show_context_popup) {
-            render_player_context_popup(net);
-        }
+    if (m_show_context_popup) {
+        render_player_context_popup(net);
+    }
 
-        if (m_show_report_modal) {
-            render_report_modal(net);
-        }
+    if (m_show_report_modal) {
+        render_report_modal(net);
+    }
 
-        if (m_show_dispatcher_modal) {
-            render_dispatcher_modal(net, telemetry);
-        }
+    if (m_show_dispatcher_modal) {
+        render_dispatcher_modal(net, telemetry);
+    }
 
-        if (m_show_admin_modal) {
-            render_admin_modal(net);
-        }
+    if (m_show_admin_modal) {
+        render_admin_modal(net);
+    }
 
-        if (m_show_history_modal) {
-            render_history_modal(net);
-        }
+    if (m_show_history_modal) {
+        render_history_modal(net);
+    }
 
-        if (m_show_tag_modal) {
-            render_tag_modal(net);
-        }
+    if (m_show_tag_modal) {
+        render_tag_modal(net);
+    }
 
-        render_chat_window(net);
+    render_chat_window(net);
 
-        if (m_show_settings) {
-            render_settings_window(net);
-        }
+    if (m_show_settings) {
+        render_settings_window(net);
     }
 }
 

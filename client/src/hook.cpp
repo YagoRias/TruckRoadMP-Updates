@@ -134,7 +134,6 @@ static void TriggerChatOpen(int channel) {
     }
     s_last_chat_toggle_time = now;
 
-    if (g_telemetry_data.game_paused) return;
     if (g_gui.is_chat_open() || g_gui.is_tab_open() || g_gui.is_modal_open()) return;
 
     g_gui.set_chat_channel(channel);
@@ -271,7 +270,7 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
                 // Instantly open Chat on key-down and swallow from ETS2 so trailer does not detach!
-                if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
+                if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                     if (vkey == 'T' || scan == 0x14) {
                         TriggerChatOpen(0);
                     } else {
@@ -321,7 +320,7 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 }
             }
 
-            if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
+            if (g_initialized && g_gui.is_cursor_mode()) {
                 // UI / Cursor mode: Read deltas, update ImGui cursor, and zero out deltas to ETS2
                 LONG dx = raw->data.mouse.lLastX;
                 LONG dy = raw->data.mouse.lLastY;
@@ -392,7 +391,7 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     }
                 }
 
-                if (g_initialized && !g_telemetry_data.game_paused && g_gui.is_cursor_mode()) {
+                if (g_initialized && g_gui.is_cursor_mode()) {
                     LONG dx = pri->data.mouse.lLastX;
                     LONG dy = pri->data.mouse.lLastY;
                     s_cursor_x = std::clamp(s_cursor_x + static_cast<float>(dx), 0.0f, max_w);
@@ -425,7 +424,7 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     pri->data.keyboard.MakeCode = 0;
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
                 } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
-                    if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
+                    if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                         if (vkey == 'T' || scan == 0x14) {
                             TriggerChatOpen(0);
                         } else {
@@ -859,20 +858,20 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
     if (is_driving && !s_was_driving) {
         s_was_driving = true;
-        s_cam_pulses_remaining = 8; // 8 pulses spaced 400ms apart across ~3.2 seconds
-        s_last_cam_pulse_time = std::chrono::steady_clock::now();
+        s_cam_pulses_remaining = 8; // 8 pulses spaced 350ms apart
+        s_last_cam_pulse_time = std::chrono::steady_clock::now() - std::chrono::milliseconds(500); // Trigger first pulse immediately!
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         HookLog("Entered active drive mode: Beginning Camera 1 (Interior Cabin) auto-transition sequence...");
     } else if (!is_driving) {
         s_was_driving = false;
     }
 
-    // Release held camera key after 60ms so ETS2 DirectInput8 / RawInput register the key press
+    // Release held camera key after 75ms so ETS2 DirectInput8 / RawInput register the key press
     if (s_cam_key_is_down) {
         auto now_cam = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_cam_key_down_time).count() >= 60) {
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_cam_key_down_time).count() >= 75) {
             s_cam_key_is_down = false;
-            // Send Key Up for Top row '1' (scan 0x02) and Numpad '1' (scan 0x4F)
+            // Send Key Up for Top row '1' (scan 0x02) and VK '1'
             INPUT inputs_up[2] = {};
             inputs_up[0].type = INPUT_KEYBOARD;
             inputs_up[0].ki.wVk = '1';
@@ -880,9 +879,9 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             inputs_up[0].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
 
             inputs_up[1].type = INPUT_KEYBOARD;
-            inputs_up[1].ki.wVk = VK_NUMPAD1;
-            inputs_up[1].ki.wScan = 0x4F;
-            inputs_up[1].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+            inputs_up[1].ki.wVk = '1';
+            inputs_up[1].ki.wScan = 0x02;
+            inputs_up[1].ki.dwFlags = KEYEVENTF_KEYUP;
 
             SendInput(2, inputs_up, sizeof(INPUT));
             if (g_hwnd) {
@@ -894,13 +893,13 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     // Dispatch next camera pulse if remaining
     if (s_cam_pulses_remaining > 0 && !s_cam_key_is_down) {
         auto now_cam = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_last_cam_pulse_time).count() >= 400) {
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_last_cam_pulse_time).count() >= 350) {
             s_last_cam_pulse_time = now_cam;
             s_cam_pulses_remaining--;
             s_cam_key_is_down = true;
             s_cam_key_down_time = now_cam;
 
-            // Send Key Down for Top row '1' (scan 0x02) and Numpad '1' (scan 0x4F)
+            // Send Key Down for Top row '1' (scan 0x02) and VK '1'
             INPUT inputs_down[2] = {};
             inputs_down[0].type = INPUT_KEYBOARD;
             inputs_down[0].ki.wVk = '1';
@@ -908,9 +907,9 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             inputs_down[0].ki.dwFlags = KEYEVENTF_SCANCODE;
 
             inputs_down[1].type = INPUT_KEYBOARD;
-            inputs_down[1].ki.wVk = VK_NUMPAD1;
-            inputs_down[1].ki.wScan = 0x4F;
-            inputs_down[1].ki.dwFlags = KEYEVENTF_SCANCODE;
+            inputs_down[1].ki.wVk = '1';
+            inputs_down[1].ki.wScan = 0x02;
+            inputs_down[1].ki.dwFlags = 0;
 
             SendInput(2, inputs_down, sizeof(INPUT));
             if (g_hwnd) {
@@ -958,7 +957,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
         ImGuiIO& io = ImGui::GetIO();
         static bool s_last_cursor_active = false;
-        bool cursor_active = !g_telemetry_data.game_paused && g_gui.is_cursor_mode();
+        bool cursor_active = g_gui.is_cursor_mode();
 
         if (cursor_active != s_last_cursor_active) {
             s_last_cursor_active = cursor_active;
@@ -1022,7 +1021,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             s_last_tab_down = tab_down;
 
             // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
-            if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open() && !g_telemetry_data.game_paused) {
+            if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                 if (t_down && !s_last_t_down) {
                     TriggerChatOpen(0);
                 } else if (y_down && !s_last_y_down) {

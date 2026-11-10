@@ -509,6 +509,22 @@ bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
         }
     }
 
+    // Check if TruckRoadClient.dll is already loaded in target process to prevent duplicate injection
+    HMODULE hMods[1024];
+    DWORD cbNeeded = 0;
+    if (EnumProcessModules(hProcess, hMods, sizeof(hMods), &cbNeeded)) {
+        for (unsigned int i = 0; i < (cbNeeded / sizeof(HMODULE)); i++) {
+            wchar_t modName[MAX_PATH];
+            if (GetModuleBaseNameW(hProcess, hMods[i], modName, sizeof(modName) / sizeof(wchar_t))) {
+                if (_wcsicmp(modName, L"TruckRoadClient.dll") == 0) {
+                    HelperLog(L"[Launcher] TruckRoadClient.dll is ALREADY loaded in target process (PID: " + std::to_wstring(pid) + L"). Skipping duplicate injection.");
+                    CloseHandle(hProcess);
+                    return true;
+                }
+            }
+        }
+    }
+
     bool ok = InjectDllIntoProcess(hProcess, cfg.dllPath);
     CloseHandle(hProcess);
 

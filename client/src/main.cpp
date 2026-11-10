@@ -113,18 +113,37 @@ DWORD WINAPI MainThread(LPVOID lpParam) {
     return 0;
 }
 
+static HANDLE g_singleton_mutex = NULL;
+
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     switch (ul_reason_for_call) {
-    case DLL_PROCESS_ATTACH:
+    case DLL_PROCESS_ATTACH: {
+        char mutex_name[64];
+        snprintf(mutex_name, sizeof(mutex_name), "TruckRoadClient_Singleton_PID_%lu", GetCurrentProcessId());
+        g_singleton_mutex = CreateMutexA(NULL, TRUE, mutex_name);
+        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            LogClient("[Client] DllMain: Duplicate injection detected! Another instance is already running in PID " + std::to_string(GetCurrentProcessId()) + ". Aborting secondary instance.");
+            if (g_singleton_mutex) {
+                CloseHandle(g_singleton_mutex);
+                g_singleton_mutex = NULL;
+            }
+            return TRUE;
+        }
+
         g_module = hModule;
         DisableThreadLibraryCalls(hModule);
         SetUnhandledExceptionFilter(TruckRoadCrashHandler);
         LogClient("[Client] DllMain: DLL_PROCESS_ATTACH - Module loaded successfully (Crash Guard active)!");
         CreateThread(nullptr, 0, MainThread, hModule, 0, nullptr);
         break;
+    }
 
     case DLL_PROCESS_DETACH:
         LogClient("[Client] DllMain: DLL_PROCESS_DETACH - Unloading module");
+        if (g_singleton_mutex) {
+            CloseHandle(g_singleton_mutex);
+            g_singleton_mutex = NULL;
+        }
         if (!lpReserved) {
             TruckRoad::DirectXHook::uninstall();
         }
