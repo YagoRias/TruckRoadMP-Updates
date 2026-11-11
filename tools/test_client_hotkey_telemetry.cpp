@@ -3,9 +3,11 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <thread>
 #include <windows.h>
 #include "../client/include/telemetry.hpp"
 #include "../client/include/sii_injector.hpp"
+#include "../client/include/console_command.hpp"
 
 using namespace TruckRoad;
 
@@ -525,6 +527,54 @@ void test_rawinput_tab_and_chat_swallowing() {
     std::cout << "  -> RawInput TAB and T/Y swallowed to protect trailer, Camera 1 passed unimpeded [OK]" << std::endl;
 }
 
+// ---------------------------------------------------------------------------
+// 9. Console Command Queue Thread Safety
+//
+// The game's console engine is not thread safe: the environment sync used to call it
+// straight from the network thread, which crashed the game with an ACCESS_VIOLATION.
+// The commands are queued now and drained on the game's main thread. This test verifies
+// that the queue itself is safe to use from several producer threads and that the main
+// thread drains exactly what was queued.
+// ---------------------------------------------------------------------------
+void test_console_command_queue_is_thread_safe() {
+    std::cout << "[Test 9] Testing console command queue (network thread -> main thread)..." << std::endl;
+
+    ConsoleCommand& console = ConsoleCommand::get();
+
+    const size_t kProducers = 4;
+    const size_t kPerProducer = 8;
+    const size_t kTotal = kProducers * kPerProducer;
+
+    std::vector<std::thread> producers;
+    producers.reserve(kProducers);
+    for (size_t t = 0; t < kProducers; ++t) {
+        producers.emplace_back([t, kPerProducer]() {
+            for (size_t i = 0; i < kPerProducer; ++i) {
+                char cmd[64];
+                snprintf(cmd, sizeof(cmd), "g_set_time %u %u",
+                         static_cast<unsigned>((t * kPerProducer + i) % 24),
+                         static_cast<unsigned>(i % 60));
+                ConsoleCommand::get().enqueue(cmd);
+            }
+        });
+    }
+    for (std::thread& th : producers) th.join();
+
+    assert(console.pending_count() == kTotal && "queued console commands were lost!");
+    assert(console.processed_count() == 0 && "commands were executed before the main thread drained them!");
+
+    const size_t before = console.processed_count();
+    while (console.pending_count() > 0) {
+        console.process_pending();
+    }
+
+    assert(console.pending_count() == 0 && "console command queue was not drained!");
+    assert(console.processed_count() - before == kTotal && "queued console commands were not processed!");
+
+    std::cout << "  -> " << kTotal << " console commands queued from " << kProducers
+              << " threads and drained on the main thread [OK]" << std::endl;
+}
+
 int main() {
     std::cout << "============================================================" << std::endl;
     std::cout << "  RUNNING C++ EMPIRICAL HOTKEY & TELEMETRY VERIFICATION    " << std::endl;
@@ -539,9 +589,10 @@ int main() {
     test_chat_toggle_and_character_swallow();
     test_camera1_session_state_transition();
     test_rawinput_tab_and_chat_swallowing();
+    test_console_command_queue_is_thread_safe();
 
     std::cout << "============================================================" << std::endl;
-    std::cout << "      ALL 8 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!    " << std::endl;
+    std::cout << "      ALL 9 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!    " << std::endl;
     std::cout << "============================================================" << std::endl;
     return 0;
 }

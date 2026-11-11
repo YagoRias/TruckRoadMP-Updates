@@ -87,12 +87,12 @@ bool TelemetryReader::initialize() {
     }
 
     const char* possible_names[] = {
-        "SCSTelemetrySharedv4_eut2",
-        "Local\\SCSTelemetrySharedv4_eut2",
-        "SCSTelemetrySharedv4_ats",
-        "Local\\SCSTelemetrySharedv4_ats",
-        "SCSTelemetrySharedv4",
         "Local\\SCSTelemetrySharedv4",
+        "SCSTelemetrySharedv4",
+        "Local\\SCSTelemetrySharedv4_eut2",
+        "SCSTelemetrySharedv4_eut2",
+        "Local\\SCSTelemetrySharedv4_ats",
+        "SCSTelemetrySharedv4_ats",
         "Local\\SCSTelemetry",
         "SCSTelemetry",
         "Local\\SimTelemetryETS2",
@@ -442,7 +442,8 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                 }
 
                 // Check if we received non-zero real coordinates
-                if (sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001)) {
+                bool has_real_coords = (has_scs_coords || has_v4_coords) && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
+                if (has_real_coords || (sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001))) {
                     has_shared_memory = true;
                     out_data.in_game = true;
                     m_virtual_x = out_data.pos_x;
@@ -537,7 +538,7 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     bool is_ets2_process = (exe_str.find("eurotrucks2") != std::string::npos || exe_str.find("amtrucks") != std::string::npos);
 
     if (is_ets2_process) {
-        out_data.in_game = has_shared_memory && sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
+        out_data.in_game = has_shared_memory && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
         out_data.connected = has_shared_memory;
     } else {
         out_data.in_game = true;

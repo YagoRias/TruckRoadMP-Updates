@@ -6,6 +6,7 @@
 #include "vehicle_manager.hpp"
 #include "voice_chat.hpp"
 #include "dynamic_scanner.hpp"
+#include "console_command.hpp"
 
 #include "MinHook.h"
 #include "imgui.h"
@@ -157,12 +158,12 @@ static void ReleaseHotkey(int slot) {
 
 static void TriggerTabToggle() {
     auto now = std::chrono::steady_clock::now();
-    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_tab_toggle_time).count() < 280) {
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_tab_toggle_time).count() < 250) {
         return; // Debounce to prevent cancellation across multiple input layers
     }
     s_last_tab_toggle_time = now;
 
-    if (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput) {
+    if (g_gui.is_chat_open()) {
         return;
     }
 
@@ -173,14 +174,16 @@ static void TriggerTabToggle() {
         ImGui::GetIO().MouseDrawCursor = false;
         ClipCursor(nullptr);
         while (ShowCursor(FALSE) >= 0);
+        HookLog("[Input] TriggerTabToggle: TAB menu closed.");
     } else {
         g_gui.set_tab_open(true);
+        HookLog("[Input] TriggerTabToggle: TAB menu opened.");
     }
 }
 
 static void TriggerChatOpen(int channel) {
     auto now = std::chrono::steady_clock::now();
-    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_chat_toggle_time).count() < 280) {
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_chat_toggle_time).count() < 250) {
         return; // Debounce
     }
     s_last_chat_toggle_time = now;
@@ -195,6 +198,7 @@ static void TriggerChatOpen(int channel) {
     ImGui::GetIO().MouseDrawCursor = true;
     ReleaseCapture();
     s_swallow_chat_char_until = now + std::chrono::milliseconds(200);
+    HookLog("[Input] TriggerChatOpen: Chat opened on channel " + std::to_string(channel));
 }
 
 static void TriggerEscapeClose() {
@@ -329,8 +333,10 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 // Instantly open Chat on key-down and swallow from ETS2 so trailer does not detach!
                 int chat_slot = (vkey == 'Y' || scan == 0x15) ? HK_CHAT_GLOBAL : HK_CHAT_LOCAL;
                 if (is_key_down) {
-                    if (PressHotkey(chat_slot) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                        TriggerChatOpen(chat_slot == HK_CHAT_GLOBAL ? 1 : 0);
+                    if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        if (PressHotkey(chat_slot)) {
+                            TriggerChatOpen(chat_slot == HK_CHAT_GLOBAL ? 1 : 0);
+                        }
                     }
                 } else {
                     ReleaseHotkey(chat_slot);
@@ -611,15 +617,19 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 }
                 return true;
             } else if (wParam == 'T' || wParam == 't') {
-                if (first_press && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    TriggerChatOpen(0);
-                    return true;
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    if (first_press) {
+                        TriggerChatOpen(0);
+                    }
                 }
+                return true;
             } else if (wParam == 'Y' || wParam == 'y') {
-                if (first_press && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    TriggerChatOpen(1);
-                    return true;
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    if (first_press) {
+                        TriggerChatOpen(1);
+                    }
                 }
+                return true;
             } else if (wParam == VK_ESCAPE) {
                 if (first_press && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                     TriggerEscapeClose();
@@ -924,28 +934,33 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         CreateRenderTarget(pSwapChain);
     }
 
+    // 0. Execute the console commands that were queued by the network thread.
+    //    The game's console engine is NOT thread safe, so every console command has to be
+    //    issued from the game's main/render thread - the Present hook runs on that thread.
+    ConsoleCommand::get().process_pending();
+
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
 
     // Deterministic Auto-switch to Interior Cabin Camera (Camera 1) upon transitioning into active drive mode
-    static bool s_was_driving = false;
+    static bool s_has_entered_session = false;
     static int s_cam_pulses_remaining = 0;
     static auto s_last_cam_pulse_time = std::chrono::steady_clock::now();
     static bool s_cam_key_is_down = false;
     static auto s_cam_key_down_time = std::chrono::steady_clock::now();
     static auto s_ghost_until = std::chrono::steady_clock::now();
 
-    bool is_driving = g_telemetry_data.in_game && !g_telemetry_data.game_paused &&
-                      (std::abs(g_telemetry_data.pos_x) > 0.1 || std::abs(g_telemetry_data.pos_z) > 0.1);
+    bool is_in_game_world = g_telemetry_data.in_game &&
+                            (std::abs(g_telemetry_data.pos_x) > 0.1 || std::abs(g_telemetry_data.pos_z) > 0.1);
 
-    if (is_driving && !s_was_driving) {
-        s_was_driving = true;
-        s_cam_pulses_remaining = 8; // 8 pulses spaced 350ms apart
+    if (!is_in_game_world) {
+        s_has_entered_session = false;
+    } else if (!g_telemetry_data.game_paused && !s_has_entered_session) {
+        s_has_entered_session = true;
+        s_cam_pulses_remaining = 16; // 16 pulses spaced 350ms apart (~5.6 seconds of coverage)
         s_last_cam_pulse_time = std::chrono::steady_clock::now() - std::chrono::milliseconds(500); // Trigger first pulse immediately!
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        HookLog("Entered active drive mode: Beginning Camera 1 (Interior Cabin) auto-transition sequence...");
-    } else if (!is_driving) {
-        s_was_driving = false;
+        HookLog("Entered active drive mode: Beginning Camera 1 (Interior Cabin) auto-transition sequence (16 pulses)...");
     }
 
     // Release held camera key after 75ms so ETS2 DirectInput8 / RawInput register the key press
@@ -953,19 +968,14 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         auto now_cam = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_cam_key_down_time).count() >= 75) {
             s_cam_key_is_down = false;
-            // Send Key Up for Top row '1' (scan 0x02) and VK '1'
-            INPUT inputs_up[2] = {};
-            inputs_up[0].type = INPUT_KEYBOARD;
-            inputs_up[0].ki.wVk = '1';
-            inputs_up[0].ki.wScan = 0x02;
-            inputs_up[0].ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+            // Send Key Up for Top row '1' (scan 0x02)
+            INPUT input_up = {};
+            input_up.type = INPUT_KEYBOARD;
+            input_up.ki.wVk = '1';
+            input_up.ki.wScan = 0x02;
+            input_up.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+            SendInput(1, &input_up, sizeof(INPUT));
 
-            inputs_up[1].type = INPUT_KEYBOARD;
-            inputs_up[1].ki.wVk = '1';
-            inputs_up[1].ki.wScan = 0x02;
-            inputs_up[1].ki.dwFlags = KEYEVENTF_KEYUP;
-
-            SendInput(2, inputs_up, sizeof(INPUT));
             if (g_hwnd) {
                 PostMessage(g_hwnd, WM_KEYUP, '1', 0xC0020001);
             }
@@ -981,19 +991,14 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             s_cam_key_is_down = true;
             s_cam_key_down_time = now_cam;
 
-            // Send Key Down for Top row '1' (scan 0x02) and VK '1'
-            INPUT inputs_down[2] = {};
-            inputs_down[0].type = INPUT_KEYBOARD;
-            inputs_down[0].ki.wVk = '1';
-            inputs_down[0].ki.wScan = 0x02;
-            inputs_down[0].ki.dwFlags = KEYEVENTF_SCANCODE;
+            // Send Key Down for Top row '1' (scan 0x02)
+            INPUT input_down = {};
+            input_down.type = INPUT_KEYBOARD;
+            input_down.ki.wVk = '1';
+            input_down.ki.wScan = 0x02;
+            input_down.ki.dwFlags = KEYEVENTF_SCANCODE;
+            SendInput(1, &input_down, sizeof(INPUT));
 
-            inputs_down[1].type = INPUT_KEYBOARD;
-            inputs_down[1].ki.wVk = '1';
-            inputs_down[1].ki.wScan = 0x02;
-            inputs_down[1].ki.dwFlags = 0;
-
-            SendInput(2, inputs_down, sizeof(INPUT));
             if (g_hwnd) {
                 PostMessage(g_hwnd, WM_KEYDOWN, '1', 0x00020001);
             }
@@ -1104,15 +1109,19 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
             // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
             if (t_down) {
-                if (PressHotkey(HK_CHAT_LOCAL) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    TriggerChatOpen(0);
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    if (PressHotkey(HK_CHAT_LOCAL)) {
+                        TriggerChatOpen(0);
+                    }
                 }
             } else {
                 ReleaseHotkey(HK_CHAT_LOCAL);
             }
             if (y_down) {
-                if (PressHotkey(HK_CHAT_GLOBAL) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    TriggerChatOpen(1);
+                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                    if (PressHotkey(HK_CHAT_GLOBAL)) {
+                        TriggerChatOpen(1);
+                    }
                 }
             } else {
                 ReleaseHotkey(HK_CHAT_GLOBAL);

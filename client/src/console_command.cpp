@@ -13,23 +13,44 @@ namespace TruckRoad {
 
 namespace {
 
-// Signature of the game's console command executor.
+// The game's console command dispatcher.
 //
-//   executor(void** out, const char* command, uint32_t flag, void* context)
+//   int __fastcall ets2_exec_cmd(const void* cmd_holder, int queue_id);
 //
-// The executor parses the command line, resolves the command name against the game's
-// command table and finally invokes the command's virtual handler. The `context`
-// argument is the address of a global console context inside the game image.
+// RCX points to the command string holder, EDX is the queue id (-1 executes the command
+// immediately, any other value queues it for later processing). EAX returns -2
+// (0xFFFFFFFE) when the command was handled and -3 (0xFFFFFFFD) when the command name is
+// unknown to the game.
 //
-// The pattern is taken from the prologue of the executor, which is stable across game
-// builds while the surrounding helpers change.
-const char* kExecutorPattern =
-    "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B D9 49 8B F1";
+// The string holder uses the game's MSVC std::string layout:
+//
+//   +0x00  const char* data      (points at the characters)
+//   +0x08  char        pad[8]    (16 byte small string buffer in front of it)
+//   +0x10  size_t      size
+//   +0x18  size_t      capacity
+//
+// The client is built against a different STL, so the holder is assembled by hand instead
+// of handing a std::string to the game.
+//
+// The dispatcher MUST be called from the game's main/render thread: the command handlers
+// (g_set_time, g_set_weather, ...) operate on the world and render state directly.
+const char* kExecCmdPattern =
+    "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF 48 81 EC 00 0D 00 00";
 
-// The console context global is referenced by the caller of the executor with
-//   4C 8D 0D <disp32>(%rip), %r9
-// followed by the call to the executor. We look for that instruction sequence and
-// recompute the global address from the displacement.
+// Return code of the dispatcher for an unknown command name.
+constexpr int kResultUnknownCommand = -3;  // 0xFFFFFFFD
+
+// Maximum length of a console command that is handed to the game.
+constexpr size_t kMaxCommandLength = 256;
+
+// MSVC std::string layout as used by the game.
+struct GameString {
+    const char* data;      // +0x00
+    char        pad[8];    // +0x08
+    uint64_t    size;      // +0x10
+    uint64_t    capacity;  // +0x18
+};
+static_assert(sizeof(GameString) == 0x20, "unexpected GameString layout");
 
 std::string ToHex(uintptr_t value) {
     char buf[32] = { 0 };
@@ -79,66 +100,66 @@ bool ConsoleCommand::scan_and_bind() {
         return false;
     }
 
-    // 1) Locate the console command executor.
-    uintptr_t exec = Scanner::FindPattern(game, kExecutorPattern);
-    if (!exec) {
-        m_bind_error = "executor pattern not found";
+    MODULEINFO info{};
+    if (!GetModuleInformation(GetCurrentProcess(), game, &info, sizeof(info))) {
+        m_bind_error = "module info unavailable";
         return false;
     }
+    m_game_base = reinterpret_cast<uintptr_t>(info.lpBaseOfDll);
+    m_game_end = m_game_base + info.SizeOfImage;
 
-    // 2) Locate the console context global. The caller of the executor loads the
-    //    global's address into the 5th argument right before the call, so we look for
-    //    that LEA and resolve the displacement ourselves.
-    uintptr_t ctx = 0;
-    {
-        // The executor is referenced by a direct CALL from its single caller. Instead of
-        // scanning the whole image again, we search the image for the LEA that precedes
-        // a CALL to the executor.
-        MODULEINFO info{};
-        if (!GetModuleInformation(GetCurrentProcess(), game, &info, sizeof(info))) {
-            m_bind_error = "module info unavailable";
-            return false;
-        }
-        const uint8_t* base = reinterpret_cast<const uint8_t*>(info.lpBaseOfDll);
-        const size_t size = info.SizeOfImage;
-        m_game_base = reinterpret_cast<uintptr_t>(info.lpBaseOfDll);
-        m_game_end = m_game_base + size;
-
-        // E8 <rel32> -> call executor
-        for (size_t off = 0; off + 5 < size; ++off) {
-            if (base[off] != 0xE8) continue;
-            int32_t disp = *(int32_t*)(base + off + 1);
-            uintptr_t target = reinterpret_cast<uintptr_t>(base + off) + 5 + disp;
-            if (target != exec) continue;
-
-            // Walk backwards a few bytes to find the LEA that loads the context global.
-            // The sequence is: 4C 8D 0D <disp32>  44 89 C3  48 8B D6  E8 <rel32>
-            // The LEA is 7 bytes long, so it has to end before the call opcode; the
-            // closest LEA in front of the call is the one holding the context.
-            for (size_t back = 7; back < 32; ++back) {
-                size_t p = off - back;
-                if (p + 7 > off || p + 7 > size) continue;
-                if (base[p] != 0x4C || base[p + 1] != 0x8D || base[p + 2] != 0x0D) continue;
-                int32_t ctx_disp = *(int32_t*)(base + p + 3);
-                uintptr_t ctx_addr = reinterpret_cast<uintptr_t>(base + p + 7) + ctx_disp;
-                ctx = ctx_addr;
-                break;
-            }
-            if (ctx) break;
-        }
+    // Locate the dispatcher by its prologue. The signature is unique in the game image.
+    uintptr_t exec = Scanner::FindPattern(game, kExecCmdPattern);
+    if (!exec) {
+        m_bind_error = "console command dispatcher pattern not found";
+        return false;
     }
-
-    if (!ctx) {
-        m_bind_error = "console context global not found";
+    if (exec < m_game_base || exec >= m_game_end) {
+        m_bind_error = "console command dispatcher outside the game image";
         return false;
     }
 
     m_executor = exec;
-    m_context = ctx;
     m_bind_error.clear();
-    log("Console command dispatcher bound (executor=" + ToHex(exec) +
-        ", context=" + ToHex(ctx) + ").");
+    log("Console command dispatcher bound (ets2_exec_cmd=" + ToHex(exec) + ").");
     return true;
+}
+
+void ConsoleCommand::enqueue(const std::string& command) {
+    if (command.empty()) return;
+
+    std::lock_guard<std::mutex> lock(m_queue_mutex);
+    // The queue only carries the latest environment state, so an unbounded growth is not
+    // needed - the oldest entry is dropped instead.
+    if (m_pending.size() >= 64) {
+        m_pending.pop_front();
+    }
+    m_pending.push_back(command);
+}
+
+void ConsoleCommand::process_pending() {
+    std::string command;
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        if (m_pending.empty()) return;
+        command = std::move(m_pending.front());
+        m_pending.pop_front();
+    }
+
+    if (m_executor == 0) {
+        initialize();
+        if (m_executor == 0) {
+            log("Console command dispatcher unavailable - dropping queued command: " + command);
+            m_processed_count.fetch_add(1);
+            return;
+        }
+    }
+
+    // This runs on the game's main/render thread, which is the only thread the game's
+    // console engine may be called from. Exactly 1 command per frame is executed to
+    // prevent flooding the engine.
+    m_processed_count.fetch_add(1);
+    execute(command);
 }
 
 bool ConsoleCommand::execute(const std::string& command) {
@@ -147,38 +168,42 @@ bool ConsoleCommand::execute(const std::string& command) {
     }
     if (m_executor == 0) return false;
 
-    using ExecutorFn = void(__fastcall*)(void**, const char*, uint32_t, void*);
-    ExecutorFn fn = reinterpret_cast<ExecutorFn>(m_executor);
+    if (command.empty() || command.size() >= kMaxCommandLength) {
+        log("Console command rejected (empty or too long): " + command);
+        return false;
+    }
 
-    void* result = nullptr;
+    using ExecCmdFn = int(__fastcall*)(const void*, int);
+    ExecCmdFn fn = reinterpret_cast<ExecCmdFn>(m_executor);
+
+    // The command text has to stay alive for the duration of the call. A thread local
+    // buffer keeps the pointer valid for the whole call without touching the heap.
+    static thread_local char s_command_text[kMaxCommandLength];
+
+    const size_t length = command.size();
+    std::memcpy(s_command_text, command.c_str(), length);
+    s_command_text[length] = '\0';
+
+    GameString holder{};
+    holder.data = s_command_text;
+    holder.size = length;
+    holder.capacity = length;
+
+    int result = 0;
     try {
-        fn(&result, command.c_str(), 0, reinterpret_cast<void*>(m_context));
+        // queue id -1 -> execute the command right away.
+        result = fn(&holder, -1);
     } catch (...) {
         log("Console command execution raised an exception: " + command);
         return false;
     }
 
-    if (result) {
-        // The command object is owned by the game; release it through its vtable.
-        // The vtable slot is only a best guess, so it is validated against the game
-        // image before it is called: a wrong slot would crash the game, which is far
-        // worse than leaking one small object per command.
-        using ReleaseFn = void(__fastcall*)(void*);
-        void** vtable = *reinterpret_cast<void***>(result);
-        uintptr_t slot = reinterpret_cast<uintptr_t>(vtable[1]);
-        bool sane = m_game_end > m_game_base &&
-                    reinterpret_cast<uintptr_t>(vtable) >= m_game_base &&
-                    reinterpret_cast<uintptr_t>(vtable) < m_game_end &&
-                    slot >= m_game_base && slot < m_game_end;
-        if (sane) {
-            try {
-                ReleaseFn release = reinterpret_cast<ReleaseFn>(slot);
-                release(result);
-            } catch (...) {}
-        } else {
-            log("Console command object left unreleased (unexpected vtable).");
-        }
+    if (result == kResultUnknownCommand) {
+        log("Console command rejected by the game (unknown command): " + command);
+        return false;
     }
+
+    log("Console command executed: " + command + " (rc=" + std::to_string(result) + ")");
     return true;
 }
 

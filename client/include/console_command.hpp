@@ -1,6 +1,9 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 #include <string>
 
 namespace TruckRoad {
@@ -12,6 +15,12 @@ namespace TruckRoad {
 /// they cannot be applied through `config.cfg` - the game only executes `uset` lines from
 /// there. Applying the server-authoritative environment therefore requires calling the
 /// game's own console command dispatcher from inside the process.
+///
+/// THREAD SAFETY - IMPORTANT:
+/// The game's console engine is NOT thread safe. The command handlers touch the world and
+/// render state directly, so calling the dispatcher from the network thread crashes the game
+/// with an ACCESS_VIOLATION (0xC0000005). Commands are therefore QUEUED from any thread and
+/// executed from the game's main/render thread only (the DX11 Present hook does that).
 ///
 /// The dispatcher is located at runtime with a byte-pattern scan, so a game update that
 /// moves the function does not break the mod: the scan simply fails and the feature
@@ -29,12 +38,28 @@ public:
     /// True when the dispatcher was found and commands can be executed.
     bool is_available() const { return m_executor != 0; }
 
-    /// Runs a console command (e.g. "g_set_weather 1 f"). Returns false when the
-    /// dispatcher is unavailable or the command was rejected by the game.
+    /// Queues a console command for execution on the game's main thread.
+    /// Thread safe - may be called from the network thread.
+    void enqueue(const std::string& command);
+
+    /// Executes the queued commands. MUST be called from the game's main/render thread,
+    /// otherwise the game crashes.
+    void process_pending();
+
+    /// Runs a console command immediately. MAIN THREAD ONLY.
     bool execute(const std::string& command);
 
     /// Human readable reason why the dispatcher could not be bound (empty when available).
     const std::string& bind_error() const { return m_bind_error; }
+
+    /// Number of commands that are waiting to be executed on the main thread.
+    size_t pending_count() const {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        return m_pending.size();
+    }
+
+    /// Number of commands that were handed to the dispatcher.
+    size_t processed_count() const { return m_processed_count.load(); }
 
 private:
     ConsoleCommand() = default;
@@ -43,11 +68,14 @@ private:
     bool scan_and_bind();
     void log(const std::string& msg) const;
 
-    uintptr_t m_executor = 0;   // game console command executor
-    uintptr_t m_context = 0;    // global console context pointer used by the executor
+    uintptr_t m_executor = 0;   // game's console command dispatcher (ets2_exec_cmd)
     uintptr_t m_game_base = 0;  // base address of the game image (for pointer validation)
     uintptr_t m_game_end = 0;   // end address of the game image
     std::string m_bind_error;
+
+    mutable std::mutex m_queue_mutex;
+    std::deque<std::string> m_pending;
+    std::atomic<size_t> m_processed_count{0};
 };
 
 } // namespace TruckRoad

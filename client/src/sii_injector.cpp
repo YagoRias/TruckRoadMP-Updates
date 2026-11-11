@@ -481,42 +481,53 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
     // `g_set_weather` only has an effect while the rain probability is above 0.
     float bad_weather_factor = (prism_weather == 1) ? (std::max)(0.01f, rain) : 0.0f;
 
-    // 1. Apply the environment to the RUNNING game through its own console.
+    // 1. Queue the environment for the RUNNING game through its own console.
     //
     // `g_set_time` and `g_set_weather` are console COMMANDS, not configuration variables.
     // config.cfg only ever executes `uset` lines, so the environment cannot be applied
     // through a config file - the game's console command dispatcher has to be called from
-    // inside the process. That is what happens here.
+    // inside the process.
+    //
+    // This function runs on the NETWORK thread, and the game's console engine is not thread
+    // safe - calling it here crashes the game with an ACCESS_VIOLATION. The commands are
+    // therefore only QUEUED here; the DX11 Present hook drains the queue on the game's
+    // main/render thread, which is the only thread the console engine may be called from.
     //
     // The clock is only advanced, never rewound, so the command is only issued when the
     // local clock actually differs from the server clock.
     {
         ConsoleCommand& console = ConsoleCommand::get();
-        console.initialize();
 
-        if (console.is_available()) {
-            bool time_differs = true;
-            {
-                std::lock_guard<std::mutex> lock(m_clock_mutex);
-                if (m_local_time_valid) {
-                    uint32_t local_total = (m_local_hours * 60 + m_local_minutes) % 1440;
-                    uint32_t server_total = (hours * 60 + mins) % 1440;
-                    uint32_t diff = (server_total + 1440 - local_total) % 1440;
-                    time_differs = (diff > 1 && diff < 1439);
-                }
-            }
+        static uint32_t s_last_enqueued_minutes = 0xFFFFFFFF;
+        static auto s_last_time_enqueue_tp = std::chrono::steady_clock::time_point{};
+        auto now_tp = std::chrono::steady_clock::now();
 
-            if (time_differs) {
-                char cmd[64];
-                snprintf(cmd, sizeof(cmd), "g_set_time %u %u", hours, mins);
-                console.execute(cmd);
+        bool time_differs = true;
+        {
+            std::lock_guard<std::mutex> lock(m_clock_mutex);
+            if (m_local_time_valid) {
+                uint32_t local_total = (m_local_hours * 60 + m_local_minutes) % 1440;
+                uint32_t server_total = (hours * 60 + mins) % 1440;
+                uint32_t diff = (server_total + 1440 - local_total) % 1440;
+                time_differs = (diff > 1 && diff < 1439);
             }
+        }
 
-            if (weather_id != m_last_synced_weather_id) {
-                char cmd[64];
-                snprintf(cmd, sizeof(cmd), "g_set_weather %d f", prism_weather);
-                console.execute(cmd);
-            }
+        int64_t elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - s_last_time_enqueue_tp).count();
+        if (time_differs && (game_time_minutes != s_last_enqueued_minutes) && (elapsed_ms >= 3000)) {
+            s_last_enqueued_minutes = game_time_minutes;
+            s_last_time_enqueue_tp = now_tp;
+
+            char cmd[64];
+            snprintf(cmd, sizeof(cmd), "g_set_time %u %u", hours, mins);
+            console.enqueue(cmd);
+        }
+
+        if (weather_id != m_last_synced_weather_id) {
+            m_last_synced_weather_id = weather_id;
+            char cmd[64];
+            snprintf(cmd, sizeof(cmd), "g_set_weather %d", prism_weather);
+            console.enqueue(cmd);
         }
     }
 
