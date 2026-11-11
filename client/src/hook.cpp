@@ -14,6 +14,7 @@
 
 #include <windowsx.h>
 
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <fstream>
@@ -103,6 +104,56 @@ static auto s_last_esc_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f12_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f10_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f3_toggle_time = std::chrono::steady_clock::time_point{};
+
+// Key-release latch shared by EVERY input layer (WndProc, RawInput and hardware polling).
+//
+// Windows reports one physical key press through several channels at once: WM_KEYDOWN, the
+// WM_INPUT/RawInput stream and the global async key state. On top of that, holding a key down
+// delivers the key-down event repeatedly (autorepeat). Each channel therefore used to fire the
+// same action on its own, and because the channels can be a few hundred milliseconds apart the
+// TAB menu was opened by the first channel and closed again by the next one - which is exactly
+// why the menu looked like it "never opened" while driving.
+//
+// The latch makes a physical press trigger the action exactly ONCE: the first channel to report
+// the press wins, every other channel is ignored until the matching key-up arrives.
+enum HotkeySlot {
+    HK_TAB        = VK_TAB,   // 0x09
+    HK_CHAT_LOCAL = 'T',      // 0x54
+    HK_CHAT_GLOBAL= 'Y',      // 0x59
+    HK_ESCAPE     = VK_ESCAPE,
+    HK_F3         = VK_F3,
+    HK_F10        = VK_F10,
+    HK_F12        = VK_F12,
+    HK_SLOT_COUNT = 256
+};
+
+static std::atomic<bool> s_hotkey_down[HK_SLOT_COUNT];
+
+// Maps a raw/Win32 key event onto a canonical hotkey slot. RawInput may report a key by scan
+// code only (VKey == 0) while the Win32 message path reports the virtual-key code, so both are
+// folded onto the same slot - otherwise the two channels would each fire their own action.
+static int ResolveHotkeySlot(USHORT vkey, USHORT scan) {
+    if (vkey == VK_TAB || scan == 0x0F) return HK_TAB;
+    if (vkey == 'T'  || vkey == 't'  || scan == 0x14) return HK_CHAT_LOCAL;
+    if (vkey == 'Y'  || vkey == 'y'  || scan == 0x15) return HK_CHAT_GLOBAL;
+    if (vkey == VK_ESCAPE || scan == 0x01) return HK_ESCAPE;
+    if (vkey == VK_F3)  return HK_F3;
+    if (vkey == VK_F10) return HK_F10;
+    if (vkey == VK_F12) return HK_F12;
+    return -1;
+}
+
+// Returns true only on the FIRST press of the hotkey (autorepeat presses return false).
+static bool PressHotkey(int slot) {
+    if (slot < 0 || slot >= HK_SLOT_COUNT) return true;
+    bool expected = false;
+    return s_hotkey_down[slot].compare_exchange_strong(expected, true, std::memory_order_relaxed);
+}
+
+static void ReleaseHotkey(int slot) {
+    if (slot < 0 || slot >= HK_SLOT_COUNT) return;
+    s_hotkey_down[slot].store(false, std::memory_order_relaxed);
+}
 
 static void TriggerTabToggle() {
     auto now = std::chrono::steady_clock::now();
@@ -261,32 +312,43 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (vkey == VK_TAB || scan == 0x0F) {
-                // Instantly toggle TAB menu on key-down and swallow from ETS2
+                // Instantly toggle TAB menu on key-down and swallow from ETS2.
+                // The shared latch guarantees the action fires only ONCE per physical press,
+                // even though the same press also reaches the WndProc and polling channels.
                 if (is_key_down) {
-                    TriggerTabToggle();
+                    if (PressHotkey(HK_TAB)) {
+                        TriggerTabToggle();
+                    }
+                } else {
+                    ReleaseHotkey(HK_TAB);
                 }
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
-            } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
+            } else if (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15) {
                 // Instantly open Chat on key-down and swallow from ETS2 so trailer does not detach!
-                if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    if (vkey == 'T' || scan == 0x14) {
-                        TriggerChatOpen(0);
-                    } else {
-                        TriggerChatOpen(1);
+                int chat_slot = (vkey == 'Y' || scan == 0x15) ? HK_CHAT_GLOBAL : HK_CHAT_LOCAL;
+                if (is_key_down) {
+                    if (PressHotkey(chat_slot) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        TriggerChatOpen(chat_slot == HK_CHAT_GLOBAL ? 1 : 0);
                     }
+                } else {
+                    ReleaseHotkey(chat_slot);
                 }
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (vkey == VK_ESCAPE || scan == 0x01) {
                 // Close TAB or Chat on Escape
-                if (is_key_down && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
-                    TriggerEscapeClose();
-                    raw->data.keyboard.VKey = 0;
-                    raw->data.keyboard.MakeCode = 0;
-                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                if (is_key_down) {
+                    if (PressHotkey(HK_ESCAPE) && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                        TriggerEscapeClose();
+                        raw->data.keyboard.VKey = 0;
+                        raw->data.keyboard.MakeCode = 0;
+                        raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                    }
+                } else {
+                    ReleaseHotkey(HK_ESCAPE);
                 }
             } else if (g_initialized && (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
                 // Swallow raw keystrokes while typing in chat so truck controls don't fire
@@ -418,28 +480,37 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                 bool is_key_down = !(pri->data.keyboard.Flags & RI_KEY_BREAK);
                 if (vkey == VK_TAB || scan == 0x0F) {
                     if (is_key_down) {
-                        TriggerTabToggle();
+                        if (PressHotkey(HK_TAB)) {
+                            TriggerTabToggle();
+                        }
+                    } else {
+                        ReleaseHotkey(HK_TAB);
                     }
                     pri->data.keyboard.VKey = 0;
                     pri->data.keyboard.MakeCode = 0;
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
-                } else if (!g_gui.is_chat_open() && (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15)) {
-                    if (is_key_down && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                        if (vkey == 'T' || scan == 0x14) {
-                            TriggerChatOpen(0);
-                        } else {
-                            TriggerChatOpen(1);
+                } else if (vkey == 'T' || scan == 0x14 || vkey == 'Y' || scan == 0x15) {
+                    int chat_slot = (vkey == 'Y' || scan == 0x15) ? HK_CHAT_GLOBAL : HK_CHAT_LOCAL;
+                    if (is_key_down) {
+                        if (PressHotkey(chat_slot) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                            TriggerChatOpen(chat_slot == HK_CHAT_GLOBAL ? 1 : 0);
                         }
+                    } else {
+                        ReleaseHotkey(chat_slot);
                     }
                     pri->data.keyboard.VKey = 0;
                     pri->data.keyboard.MakeCode = 0;
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
                 } else if (vkey == VK_ESCAPE || scan == 0x01) {
-                    if (is_key_down && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
-                        TriggerEscapeClose();
-                        pri->data.keyboard.VKey = 0;
-                        pri->data.keyboard.MakeCode = 0;
-                        pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                    if (is_key_down) {
+                        if (PressHotkey(HK_ESCAPE) && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                            TriggerEscapeClose();
+                            pri->data.keyboard.VKey = 0;
+                            pri->data.keyboard.MakeCode = 0;
+                            pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                        }
+                    } else {
+                        ReleaseHotkey(HK_ESCAPE);
                     }
                 } else if (g_initialized && (g_gui.is_chat_open() || io.WantTextInput)) {
                     pri->data.keyboard.VKey = 0;
@@ -529,42 +600,53 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         if (uMsg == WM_KEYDOWN) {
+            // Only the FIRST press of a hotkey may trigger an action. Windows delivers WM_KEYDOWN
+            // repeatedly while a key is held (autorepeat), and the same physical press also
+            // arrives through the RawInput channel - the shared latch filters both out.
+            int slot = ResolveHotkeySlot((USHORT)wParam, 0);
+            bool first_press = (slot >= 0) && PressHotkey(slot);
             if (wParam == VK_TAB) {
-                if (lParam & (1 << 30)) {
-                    return true;
+                if (first_press) {
+                    TriggerTabToggle();
                 }
-                TriggerTabToggle();
                 return true;
             } else if (wParam == 'T' || wParam == 't') {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                if (first_press && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                     TriggerChatOpen(0);
                     return true;
                 }
             } else if (wParam == 'Y' || wParam == 'y') {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                if (first_press && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                     TriggerChatOpen(1);
                     return true;
                 }
             } else if (wParam == VK_ESCAPE) {
-                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+                if (first_press && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                     TriggerEscapeClose();
                     return true;
                 }
             } else if (wParam == VK_F12) {
-                TriggerStreamerToggle();
-                return true;
+                if (first_press) {
+                    TriggerStreamerToggle();
+                    return true;
+                }
             } else if (wParam == VK_F10) {
-                TriggerCinemaToggle();
-                return true;
+                if (first_press) {
+                    TriggerCinemaToggle();
+                    return true;
+                }
             } else if (wParam == VK_F3) {
-                TriggerF3Cycle();
-                return true;
+                if (first_press) {
+                    TriggerF3Cycle();
+                    return true;
+                }
             } else if (wParam == VK_F11) {
                 // Requirement R2: F11 must open NO window/widget under any condition;
                 // all settings and controls are strictly accessible via the TAB menu.
                 return true;
             }
         } else if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
+            ReleaseHotkey(ResolveHotkeySlot((USHORT)wParam, 0));
             if (wParam == VK_F11) {
                 return true;
             }
@@ -992,14 +1074,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         // Direct Hardware Hotkey Polling via GetAsyncKeyState
         // Guarantees TAB, T (Chat), Y (Global Chat), and ESC always trigger in-game,
         // completely immune to DirectInput8, RawInput (RIDEV_NOLEGACY), and Win32 message suppression!
-        static bool s_last_tab_down = false;
-        static bool s_last_t_down = false;
-        static bool s_last_y_down = false;
-        static bool s_last_esc_down = false;
-        static bool s_last_f12_down = false;
-        static bool s_last_f10_down = false;
-        static bool s_last_f3_down = false;
-
+        //
+        // This channel shares the SAME release latch as the WndProc and RawInput channels.
+        // GetAsyncKeyState stays "down" for the whole time the key is held, so the latch is
+        // released only once the physical key comes back up - which prevents the polling
+        // channel from re-triggering a hotkey that the WndProc channel already handled.
         HWND fg_hwnd = GetForegroundWindow();
         DWORD fg_pid = 0;
         if (fg_hwnd) GetWindowThreadProcessId(fg_hwnd, &fg_pid);
@@ -1014,46 +1093,66 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             bool f10_down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
             bool f3_down = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
 
-            // 1. TAB Menu Toggle: Only toggle on fresh press down (edge-triggered + unified debounce)
-            if (tab_down && !s_last_tab_down) {
-                TriggerTabToggle();
+            // 1. TAB Menu Toggle: Only the first press of the key may toggle the menu.
+            if (tab_down) {
+                if (PressHotkey(HK_TAB)) {
+                    TriggerTabToggle();
+                }
+            } else {
+                ReleaseHotkey(HK_TAB);
             }
-            s_last_tab_down = tab_down;
 
             // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
-            if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                if (t_down && !s_last_t_down) {
+            if (t_down) {
+                if (PressHotkey(HK_CHAT_LOCAL) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                     TriggerChatOpen(0);
-                } else if (y_down && !s_last_y_down) {
+                }
+            } else {
+                ReleaseHotkey(HK_CHAT_LOCAL);
+            }
+            if (y_down) {
+                if (PressHotkey(HK_CHAT_GLOBAL) && !g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
                     TriggerChatOpen(1);
                 }
+            } else {
+                ReleaseHotkey(HK_CHAT_GLOBAL);
             }
-            s_last_t_down = t_down;
-            s_last_y_down = y_down;
 
             // 3. ESC: Closes TAB or Chat or any Modal
-            if (esc_down && !s_last_esc_down) {
-                TriggerEscapeClose();
+            if (esc_down) {
+                if (PressHotkey(HK_ESCAPE)) {
+                    TriggerEscapeClose();
+                }
+            } else {
+                ReleaseHotkey(HK_ESCAPE);
             }
-            s_last_esc_down = esc_down;
 
             // 4. F12 Streamer Mode
-            if (f12_down && !s_last_f12_down) {
-                TriggerStreamerToggle();
+            if (f12_down) {
+                if (PressHotkey(HK_F12)) {
+                    TriggerStreamerToggle();
+                }
+            } else {
+                ReleaseHotkey(HK_F12);
             }
-            s_last_f12_down = f12_down;
 
             // 5. F10 Cinema Mode
-            if (f10_down && !s_last_f10_down) {
-                TriggerCinemaToggle();
+            if (f10_down) {
+                if (PressHotkey(HK_F10)) {
+                    TriggerCinemaToggle();
+                }
+            } else {
+                ReleaseHotkey(HK_F10);
             }
-            s_last_f10_down = f10_down;
 
             // 6. F3 GPS Mini-map State
-            if (f3_down && !s_last_f3_down) {
-                TriggerF3Cycle();
+            if (f3_down) {
+                if (PressHotkey(HK_F3)) {
+                    TriggerF3Cycle();
+                }
+            } else {
+                ReleaseHotkey(HK_F3);
             }
-            s_last_f3_down = f3_down;
         }
 
         ImGui_ImplDX11_NewFrame();

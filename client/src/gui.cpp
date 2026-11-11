@@ -505,7 +505,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.3.5 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.6 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -2517,6 +2517,7 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
                 ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
                 ImGui::Checkbox(loc("GPS Route Advisor Ustunde Gercek Yol Agini Ciz (Prism3D)", "Render Real Road Network on GPS Route Advisor (Prism3D)"), &m_show_gps_roads);
+                ImGui::Checkbox(loc("Oyun Duzleminde Diger Oyuncu Araclarini 3B Goster", "Show Other Players' Vehicles in 3D"), &m_show_3d_vehicles);
                 if (m_show_gps_player_dots || m_show_gps_roads) {
                     ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Overlays When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
                     ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 1000.0f, "%.0f m");
@@ -2913,6 +2914,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     auto now = std::chrono::steady_clock::now();
     float max_lod = (std::min)(m_lod_distance, 500.0f);
+    bool draw_3d = m_show_3d_vehicles;
 
     // 1. Render Synchronized Server AI Traffic Vehicles (3D Bounding Wireframe + AI Tag)
     for (const auto& ai : ai_vehicles) {
@@ -2948,15 +2950,15 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             if (ai.flags & 0x04) ai_lights |= FLAG_BLINKER_LEFT;
             if (ai.flags & 0x08) ai_lights |= FLAG_BLINKER_RIGHT;
 
-            /*
-            DrawProjectedVehicle3DBox(
-                draw, center_x, center_y, fov_scale, screen_w, screen_h,
-                dx, dy, dz, sin_h, cos_h, ai.heading,
-                half_w, height, front_l, rear_l,
-                IM_COL32(52, 211, 153, 210), IM_COL32(16, 185, 129, 45),
-                ai_lights
-            );
-            */
+            if (draw_3d) {
+                DrawProjectedVehicle3DBox(
+                    draw, center_x, center_y, fov_scale, screen_w, screen_h,
+                    dx, dy, dz, sin_h, cos_h, ai.heading,
+                    half_w, height, front_l, rear_l,
+                    IM_COL32(52, 211, 153, 210), IM_COL32(16, 185, 129, 45),
+                    ai_lights
+                );
+            }
 
             if (ai.distance_m <= 160.0f) {
                 float proj_x = center_x + (local_right / local_fwd) * fov_scale;
@@ -3024,14 +3026,14 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 }
             }
 
-            /*
-            DrawProjectedVehicle3DBox(
-                draw, center_x, center_y, fov_scale, screen_w, screen_h,
-                dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
-                1.28f, cab_height, 3.4f, rear_len,
-                wire_col, fill_col, p.last_sync.flags
-            );
-            */
+            if (draw_3d) {
+                DrawProjectedVehicle3DBox(
+                    draw, center_x, center_y, fov_scale, screen_w, screen_h,
+                    dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
+                    1.28f, cab_height, 3.4f, rear_len,
+                    wire_col, fill_col, p.last_sync.flags
+                );
+            }
         }
 
         // 1. In-front projection (Pinhole 3D nametag)

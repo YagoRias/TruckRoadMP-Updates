@@ -190,7 +190,7 @@ All 6 live test suites in `tools/` were executed against the compiled `truckroad
    - Speaker transmitting beyond 500m (520m) -> **Server strictly drops voice packet [PASS]**
 
 6. **`tools/test_client_adversarial.py`**
-   - Absence of mock strings ("Medical Vaccines", "DemoScrubber") in `TruckRoadClient.dll` -> **Verified [PASS]**
+   - Absence of mock strings ("Medical Vaccines", "DemoScrubber") in `truckroad.dll` -> **Verified [PASS]**
    - Absence of mock state in `client/src/gui.cpp` -> **Verified [PASS]**
    - Absence of swallowed exceptions in `client/src/telemetry.cpp` (all 8 catch blocks invoke `LogTelemetry`) -> **Verified [PASS]**
    - F11 hotkey interception in `client/src/hook.cpp` -> **DirectInput and WndProc zeroed [PASS]**

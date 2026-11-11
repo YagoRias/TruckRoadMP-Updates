@@ -11,7 +11,7 @@ Ana dizindeki **[`TruckRoadLauncher.exe`](file:///d:/TruckRoadMP/TruckRoadLaunch
 * **%0 Web, %0 HTML, %0 Tarayıcı:** Tamamen saf C++17 ve DirectX 11 donanım hızlandırmalı grafik motoru ile çalışır.
 * **1.8 MB Tek Bağımsız Dosya:** Açılış süresi 20 milisaniyedir, 60-144 FPS akıcı oyun motoru render'ı kullanır.
 * Tıpkı TruckersMP'deki gibi sol menü, haber kartları, etkinlikler, sunucu tarayıcısı ve devasa **"OYNA"** butonuna sahiptir.
-* Tek tıkla yerel sunucuyu açar, ETS2'yi başlatır ve `TruckRoadClient.dll`i enjekte eder.
+* Tek tıkla yerel sunucuyu açar, ETS2'yi başlatır ve `truckroad.dll`i enjekte eder.
 
 ### 2. Konsol Başlatıcı:
 `scripts\start_mp.bat` dosyasını çift tıklayarak doğrudan oyunu açabilirsiniz.
@@ -37,7 +37,7 @@ Mod oyuna enjekte olduğunda oyunun içine entegre olan DirectX 11 arayüzü akt
 ```
 d:\TruckRoadMP/
 ├── bin/                          # Derlenmiş çalıştırılabilir dosyalar (.exe, .dll)
-│   ├── TruckRoadClient.dll       # ETS2 DirectX 11 Hook + ImGui + Telemetry DLL
+│   ├── truckroad.dll       # ETS2 DirectX 11 Hook + ImGui + Telemetry DLL
 │   ├── truckroad-server.exe      # Dedicated multiplayer sunucu
 │   └── truckroad-launcher.exe    # DLL enjektör ve Steam başlatıcı
 │
@@ -78,4 +78,4 @@ Bilgisayarınızda kurulu olan CMake, Ninja, GCC ve Rust ile tüm projeyi yenide
 ```cmd
 scripts\build_all.bat
 ```
-Bu betik hem Rust bileşenlerini (`shared`, `server`, `launcher`) hem de C++ DirectX hook istemcisini (`TruckRoadClient.dll`) derleyip `bin/` klasörüne kopyalar.
+Bu betik hem Rust bileşenlerini (`shared`, `server`, `launcher`) hem de C++ DirectX hook istemcisini (`truckroad.dll`) derleyip `bin/` klasörüne kopyalar.

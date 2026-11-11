@@ -2,7 +2,7 @@
 """
 Adversarial Verification Oracle for Client Integrity (Milestone M2)
 Tests:
-1. Binary analysis of client/build/bin/TruckRoadClient.dll for banned demo strings.
+1. Binary analysis of client/build/bin/truckroad.dll for banned demo strings.
 2. Source-level analysis of client/src/gui.cpp for mock cargo, admin demo ticks, and real data bindings.
 3. Source-level analysis of client/src/telemetry.cpp for exception handling & LogTelemetry coverage.
 4. Source-level analysis of client/src/hook.cpp for VK_F11 interception and swallow across WndProc and RawInput.
@@ -13,11 +13,11 @@ import os
 import re
 
 def test_binary_dll():
-    print("[Test 1] Inspecting compiled binary: client/build/bin/TruckRoadClient.dll ...")
-    dll_path = os.path.join("client", "build", "bin", "TruckRoadClient.dll")
+    print("[Test 1] Inspecting compiled binary: client/build/bin/truckroad.dll ...")
+    dll_path = os.path.join("client", "build", "bin", "truckroad.dll")
     assert os.path.exists(dll_path), f"DLL not found at {dll_path}"
     dll_size = os.path.getsize(dll_path)
-    print(f"  -> TruckRoadClient.dll size: {dll_size} bytes")
+    print(f"  -> truckroad.dll size: {dll_size} bytes")
 
     with open(dll_path, "rb") as f:
         dll_bytes = f.read()

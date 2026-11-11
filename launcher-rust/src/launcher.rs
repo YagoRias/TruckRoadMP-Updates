@@ -453,7 +453,7 @@ fn find_root_dir() -> PathBuf {
         PathBuf::from("."),
         PathBuf::from("D:\\TruckRoadMP"),
     ] {
-        if base.join("bin").join("TruckRoadClient.dll").exists()
+        if base.join("bin").join("truckroad.dll").exists()
             || base.join("bin").join("gamehelper.exe").exists()
             || base.join("launcher-gui").exists()
             || base.join("src").exists()
@@ -608,7 +608,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let ets2_exists = !cfg.ets2_path.is_empty() && Path::new(&cfg.ets2_path).exists();
             let server_path = root_dir.join("bin").join("truckroad-server.exe");
             let helper_path = root_dir.join("bin").join("gamehelper.exe");
-            let client_path = root_dir.join("bin").join("TruckRoadClient.dll");
+            let client_path = root_dir.join("bin").join("truckroad.dll");
             let telemetry_path = root_dir.join("bin").join("scs-telemetry.dll");
 
             let plugin_installed = if ets2_exists {
@@ -634,8 +634,8 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     "valid": helper_path.exists()
                 }),
                 serde_json::json!({
-                    "name": "DirectX 11 Client DLL (TruckRoadClient.dll)",
-                    "file": "TruckRoadClient.dll",
+                    "name": "DirectX 11 Client DLL (truckroad.dll)",
+                    "file": "truckroad.dll",
                     "path": client_path.to_string_lossy(),
                     "exists": client_path.exists(),
                     "valid": client_path.exists()
@@ -803,7 +803,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("truckroad_launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.5 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.6 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));

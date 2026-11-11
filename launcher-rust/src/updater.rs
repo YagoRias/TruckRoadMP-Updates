@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipArchive;
 
-const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.5";
+const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.6";
 
 pub fn get_current_version(root_dir: &Path) -> String {
     let ver_file = root_dir.join("version.json");
@@ -41,7 +41,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
 
     for url in endpoints {
         let req = ureq::get(url)
-            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.5")
+            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.6")
             .header("Accept", "application/vnd.github.v3+json");
 
         if let Ok(res) = req.call() {
@@ -130,7 +130,7 @@ where
     progress_fn(5);
 
     let res = match ureq::get(download_url)
-        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.5")
+        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.6")
         .call()
     {
         Ok(r) => r,
@@ -182,7 +182,7 @@ where
         Ok(a) => a,
         Err(_) => {
             // Check if it's a raw DLL instead of ZIP
-            let bin_dll = root_dir.join("bin").join("TruckRoadClient.dll");
+            let bin_dll = root_dir.join("bin").join("truckroad.dll");
             if fs::copy(&temp_zip_path, bin_dll).is_ok() {
                 let _ = fs::remove_file(&temp_zip_path);
                 persist_version(root_dir, target_version);
@@ -305,7 +305,7 @@ pub fn verify_installation_files(root_dir: &Path, quick_mode: bool) -> serde_jso
 
     let candidates = [
         ("TruckRoadLauncher.exe", root_dir.join("TruckRoadLauncher.exe")),
-        ("TruckRoadClient.dll", root_dir.join("bin").join("TruckRoadClient.dll")),
+        ("truckroad.dll", root_dir.join("bin").join("truckroad.dll")),
         ("truckroad-server.exe", root_dir.join("bin").join("truckroad-server.exe")),
         ("roads.bin", root_dir.join("bin").join("roads.bin")),
         ("ncz_zones.txt", ncz_path),
@@ -365,11 +365,11 @@ mod tests {
 
     #[test]
     fn test_is_newer_version() {
-        assert!(is_newer_version("v0.3.5", "v0.3.4"));
+        assert!(is_newer_version("v0.3.6", "v0.3.4"));
         assert!(is_newer_version("v0.3.2", "v0.3.1"));
         assert!(is_newer_version("v0.4.0", "v0.3.9"));
         assert!(is_newer_version("1.0.0", "0.9.9"));
-        assert!(!is_newer_version("v0.3.5", "v0.3.5"));
+        assert!(!is_newer_version("v0.3.6", "v0.3.6"));
         assert!(!is_newer_version("v0.3.1", "v0.3.1"));
         assert!(!is_newer_version("v0.3.0", "v0.3.1"));
         assert!(!is_newer_version("0.2.9", "0.3.0"));
@@ -382,7 +382,7 @@ mod tests {
         let _ = fs::create_dir_all(&bin_dir);
 
         fs::write(temp_dir.join("TruckRoadLauncher.exe"), b"launcher_bin").unwrap();
-        fs::write(bin_dir.join("TruckRoadClient.dll"), b"client_dll").unwrap();
+        fs::write(bin_dir.join("truckroad.dll"), b"client_dll").unwrap();
         fs::write(bin_dir.join("truckroad-server.exe"), b"server_bin").unwrap();
         fs::write(bin_dir.join("roads.bin"), b"roads_data").unwrap();
         fs::write(temp_dir.join("ncz_zones.txt"), b"ncz_data").unwrap();

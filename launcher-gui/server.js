@@ -10,7 +10,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const BIN_DIR = path.join(ROOT_DIR, 'bin');
 const LAUNCHER_EXE = path.join(BIN_DIR, 'truckroad-launcher.exe');
 const SERVER_EXE = path.join(BIN_DIR, 'truckroad-server.exe');
-const CLIENT_DLL = path.join(BIN_DIR, 'TruckRoadClient.dll');
+const CLIENT_DLL = path.join(BIN_DIR, 'truckroad.dll');
 const CONFIG_FILE = path.join(__dirname, 'truckroad_config.json');
 
 function loadConfig() {
@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
         const checks = [
             { name: 'Dedicated Sunucu (truckroad-server.exe)', exists: fs.existsSync(SERVER_EXE) },
             { name: 'Oyun Enjektörü (truckroad-launcher.exe)', exists: fs.existsSync(LAUNCHER_EXE) },
-            { name: 'DirectX 11 Client DLL (TruckRoadClient.dll)', exists: fs.existsSync(CLIENT_DLL) },
+            { name: 'DirectX 11 Client DLL (truckroad.dll)', exists: fs.existsSync(CLIENT_DLL) },
             { name: 'ETS2 Ana Klasörü', exists: fs.existsSync(appConfig.ets2Path) }
         ];
         res.writeHead(200, { 'Content-Type': 'application/json' });

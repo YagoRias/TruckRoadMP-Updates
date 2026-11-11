@@ -17,11 +17,11 @@ This document details the architectural design, component separation, and networ
                      [ truckroad-launcher.exe ]
                   - Detects eurotrucks2.exe (x64)
                   - Allocates remote memory in game
-                  - Injects TruckRoadClient.dll via CreateRemoteThread
+                  - Injects truckroad.dll via CreateRemoteThread
                                  |
                                  v
 +--------------------------------------------------------------------------+
-|                 In-Game Client (TruckRoadClient.dll)                     |
+|                 In-Game Client (truckroad.dll)                     |
 |                                                                          |
 |  +--------------------+   +---------------------+   +-----------------+  |
 |  | DirectX 11 Hook    |   | Telemetry Reader    |   | UDP Net Client  |  |
@@ -78,7 +78,7 @@ This document details the architectural design, component separation, and networ
 - **Functions:**
   - Scans active Windows processes for `eurotrucks2.exe`.
   - If not running, launches ETS2 via Steam URI (`steam://rungameid/227300`).
-  - Injects `TruckRoadClient.dll` safely into the game process.
+  - Injects `truckroad.dll` safely into the game process.
 
 ---
 

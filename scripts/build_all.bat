@@ -32,7 +32,7 @@ gcc -O2 -municode -mwindows tools/launcher_bootstrap.c tools/launcher_bootstrap_
 g++ -O2 -municode -static-libgcc -static-libstdc++ gamehelper/main.cpp gamehelper/gamehelper_res.o -lshlwapi -lpsapi -o bin/gamehelper.exe
 
 copy /y "target\release\truckroad-server.exe" "bin\"
-copy /y "client\build\bin\TruckRoadClient.dll" "bin\"
+copy /y "client\build\bin\truckroad.dll" "bin\"
 copy /y "TruckRoadLauncher.exe" "bin\TruckRoadLauncher.exe"
 copy /y "bin\gamehelper.exe" "truckroad-launcher.exe"
 copy /y "bin\gamehelper.exe" "bin\truckroad-launcher.exe"

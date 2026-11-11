@@ -1,4 +1,5 @@
 #include "sii_injector.hpp"
+#include "console_command.hpp"
 #include <windows.h>
 #include <fstream>
 #include <sstream>
@@ -7,6 +8,88 @@
 #include <filesystem>
 
 namespace TruckRoad {
+
+// Marker that identifies the TruckRoadMP block inside a game config file. The game strips
+// every non-`uset` line when it rewrites the file, so the marker lets us replace our own
+// block cleanly on the next sync instead of letting the file grow without bounds.
+static const char* kEnvMarker = "# TruckRoadMP server-authoritative environment sync";
+
+// Removes a previously written TruckRoadMP block and appends the given command lines.
+// Only the block that follows our own marker is removed, so the player's own settings are
+// never touched.
+static bool WriteEnvBlock(const std::string& cfg_path, const std::string& commands) {
+    std::string existing;
+    {
+        std::ifstream ifs(cfg_path);
+        if (ifs.is_open()) {
+            existing.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+        }
+    }
+
+    std::string updated;
+    updated.reserve(existing.size() + commands.size() + 128);
+    {
+        std::istringstream iss(existing);
+        std::string line;
+        bool skipping = false;
+        while (std::getline(iss, line)) {
+            if (line.rfind(kEnvMarker, 0) == 0) {
+                skipping = true;
+                continue;
+            }
+            if (skipping) {
+                // The block ends at the first line that is not one of our commands.
+                if (line.rfind("g_set_time ", 0) == 0 ||
+                    line.rfind("g_set_weather ", 0) == 0 ||
+                    line.rfind("uset g_bad_weather_factor ", 0) == 0 ||
+                    line.rfind("uset g_traffic ", 0) == 0) {
+                    continue;
+                }
+                skipping = false;
+            }
+            updated += line;
+            updated.push_back('\n');
+        }
+    }
+
+    updated += kEnvMarker;
+    updated.push_back('\n');
+    updated += commands;
+
+    std::ofstream ofs(cfg_path, std::ios::trunc);
+    if (!ofs.is_open()) return false;
+    ofs << updated;
+    return true;
+}
+
+// Locates the profile-scoped `config_local.cfg` of the active profile. ETS2 keeps the
+// profiles in `steam_profiles/<id>` and `profiles/<id>`; the profile-scoped cvars live in
+// `config_local.cfg` inside them.
+static std::string FindProfileLocalCfg(const std::string& profile_dir) {
+    const char* groups[] = { "steam_profiles", "profiles" };
+    std::string best;
+    std::filesystem::file_time_type best_time{};
+
+    for (const char* group : groups) {
+        std::string group_dir = profile_dir + "\\" + group;
+        std::error_code ec;
+        if (!std::filesystem::exists(group_dir, ec)) continue;
+
+        for (std::filesystem::directory_iterator it(group_dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_directory(ec)) continue;
+            std::string local = it->path().string() + "\\config_local.cfg";
+            if (!std::filesystem::exists(local, ec)) continue;
+
+            // Prefer the most recently modified profile - that is the one the player uses.
+            auto modified = std::filesystem::last_write_time(local, ec);
+            if (best.empty() || (best_time < modified)) {
+                best = local;
+                best_time = modified;
+            }
+        }
+    }
+    return best;
+}
 
 static std::string ToCleanSiiIdentifier(const std::string& input) {
     std::string out;
@@ -381,12 +464,63 @@ bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobCo
     return false;
 }
 
+void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {
+    std::lock_guard<std::mutex> lock(m_clock_mutex);
+    m_local_hours = hours % 24;
+    m_local_minutes = minutes % 60;
+    m_local_time_valid = true;
+}
+
 void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
                                          float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled) {
     uint32_t hours = (game_time_minutes / 60) % 24;
     uint32_t mins = game_time_minutes % 60;
 
-    // 1. Write to Local\TruckRoad_WorldEnvironment shared memory for instant zero-lag access
+    int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
+    float rain = (std::max)(0.0f, (std::min)(1.0f, rain_intensity));
+    // `g_set_weather` only has an effect while the rain probability is above 0.
+    float bad_weather_factor = (prism_weather == 1) ? (std::max)(0.01f, rain) : 0.0f;
+
+    // 1. Apply the environment to the RUNNING game through its own console.
+    //
+    // `g_set_time` and `g_set_weather` are console COMMANDS, not configuration variables.
+    // config.cfg only ever executes `uset` lines, so the environment cannot be applied
+    // through a config file - the game's console command dispatcher has to be called from
+    // inside the process. That is what happens here.
+    //
+    // The clock is only advanced, never rewound, so the command is only issued when the
+    // local clock actually differs from the server clock.
+    {
+        ConsoleCommand& console = ConsoleCommand::get();
+        console.initialize();
+
+        if (console.is_available()) {
+            bool time_differs = true;
+            {
+                std::lock_guard<std::mutex> lock(m_clock_mutex);
+                if (m_local_time_valid) {
+                    uint32_t local_total = (m_local_hours * 60 + m_local_minutes) % 1440;
+                    uint32_t server_total = (hours * 60 + mins) % 1440;
+                    uint32_t diff = (server_total + 1440 - local_total) % 1440;
+                    time_differs = (diff > 1 && diff < 1439);
+                }
+            }
+
+            if (time_differs) {
+                char cmd[64];
+                snprintf(cmd, sizeof(cmd), "g_set_time %u %u", hours, mins);
+                console.execute(cmd);
+            }
+
+            if (weather_id != m_last_synced_weather_id) {
+                char cmd[64];
+                snprintf(cmd, sizeof(cmd), "g_set_weather %d f", prism_weather);
+                console.execute(cmd);
+            }
+        }
+    }
+
+    // 2. Write to Local\TruckRoad_WorldEnvironment shared memory for instant zero-lag access
     static HANDLE hWorldMap = nullptr;
     if (!hWorldMap) {
         hWorldMap = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedMemoryWorldData), "Local\\TruckRoad_WorldEnvironment");
@@ -407,35 +541,53 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             wdata->temperature_c = temperature_c;
             wdata->ai_traffic_enabled = ai_traffic_enabled ? 1 : 0;
 
-            int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
             snprintf(wdata->cvar_commands, sizeof(wdata->cvar_commands),
-                     "g_set_time %u %u; g_set_weather %d f; uset g_rain_prob \"%.2f\"; uset g_traffic \"0\";",
-                     hours, mins, prism_weather, rain_intensity);
+                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_traffic \"0.0\";",
+                     hours, mins, prism_weather, bad_weather_factor);
             UnmapViewOfFile(wdata);
         }
     }
 
-    // 2. Only write to disk when weather_id or hour changes to avoid any disk I/O overhead
+    // 3. Persist the environment in the config files as well, so a session that starts
+    //    before the first world-state packet already uses the server's rain and traffic
+    //    setting.
+    //
+    // The game executes the profile `config.cfg` at startup (`exec /home/config.cfg`, visible
+    // in game.log.txt) and rewrites it when it exits, dropping every line that is not a `uset`
+    // line. Therefore only `uset` lines are written here - console commands such as
+    // `g_set_time` / `g_set_weather` cannot be applied that way and are issued live in step 1.
+    //
+    // The previous implementation wrote a separate `truckroad_env_sync.cfg` file that NOTHING
+    // in the game ever reads - the environment was therefore never applied at all.
+    //
+    // `g_rain_prob` does not exist in ETS2/ATS (verified against the game binary: the string
+    // is absent, `g_bad_weather_factor` is present). The correct rain cvar is
+    // `g_bad_weather_factor`, and `g_set_weather` only has an effect while it is above 0.
     if (weather_id == m_last_synced_weather_id && hours == m_last_synced_hour) {
         return;
     }
     m_last_synced_weather_id = weather_id;
     m_last_synced_hour = hours;
 
+    // `g_bad_weather_factor` is PROFILE-scoped (it is absent from the global config.cfg and
+    // the game loads it from the profile's `config_local.cfg`), while `g_traffic` is global.
     char user_profile[MAX_PATH] = { 0 };
     if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) > 0) {
-        std::string ets2_dir = std::string(user_profile) + "\\Documents\\Euro Truck Simulator 2";
-        if (std::filesystem::exists(ets2_dir)) {
-            int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
-            std::string env_cfg = ets2_dir + "\\truckroad_env_sync.cfg";
-            std::ofstream ofs(env_cfg, std::ios::trunc);
-            if (ofs.is_open()) {
-                ofs << "# TruckRoadMP Server-Authoritative Environment & AI Traffic Sync\n"
-                    << "uset g_rain_prob \"" << rain_intensity << "\"\n"
-                    << "uset g_traffic \"0\"\n"
-                    << "g_set_time " << hours << " " << mins << "\n"
-                    << "g_set_weather " << prism_weather << " f\n";
+        // ETS2 and ATS use different profile folder names; detect the one that actually exists.
+        const char* candidates[] = { "\\Documents\\Euro Truck Simulator 2", "\\Documents\\American Truck Simulator" };
+        for (const char* rel : candidates) {
+            std::string profile_dir = std::string(user_profile) + rel;
+            if (!std::filesystem::exists(profile_dir)) continue;
+
+            // The server renders its own authoritative AI traffic, so native traffic is off.
+            WriteEnvBlock(profile_dir + "\\config.cfg", "uset g_traffic \"0.0\"\n");
+
+            std::string profile_cfg = FindProfileLocalCfg(profile_dir);
+            if (!profile_cfg.empty()) {
+                WriteEnvBlock(profile_cfg,
+                              "uset g_bad_weather_factor \"" + std::to_string(bad_weather_factor) + "\"\n");
             }
+            break;
         }
     }
 }

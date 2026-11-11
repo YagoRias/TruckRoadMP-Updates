@@ -81,7 +81,7 @@ function findRootDir() {
     for (const base of candidates) {
         let cur = base;
         for (let i = 0; i < 6; i++) {
-            if (fs.existsSync(path.join(cur, 'bin', 'TruckRoadClient.dll')) ||
+            if (fs.existsSync(path.join(cur, 'bin', 'truckroad.dll')) ||
                 fs.existsSync(path.join(cur, 'bin', 'gamehelper.exe')) ||
                 fs.existsSync(path.join(cur, 'bin', 'scs-telemetry.dll')) ||
                 fs.existsSync(path.join(cur, 'TruckRoadLauncher.exe')) ||
@@ -101,7 +101,7 @@ const BIN_DIR = path.join(ROOT_DIR, 'bin');
 const GAMEHELPER_EXE = path.join(BIN_DIR, 'gamehelper.exe');
 const LAUNCHER_EXE = path.join(BIN_DIR, 'truckroad-launcher.exe');
 const SERVER_EXE = path.join(BIN_DIR, 'truckroad-server.exe');
-const CLIENT_DLL = path.join(BIN_DIR, 'TruckRoadClient.dll');
+const CLIENT_DLL = path.join(BIN_DIR, 'truckroad.dll');
 const RUST_AUTH_EXE = path.join(BIN_DIR, 'truckroad-auth.exe');
 
 function getRustAuthExe() {
@@ -1366,7 +1366,7 @@ function applyUpdate(downloadUrl, targetVersion = '') {
                             else if (downloadUrl.toLowerCase().includes('.dll')) isDll = true;
                         }
 
-                        const targetClientDll = path.join(BIN_DIR, 'TruckRoadClient.dll');
+                        const targetClientDll = path.join(BIN_DIR, 'truckroad.dll');
                         if (isZip) {
                             const zipPath = tempPath + '.zip';
                             fs.renameSync(tempPath, zipPath);
@@ -1398,7 +1398,7 @@ function applyUpdate(downloadUrl, targetVersion = '') {
                         } else if (isDll || fs.statSync(tempPath).size < 10000000) {
                             fs.copyFileSync(tempPath, targetClientDll);
                             try { fs.unlinkSync(tempPath); } catch (_) {}
-                            debugLog(`[Updater] TruckRoadClient.dll updated successfully!`);
+                            debugLog(`[Updater] truckroad.dll updated successfully!`);
                         }
 
                         // Persist new version so the launcher never loops!
@@ -1730,7 +1730,7 @@ ipcMain.handle('launch-game', async (_event, gameType) => {
             debugLog(`[Launcher] Telemetry deploy warning: ${tErr.message}`);
         }
 
-        debugLog(`[Launcher] Starting game in guaranteed SUSPENDED mode with TruckRoadClient.dll: ${targetExe} (SteamID: ${activeSteamId})`);
+        debugLog(`[Launcher] Starting game in guaranteed SUSPENDED mode with truckroad.dll: ${targetExe} (SteamID: ${activeSteamId})`);
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('game-status-update', {
                 state: 'launching_game',
@@ -1817,7 +1817,7 @@ ipcMain.handle('launch-game', async (_event, gameType) => {
     } else {
         // Game is already running: attach
         try { ensureTelemetryPluginInstalled(targetExe); } catch (_) {}
-        debugLog(`[Launcher] Game is already running. Attaching TruckRoadClient.dll... (SteamID: ${activeSteamId})`);
+        debugLog(`[Launcher] Game is already running. Attaching truckroad.dll... (SteamID: ${activeSteamId})`);
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('game-status-update', {
                 state: 'injecting',
@@ -1901,7 +1901,7 @@ ipcMain.handle('verify-files', async () => {
     const checks = [
         { name: 'Dedicated Sunucu (truckroad-server.exe)', path: SERVER_EXE, exists: fs.existsSync(SERVER_EXE) },
         { name: 'Oyun Enjektörü (truckroad-launcher.exe)', path: LAUNCHER_EXE, exists: fs.existsSync(LAUNCHER_EXE) },
-        { name: 'DirectX 11 Client DLL (TruckRoadClient.dll)', path: CLIENT_DLL, exists: fs.existsSync(CLIENT_DLL) },
+        { name: 'DirectX 11 Client DLL (truckroad.dll)', path: CLIENT_DLL, exists: fs.existsSync(CLIENT_DLL) },
         { name: 'ETS2 Ana Klasörü', path: appConfig.ets2Path, exists: fs.existsSync(appConfig.ets2Path) },
         { name: 'SCS Telemetri Eklentisi (plugins/scs-telemetry.dll)', path: pluginTarget || 'plugins/scs-telemetry.dll', exists: Boolean(telemetryInstalled) }
     ];

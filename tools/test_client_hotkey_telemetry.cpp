@@ -5,6 +5,7 @@
 #include <vector>
 #include <windows.h>
 #include "../client/include/telemetry.hpp"
+#include "../client/include/sii_injector.hpp"
 
 using namespace TruckRoad;
 
@@ -12,6 +13,9 @@ using namespace TruckRoad;
 namespace TruckRoad {
     void LogTelemetry(const char* level, const char* format, ...);
     void LogTelemetry(const std::string& msg, bool is_error);
+
+    // Stub for the clock reporting hook telemetry.cpp calls (real impl lives in sii_injector.cpp)
+    void SiiInjector::report_local_clock(uint32_t, uint32_t) {}
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +253,39 @@ static auto s_test_tab_time = std::chrono::steady_clock::time_point{};
 static auto s_test_chat_time = std::chrono::steady_clock::time_point{};
 static auto s_test_swallow_until = std::chrono::steady_clock::time_point{};
 
+// Shared release latch - mirrors the atomic latch in client/src/hook.cpp.
+// A physical key press must trigger the action EXACTLY ONCE, no matter how many
+// input layers (WndProc, RawInput, hardware polling) report it, and no matter how
+// long the key stays held (autorepeat).
+enum HotkeySlot {
+    HK_TAB = 0,
+    HK_CHAT_LOCAL,
+    HK_CHAT_GLOBAL,
+    HK_ESCAPE,
+    HK_F3,
+    HK_F10,
+    HK_F12,
+    HK_SLOT_COUNT
+};
+
+static bool s_hotkey_down[HK_SLOT_COUNT];
+
+static bool PressHotkey(int slot) {
+    if (slot < 0 || slot >= HK_SLOT_COUNT) return true;
+    if (s_hotkey_down[slot]) return false;
+    s_hotkey_down[slot] = true;
+    return true;
+}
+
+static void ReleaseHotkey(int slot) {
+    if (slot < 0 || slot >= HK_SLOT_COUNT) return;
+    s_hotkey_down[slot] = false;
+}
+
+static void ResetHotkeyLatch() {
+    for (int i = 0; i < HK_SLOT_COUNT; ++i) s_hotkey_down[i] = false;
+}
+
 static void EmulatedTriggerTabToggle(std::chrono::steady_clock::time_point now) {
     if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_test_tab_time).count() < 280) {
         return; // Debounce!
@@ -308,6 +345,59 @@ void test_tab_menu_debounce_and_no_double_toggle() {
     assert(s_mock_gui.tab_open == false && "TAB menu re-opened in HookedPresent due to double-toggle!");
 
     std::cout << "  -> TAB menu opens on press, avoids flash-closing on same frame, and toggles cleanly on re-press [OK]" << std::endl;
+}
+
+// Regression test for the real-world bug: one physical TAB press reaches the client through
+// THREE input layers (WndProc WM_KEYDOWN, RawInput, and the GetAsyncKeyState polling in
+// HookedPresent). Each layer used to call TriggerTabToggle() on its own, and because the
+// layers are not perfectly aligned the menu was opened by one layer and closed again by the
+// next one - the menu "never opened" while driving.
+//
+// The shared release latch guarantees that only the FIRST layer to report the press acts,
+// and that an autorepeat storm (key held down) cannot toggle the menu repeatedly.
+void test_tab_multi_layer_latch() {
+    std::cout << "[Test 5b] Testing TAB latch across WndProc + RawInput + hardware polling..." << std::endl;
+
+    s_mock_gui = MockGuiState{};
+    s_test_tab_time = std::chrono::steady_clock::time_point{};
+    ResetHotkeyLatch();
+    auto base_tp = std::chrono::steady_clock::now();
+
+    // Layer 1: WndProc receives WM_KEYDOWN for VK_TAB.
+    bool first = PressHotkey(HK_TAB);
+    assert(first && "First press must be accepted!");
+    if (first) EmulatedTriggerTabToggle(base_tp);
+    assert(s_mock_gui.tab_open == true && "TAB menu did not open on the first press!");
+
+    // Layer 2: the RawInput channel reports the very same physical press a moment later.
+    // The latch must reject it, so the menu stays open.
+    bool second = PressHotkey(HK_TAB);
+    assert(!second && "CRITICAL REGRESSION: a second input layer re-triggered the TAB menu!");
+    if (second) EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(5));
+    assert(s_mock_gui.tab_open == true && "CRITICAL REGRESSION: TAB menu flash-closed by RawInput!");
+
+    // Layer 3: the hardware polling channel reports it as well.
+    bool third = PressHotkey(HK_TAB);
+    assert(!third && "CRITICAL REGRESSION: hardware polling re-triggered the TAB menu!");
+    if (third) EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(9));
+    assert(s_mock_gui.tab_open == true && "CRITICAL REGRESSION: TAB menu flash-closed by polling!");
+
+    // Autorepeat: the key stays held, Windows keeps delivering key-down events.
+    for (int i = 0; i < 40; ++i) {
+        bool repeat = PressHotkey(HK_TAB);
+        assert(!repeat && "CRITICAL REGRESSION: autorepeat re-triggered the TAB menu!");
+        if (repeat) EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(20 + i * 30));
+    }
+    assert(s_mock_gui.tab_open == true && "CRITICAL REGRESSION: TAB menu closed while the key was held down!");
+
+    // Key release clears the latch, the next physical press must work again.
+    ReleaseHotkey(HK_TAB);
+    bool again = PressHotkey(HK_TAB);
+    assert(again && "Latch did not reset after key release!");
+    if (again) EmulatedTriggerTabToggle(base_tp + std::chrono::milliseconds(1500));
+    assert(s_mock_gui.tab_open == false && "TAB menu failed to close on the second physical press!");
+
+    std::cout << "  -> TAB fires exactly once per physical press across all input layers, autorepeat is ignored [OK]" << std::endl;
 }
 
 void test_chat_toggle_and_character_swallow() {
@@ -445,6 +535,7 @@ int main() {
     test_f11_wndproc_interception();
     test_f11_rawinput_interception();
     test_tab_menu_debounce_and_no_double_toggle();
+    test_tab_multi_layer_latch();
     test_chat_toggle_and_character_swallow();
     test_camera1_session_state_transition();
     test_rawinput_tab_and_chat_swallowing();

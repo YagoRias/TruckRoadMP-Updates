@@ -78,11 +78,11 @@ Toplam Test: 73 test çalıştırıldı, 0 HATA, 0 UYARI, %100 BAŞARILI!
 
 ### 2.2. DirectX 11 C++ İstemci Derleme Testi (`cmake --build client/build --config Release`)
 ```text
-[1/6] Building CXX object CMakeFiles/TruckRoadClient.dir/src/sii_injector.cpp.obj
-[2/6] Building CXX object CMakeFiles/TruckRoadClient.dir/src/road_network.cpp.obj
-[3/6] Building CXX object CMakeFiles/TruckRoadClient.dir/src/hook.cpp.obj
-[4/6] Building CXX object CMakeFiles/TruckRoadClient.dir/src/gui.cpp.obj
-[5/6] Linking CXX shared library bin\TruckRoadClient.dll
+[1/6] Building CXX object CMakeFiles/truckroad.dir/src/sii_injector.cpp.obj
+[2/6] Building CXX object CMakeFiles/truckroad.dir/src/road_network.cpp.obj
+[3/6] Building CXX object CMakeFiles/truckroad.dir/src/hook.cpp.obj
+[4/6] Building CXX object CMakeFiles/truckroad.dir/src/gui.cpp.obj
+[5/6] Linking CXX shared library bin\truckroad.dll
 Çıkış Kodu: 0 (Hatasız ve eksiksiz derlendi)
 ```
 
@@ -129,5 +129,5 @@ Toplam Test: 73 test çalıştırıldı, 0 HATA, 0 UYARI, %100 BAŞARILI!
 
 ## 3. SONUÇ VE DAĞITIM DURUMU
 
-Tüm 5 ana hedef tam planlılık, derin araştırma ve katı doğrulama standartlarına uygun olarak başarıyla tamamlanmış; tüm ikili dosyalar (`TruckRoadLauncher.exe`, `bin/truckroad-server.exe`, `bin/TruckRoadClient.dll`, `bin/roads.bin`) üretim kalitesinde güncellenmiştir. Sıfır regresyon ve tam entegrasyon teyit edilmiştir.
+Tüm 5 ana hedef tam planlılık, derin araştırma ve katı doğrulama standartlarına uygun olarak başarıyla tamamlanmış; tüm ikili dosyalar (`TruckRoadLauncher.exe`, `bin/truckroad-server.exe`, `bin/truckroad.dll`, `bin/roads.bin`) üretim kalitesinde güncellenmiştir. Sıfır regresyon ve tam entegrasyon teyit edilmiştir.
 

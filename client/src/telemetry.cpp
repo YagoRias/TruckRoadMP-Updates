@@ -1,5 +1,6 @@
 #include "telemetry.hpp"
 #include "protocol.hpp"
+#include "sii_injector.hpp"
 #include <iostream>
 #include <cmath>
 #include <algorithm>
@@ -197,6 +198,17 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     out_data.pos_x = scs_x;
                     out_data.pos_y = scs_y;
                     out_data.pos_z = scs_z;
+
+                    // Local in-game clock: common_ui.time_abs (Zone 2, offset 64) holds the
+                    // in-game time in minutes. It is used to detect whether the local clock
+                    // already matches the server clock before advancing it.
+                    {
+                        uint32_t time_abs = *reinterpret_cast<const uint32_t*>(raw + 64);
+                        if (time_abs < 1440u) {
+                            out_data.game_time = time_abs;
+                            SiiInjector::get().report_local_clock(time_abs / 60, time_abs % 60);
+                        }
+                    }
 
                     // Speed (m/s -> km/h) at offset 948 (truck_f.speed)
                     float scs_speed_mps = *reinterpret_cast<const float*>(raw + 948);

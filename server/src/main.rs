@@ -21,7 +21,7 @@ use spatial::SpatialGrid;
 use truckroad_shared::{
     AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
     HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
-    PlayerTuningPacket, VoicePacket, MAGIC_HEADER, PROTOCOL_VERSION,
+    PlayerTuningPacket, VoicePacket, WorldStateQueryPacket, MAGIC_HEADER, PROTOCOL_VERSION,
 };
 use world::ServerWorld;
 
@@ -37,7 +37,7 @@ const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.5-stable                        ");
+    println!("                       v0.3.6-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -567,6 +567,15 @@ fn handle_packet(
             }
         }
 
+        PacketType::WorldStateQuery => {
+            // Authoritative world state request (works for clients that are not joined yet).
+            // Answer with the current WorldStateSyncPacket bytes (unchanged layout).
+            if WorldStateQueryPacket::from_bytes(data).is_some() {
+                let ws_bytes = world.build_world_state_packet().to_bytes();
+                let _ = socket.send_to(&ws_bytes, src_addr);
+            }
+        }
+
         PacketType::ChatMessage => {
             if let Some(chat) = ChatPacket::deserialize(data) {
                 if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
@@ -1030,7 +1039,7 @@ fn write_server_status_json(
     out.push_str("{\n");
     out.push_str("  \"status\": \"online\",\n");
     out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
-    out.push_str("  \"version\": \"v0.3.5\",\n");
+    out.push_str("  \"version\": \"v0.3.6\",\n");
     out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
     out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
     out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));

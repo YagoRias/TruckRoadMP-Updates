@@ -302,6 +302,7 @@ private:
     bool m_show_ping_speed = true;
     bool m_show_gps_player_dots = true;
     bool m_show_gps_roads = false;
+    bool m_show_3d_vehicles = true;
     bool m_f3_nav_visible = true;
     bool m_gps_auto_hide_on_f3 = true;
     int  m_f3_advisor_step = 0;

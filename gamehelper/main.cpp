@@ -201,31 +201,31 @@ void AutoDetectSteamProfile(std::wstring& outName, uint64_t& outSteamId) {
     }
 }
 
-// Find TruckRoadClient.dll path
+// Find truckroad.dll path
 std::wstring FindClientDllPath() {
     wchar_t exeDir[MAX_PATH];
     GetModuleFileNameW(NULL, exeDir, MAX_PATH);
     PathRemoveFileSpecW(exeDir);
 
     std::vector<std::wstring> dllCandidates = {
-        std::wstring(exeDir) + L"\\TruckRoadClient.dll",
-        std::wstring(exeDir) + L"\\bin\\TruckRoadClient.dll",
-        std::wstring(exeDir) + L"\\..\\bin\\TruckRoadClient.dll",
-        std::wstring(exeDir) + L"\\..\\client\\build\\bin\\TruckRoadClient.dll",
-        L"D:\\TruckRoadMP\\bin\\TruckRoadClient.dll"
+        std::wstring(exeDir) + L"\\truckroad.dll",
+        std::wstring(exeDir) + L"\\bin\\truckroad.dll",
+        std::wstring(exeDir) + L"\\..\\bin\\truckroad.dll",
+        std::wstring(exeDir) + L"\\..\\client\\build\\bin\\truckroad.dll",
+        L"D:\\TruckRoadMP\\bin\\truckroad.dll"
     };
 
     for (const auto& path : dllCandidates) {
         if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
             wchar_t fullPath[MAX_PATH];
             if (GetFullPathNameW(path.c_str(), MAX_PATH, fullPath, NULL) > 0) {
-                HelperLog(L"[Discovery] Found TruckRoadClient.dll at: " + std::wstring(fullPath));
+                HelperLog(L"[Discovery] Found truckroad.dll at: " + std::wstring(fullPath));
                 return std::wstring(fullPath);
             }
         }
     }
 
-    HelperLog(L"[Discovery Error] TruckRoadClient.dll not found in candidate paths!");
+    HelperLog(L"[Discovery Error] truckroad.dll not found in candidate paths!");
     return L"";
 }
 
@@ -471,7 +471,7 @@ bool LaunchSuspendedAndInject(const LaunchConfig& cfg) {
 
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    HelperLog(L"[Launcher] Game resumed! TruckRoadClient.dll is now active.");
+    HelperLog(L"[Launcher] Game resumed! truckroad.dll is now active.");
     return true;
 }
 
@@ -509,15 +509,15 @@ bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
         }
     }
 
-    // Check if TruckRoadClient.dll is already loaded in target process to prevent duplicate injection
+    // Check if truckroad.dll is already loaded in target process to prevent duplicate injection
     HMODULE hMods[1024];
     DWORD cbNeeded = 0;
     if (EnumProcessModules(hProcess, hMods, sizeof(hMods), &cbNeeded)) {
         for (unsigned int i = 0; i < (cbNeeded / sizeof(HMODULE)); i++) {
             wchar_t modName[MAX_PATH];
             if (GetModuleBaseNameW(hProcess, hMods[i], modName, sizeof(modName) / sizeof(wchar_t))) {
-                if (_wcsicmp(modName, L"TruckRoadClient.dll") == 0) {
-                    HelperLog(L"[Launcher] TruckRoadClient.dll is ALREADY loaded in target process (PID: " + std::to_wstring(pid) + L"). Skipping duplicate injection.");
+                if (_wcsicmp(modName, L"truckroad.dll") == 0) {
+                    HelperLog(L"[Launcher] truckroad.dll is ALREADY loaded in target process (PID: " + std::to_wstring(pid) + L"). Skipping duplicate injection.");
                     CloseHandle(hProcess);
                     return true;
                 }
@@ -529,7 +529,7 @@ bool AttachAndInject(const LaunchConfig& cfg, DWORD pid) {
     CloseHandle(hProcess);
 
     if (ok) {
-        HelperLog(L"[Launcher] Successfully attached and injected TruckRoadClient.dll!");
+        HelperLog(L"[Launcher] Successfully attached and injected truckroad.dll!");
     } else {
         HelperLog(L"[Launcher Error] Injection into running process failed!");
     }
@@ -593,7 +593,7 @@ int wmain(int argc, wchar_t* argv[]) {
     if (cfg.dllPath.empty()) {
         cfg.dllPath = FindClientDllPath();
         if (cfg.dllPath.empty()) {
-            HelperLog(L"[Error] TruckRoadClient.dll could not be found.");
+            HelperLog(L"[Error] truckroad.dll could not be found.");
             return 1;
         }
     }

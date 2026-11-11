@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TruckRoadClient LANGUAGES C CXX)
+project(truckroad LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,14 +43,15 @@ set(CLIENT_SOURCES
     src/voice_chat.cpp
     src/sii_injector.cpp
     src/actor_injector.cpp
+    src/console_command.cpp
     src/road_network.cpp
     ${IMGUI_SOURCES}
     ${MINHOOK_SOURCES}
 )
 
-add_library(TruckRoadClient SHARED ${CLIENT_SOURCES})
+add_library(truckroad SHARED ${CLIENT_SOURCES})
 
-target_link_libraries(TruckRoadClient PRIVATE
+target_link_libraries(truckroad PRIVATE
     d3d11
     d3dcompiler
     dxgi
@@ -62,13 +63,13 @@ target_link_libraries(TruckRoadClient PRIVATE
     psapi
 )
 
-target_link_options(TruckRoadClient PRIVATE
+target_link_options(truckroad PRIVATE
     -static
     -static-libgcc
     -static-libstdc++
 )
 
-set_target_properties(TruckRoadClient PROPERTIES
+set_target_properties(truckroad PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build/bin"
     PREFIX ""

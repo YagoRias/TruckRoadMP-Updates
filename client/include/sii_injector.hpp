@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <mutex>
 
 namespace TruckRoad {
 
@@ -45,7 +46,7 @@ struct SharedMemoryWorldData {
     float    fog_intensity;     // 0.0 .. 1.0
     int8_t   temperature_c;
     uint8_t  ai_traffic_enabled;
-    char     cvar_commands[256];// Ready-to-exec Prism3D console commands (g_set_time, g_set_weather, g_rain_prob, g_traffic)
+    char     cvar_commands[256];// Ready-to-exec Prism3D console commands (g_set_time, g_set_weather, g_bad_weather_factor, g_traffic)
 };
 #pragma pack(pop)
 
@@ -69,6 +70,10 @@ public:
     void sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
                                 float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled);
 
+    // Reports the LOCAL in-game clock (0..23h, 0..59m) so the environment sync can tell
+    // whether the clocks actually differ before advancing the game clock.
+    void report_local_clock(uint32_t hours, uint32_t minutes);
+
 private:
     SiiInjector() = default;
     ~SiiInjector() = default;
@@ -81,6 +86,11 @@ private:
     bool m_has_active_job = false;
     uint8_t m_last_synced_weather_id = 255;
     uint32_t m_last_synced_hour = 99;
+
+    std::mutex m_clock_mutex;
+    uint32_t m_local_hours = 0;
+    uint32_t m_local_minutes = 0;
+    bool m_local_time_valid = false;
 };
 
 } // namespace TruckRoad

@@ -38,6 +38,7 @@ pub enum PacketType {
     WorldStateSync    = 0x0C,
     AiTrafficSync     = 0x0D,
     PlayerTuning      = 0x0E,
+    WorldStateQuery   = 0x0F,
     Unknown           = 0xFF,
 }
 
@@ -58,6 +59,7 @@ impl From<u8> for PacketType {
             0x0C => PacketType::WorldStateSync,
             0x0D => PacketType::AiTrafficSync,
             0x0E => PacketType::PlayerTuning,
+            0x0F => PacketType::WorldStateQuery,
             _ => PacketType::Unknown,
         }
     }
@@ -773,6 +775,46 @@ impl PlayerTuningPacket {
     }
 }
 
+// --------------------------------------------------------------------------
+// World State Query (Client -> Server): Request authoritative world state
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct WorldStateQueryPacket {
+    pub magic: u32,        // 0x504D5254 ("TRMP")
+    pub packet_type: u8,   // 0x0F (WorldStateQuery)
+    pub sequence: u32,
+    pub timestamp_ms: u64,
+}
+
+impl WorldStateQueryPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::WorldStateQuery as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
 /// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver".
 /// If no brackets exist or the name is only a tag, returns the trimmed original string.
 pub fn extract_base_username(full_name: &str) -> &str {
@@ -1045,6 +1087,49 @@ mod tests {
         assert_eq!(a0, 101);
         assert_eq!(a1, 205);
         assert_eq!(&brand_slice[..6], b"scania");
+    }
+
+    #[test]
+    fn test_world_state_query_packet() {
+        assert_eq!(PacketType::WorldStateQuery as u8, 0x0F);
+        assert_eq!(PacketType::from(0x0F), PacketType::WorldStateQuery);
+        assert_eq!(WorldStateQueryPacket::SIZE, 17);
+        assert_eq!(std::mem::size_of::<WorldStateQueryPacket>(), 17);
+
+        let pkt = WorldStateQueryPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::WorldStateQuery as u8,
+            sequence: 7,
+            timestamp_ms: 1_700_000_000_000,
+        };
+
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 17);
+        assert_eq!(&bytes[0..4], b"TRMP");
+        assert_eq!(bytes[4], 0x0F);
+
+        let parsed = WorldStateQueryPacket::from_bytes(&bytes).expect("Should parse WorldStateQueryPacket");
+        let magic = parsed.magic;
+        let ptype = parsed.packet_type;
+        let sequence = parsed.sequence;
+        let timestamp = parsed.timestamp_ms;
+        assert_eq!(magic, MAGIC_HEADER);
+        assert_eq!(ptype, 0x0F);
+        assert_eq!(sequence, 7);
+        assert_eq!(timestamp, 1_700_000_000_000);
+
+        // Wrong magic must be rejected
+        let mut bad = pkt;
+        bad.magic = 0xDEADBEEF;
+        assert!(WorldStateQueryPacket::from_bytes(&bad.to_bytes()).is_none());
+
+        // Wrong packet type must be rejected
+        let mut bad_type = pkt;
+        bad_type.packet_type = PacketType::WorldStateSync as u8;
+        assert!(WorldStateQueryPacket::from_bytes(&bad_type.to_bytes()).is_none());
+
+        // Truncated buffer must be rejected
+        assert!(WorldStateQueryPacket::from_bytes(&bytes[..16]).is_none());
     }
 
     #[test]

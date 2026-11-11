@@ -119,7 +119,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     switch (ul_reason_for_call) {
     case DLL_PROCESS_ATTACH: {
         char mutex_name[64];
-        snprintf(mutex_name, sizeof(mutex_name), "TruckRoadClient_Singleton_PID_%lu", GetCurrentProcessId());
+        snprintf(mutex_name, sizeof(mutex_name), "truckroad_Singleton_PID_%lu", GetCurrentProcessId());
         g_singleton_mutex = CreateMutexA(NULL, TRUE, mutex_name);
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
             LogClient("[Client] DllMain: Duplicate injection detected! Another instance is already running in PID " + std::to_string(GetCurrentProcessId()) + ". Aborting secondary instance.");
