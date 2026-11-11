@@ -1,5 +1,28 @@
 $ErrorActionPreference = "Stop"
 
+# Native build tools (cargo / cmake / g++) write their progress to stderr. With
+# $ErrorActionPreference = "Stop" PowerShell turns those stderr lines into terminating
+# errors and aborts the packaging run even though the tool succeeded. This helper runs a
+# native command with the preference temporarily relaxed and lets the caller check
+# $LASTEXITCODE, which is the real success indicator.
+function Invoke-NativeCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        # Out-Host keeps the tool output on the console instead of the pipeline, so the
+        # function returns the exit code only.
+        & $FilePath @Arguments | Out-Host
+        return $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
 $releaseVersion = "v0.3.6"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
@@ -58,8 +81,8 @@ if (Test-Path "$mingwBin\libgcc_s_seh-1.dll") {
 
 # 1. Rebuild Rust Workspace (TruckRoadLauncher.exe, truckroad-auth.exe, truckroad-server.exe)
 Write-Host "Compiling native Rust Launcher, Auth Security Core, and Server (cargo build --release)..." -ForegroundColor Yellow
-cargo build --release
-if ($LASTEXITCODE -ne 0) { throw "Cargo build failed with code $LASTEXITCODE" }
+$cargoExit = Invoke-NativeCommand -FilePath "cargo" -Arguments @("build", "--release")
+if ($cargoExit -ne 0) { throw "Cargo build failed with code $cargoExit" }
 
 Copy-Item "D:\TruckRoadMP\target\release\TruckRoadLauncher.exe" "D:\TruckRoadMP\TruckRoadLauncher.exe" -Force
 Copy-Item "D:\TruckRoadMP\target\release\TruckRoadLauncher.exe" "D:\TruckRoadMP\bin\TruckRoadLauncher.exe" -Force
@@ -76,8 +99,8 @@ Copy-Item "D:\TruckRoadMP\launcher-gui\src\*" -Destination "D:\TruckRoadMP\src\"
 
 # 3. Rebuild C++ Client DLL and dinput8 proxy
 Write-Host "Compiling client DLL (truckroad.dll / dinput8.dll)..." -ForegroundColor Yellow
-cmake --build "D:\TruckRoadMP\client\build" --config Release
-if ($LASTEXITCODE -ne 0) { throw "CMake build failed with code $LASTEXITCODE" }
+$cmakeExit = Invoke-NativeCommand -FilePath "cmake" -Arguments @("--build", "D:\TruckRoadMP\client\build", "--config", "Release")
+if ($cmakeExit -ne 0) { throw "CMake build failed with code $cmakeExit" }
 
 if (Test-Path "D:\TruckRoadMP\client\build\bin\truckroad.dll") {
     Copy-Item "D:\TruckRoadMP\client\build\bin\truckroad.dll" "D:\TruckRoadMP\bin\truckroad.dll" -Force
@@ -86,8 +109,8 @@ if (Test-Path "D:\TruckRoadMP\client\build\bin\truckroad.dll") {
 
 # 3.5 Rebuild Silent Native GameHelper (Phase 1 Injector) - Fully Static, Zero MinGW DLL dependencies
 Write-Host "Compiling silent GameHelper (gamehelper.exe)..." -ForegroundColor Yellow
-g++ -O3 -municode -mwindows -static -static-libgcc -static-libstdc++ D:\TruckRoadMP\gamehelper\main.cpp -o D:\TruckRoadMP\bin\gamehelper.exe -lshlwapi -lpsapi
-if ($LASTEXITCODE -ne 0) { throw "GameHelper build failed with code $LASTEXITCODE" }
+$gppExit = Invoke-NativeCommand -FilePath "g++" -Arguments @("-O3", "-municode", "-mwindows", "-static", "-static-libgcc", "-static-libstdc++", "D:\TruckRoadMP\gamehelper\main.cpp", "-o", "D:\TruckRoadMP\bin\gamehelper.exe", "-lshlwapi", "-lpsapi")
+if ($gppExit -ne 0) { throw "GameHelper build failed with code $gppExit" }
 
 # -------------------------------------------------------------
 # 4. Package Full Client v0.3.6 ZIP (Pure Native Rust - Zero Electron!)
