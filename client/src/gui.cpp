@@ -2962,6 +2962,27 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                                        std::to_string(static_cast<int>(p.distance_m)) + " m  |  " +
                                        std::to_string(static_cast<int>(p.last_sync.speed_kph)) + " km/h";
 
+                // Vehicle identity: the remote truck and trailer are transferred with their
+                // complete configuration, so the tag can show what the driver is driving.
+                std::string model_str;
+                {
+                    VehicleCustomizationInfo customization;
+                    if (p.has_customization && !customization.truck_model.empty()) {
+                        model_str = customization.truck_model;
+                    } else {
+                        RemoteVehicleState veh_state;
+                        if (RemoteVehicleManager::get().get_vehicle(p.id, veh_state) && !veh_state.truck_model.empty()) {
+                            model_str = veh_state.truck_model;
+                        }
+                    }
+                    if (!model_str.empty()) {
+                        info_str += "  |  " + model_str;
+                        if (p.has_customization && !p.customization.trailer_model.empty()) {
+                            info_str += " + " + p.customization.trailer_model;
+                        }
+                    }
+                }
+
                 ImVec2 sz_tx = is_talking ? ImGui::CalcTextSize(tx_prefix.c_str()) : ImVec2(0.0f, 0.0f);
                 ImVec2 sz_tag = (!tag_str.empty()) ? ImGui::CalcTextSize(tag_str.c_str()) : ImVec2(0.0f, 0.0f);
                 ImVec2 sz_info = ImGui::CalcTextSize(info_str.c_str());
