@@ -98,6 +98,10 @@ static auto s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
 static float s_cursor_x = 960.0f;
 static float s_cursor_y = 540.0f;
 
+// Timestamp of the last TAB right-click that toggled the mouse mode. The click itself is
+// never reported to ImGui, so it cannot open a context menu by accident.
+static uint64_t s_last_mouse_toggle_tick = 0;
+
 // Unified hotkey debounce timestamps (shared across RawInput, HookedWndProc, and HookedPresent)
 static auto s_last_tab_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_chat_toggle_time = std::chrono::steady_clock::time_point{};
@@ -171,14 +175,59 @@ static void TriggerTabToggle() {
         g_gui.set_tab_open(false);
         g_gui.close_all_modals();
         g_gui.set_cursor_mode(false);
+        g_gui.set_mouse_input_active(false);
         ImGui::GetIO().MouseDrawCursor = false;
+        ImGui::GetIO().WantCaptureMouse = false;
         ClipCursor(nullptr);
         while (ShowCursor(FALSE) >= 0);
         HookLog("[Input] TriggerTabToggle: TAB menu closed.");
     } else {
+        // The TAB overlay is a driving-time UI: it must never open in the main menu, in the
+        // garage, on the loading screen or while the game is paused.
+        if (!g_telemetry_data.in_game || g_telemetry_data.game_paused) {
+            HookLog("[Input] TriggerTabToggle: ignored, no active driving session.");
+            return;
+        }
         g_gui.set_tab_open(true);
         HookLog("[Input] TriggerTabToggle: TAB menu opened.");
     }
+}
+
+// Right-click inside the TAB menu releases the mouse to the UI (TruckersMP style).
+// While the flag is active the Windows cursor is free, the game camera stays locked and the
+// right mouse button is forwarded to the UI so players can be clicked and profiled.
+static void ToggleTabMouseInput(ImGuiIO& io) {
+    // One physical click must toggle exactly once, no matter how many input channels
+    // (RawInput + Win32 message) report it.
+    static auto s_last_toggle = std::chrono::steady_clock::now();
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_toggle).count() < 250) {
+        return;
+    }
+    s_last_toggle = now;
+
+    g_gui.toggle_mouse_input_active();
+    s_last_mouse_toggle_tick = GetTickCount64();
+
+    if (g_gui.is_mouse_input_active()) {
+        ReleaseCapture();
+        ClipCursor(nullptr);
+        while (ShowCursor(TRUE) < 0);
+        io.MouseDrawCursor = true;
+        io.WantCaptureMouse = true;
+        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
+            s_cursor_x = io.DisplaySize.x * 0.5f;
+            s_cursor_y = io.DisplaySize.y * 0.5f;
+        }
+    } else {
+        io.WantCaptureMouse = false;
+        while (ShowCursor(FALSE) >= 0);
+        io.MouseDrawCursor = false;
+        ClipCursor(nullptr);
+    }
+
+    HookLog(std::string("[Input] TAB right click: mouse ") +
+            (g_gui.is_mouse_input_active() ? "RELEASED to the UI" : "returned to the game"));
 }
 
 static void TriggerChatOpen(int channel) {
@@ -363,28 +412,17 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             }
         } else if (raw->header.dwType == RIM_TYPEMOUSE) {
+            bool rmb_used_for_toggle = false;
+
             // RMB toggle when TAB is open (handles RIDEV_NOLEGACY where WM_RBUTTONDOWN is not generated)
             if ((raw->data.mouse.usButtonFlags & 0x0004 /*RI_MOUSE_RIGHT_BUTTON_DOWN*/) && g_gui.is_tab_open()) {
                 static auto s_last_rmb_raw = std::chrono::steady_clock::now();
                 auto now_rmb = std::chrono::steady_clock::now();
                 if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_raw).count() >= 250) {
                     s_last_rmb_raw = now_rmb;
-                    g_gui.toggle_cursor_mode();
                     ImGuiIO& io = ImGui::GetIO();
-                    if (g_gui.is_cursor_mode()) {
-                        ReleaseCapture();
-                        ClipCursor(nullptr);
-                        while (ShowCursor(TRUE) < 0);
-                        io.MouseDrawCursor = true;
-                        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
-                            s_cursor_x = io.DisplaySize.x * 0.5f;
-                            s_cursor_y = io.DisplaySize.y * 0.5f;
-                        }
-                    } else {
-                        while (ShowCursor(FALSE) >= 0);
-                        io.MouseDrawCursor = false;
-                        ClipCursor(nullptr);
-                    }
+                    ToggleTabMouseInput(io);
+                    rmb_used_for_toggle = true;
                 }
             }
 
@@ -404,6 +442,13 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 if (raw->data.mouse.usButtonFlags & 0x0002 /*RI_MOUSE_LEFT_BUTTON_UP*/) io.AddMouseButtonEvent(0, false);
                 if (raw->data.mouse.usButtonFlags & 0x0010 /*RI_MOUSE_MIDDLE_BUTTON_DOWN*/) io.AddMouseButtonEvent(2, true);
                 if (raw->data.mouse.usButtonFlags & 0x0020 /*RI_MOUSE_MIDDLE_BUTTON_UP*/) io.AddMouseButtonEvent(2, false);
+                // Right mouse button reaches the UI while the mouse is released to the TAB
+                // menu, so the player can right-click a driver (the click that toggled the
+                // mode is swallowed so it does not open a context menu by accident).
+                if (!rmb_used_for_toggle) {
+                    if (raw->data.mouse.usButtonFlags & 0x0004 /*RI_MOUSE_RIGHT_BUTTON_DOWN*/) io.AddMouseButtonEvent(1, true);
+                    if (raw->data.mouse.usButtonFlags & 0x0008 /*RI_MOUSE_RIGHT_BUTTON_UP*/) io.AddMouseButtonEvent(1, false);
+                }
                 if (raw->data.mouse.usButtonFlags & 0x0400 /*RI_MOUSE_WHEEL*/) {
                     short wheel_delta = static_cast<short>(raw->data.mouse.usButtonData);
                     io.AddMouseWheelEvent(0.0f, static_cast<float>(wheel_delta) / 120.0f);
@@ -413,6 +458,11 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.mouse.lLastY = 0;
                 raw->data.mouse.usButtonFlags = 0;
                 raw->data.mouse.usButtonData = 0;
+            } else if (g_gui.is_tab_open()) {
+                // The TAB menu owns the mouse: swallow the right click so the game does not
+                // recenter the camera while the player is working in the menu.
+                raw->data.mouse.usButtonFlags &= ~0x0004; // RMB down
+                raw->data.mouse.usButtonFlags &= ~0x0008; // RMB up
             } else if (g_initialized && !g_telemetry_data.game_paused) {
                 // Driving mode: Track mouse horizontal movement for 3D world projections
                 g_gui.accumulate_mouse_look(raw->data.mouse.lLastX, raw->data.mouse.lLastY);
@@ -436,26 +486,15 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
         float max_h = (io.DisplaySize.y > 100.0f) ? io.DisplaySize.y : 1080.0f;
         for (UINT i = 0; i < res; ++i) {
             if (pri->header.dwType == RIM_TYPEMOUSE) {
+                bool rmb_used_for_toggle = false;
+
                 if ((pri->data.mouse.usButtonFlags & 0x0004) && g_gui.is_tab_open()) {
                     static auto s_last_rmb_raw2 = std::chrono::steady_clock::now();
                     auto now_rmb = std::chrono::steady_clock::now();
                     if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_raw2).count() >= 250) {
                         s_last_rmb_raw2 = now_rmb;
-                        g_gui.toggle_cursor_mode();
-                        if (g_gui.is_cursor_mode()) {
-                            ReleaseCapture();
-                            ClipCursor(nullptr);
-                            while (ShowCursor(TRUE) < 0);
-                            io.MouseDrawCursor = true;
-                            if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
-                                s_cursor_x = io.DisplaySize.x * 0.5f;
-                                s_cursor_y = io.DisplaySize.y * 0.5f;
-                            }
-                        } else {
-                            while (ShowCursor(FALSE) >= 0);
-                            io.MouseDrawCursor = false;
-                            ClipCursor(nullptr);
-                        }
+                        ToggleTabMouseInput(io);
+                        rmb_used_for_toggle = true;
                     }
                 }
 
@@ -470,6 +509,12 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     if (pri->data.mouse.usButtonFlags & 0x0002) io.AddMouseButtonEvent(0, false);
                     if (pri->data.mouse.usButtonFlags & 0x0010) io.AddMouseButtonEvent(2, true);
                     if (pri->data.mouse.usButtonFlags & 0x0020) io.AddMouseButtonEvent(2, false);
+                    // Right mouse button reaches the UI while the mouse is released to the
+                    // TAB menu (the toggle click itself is swallowed).
+                    if (!rmb_used_for_toggle) {
+                        if (pri->data.mouse.usButtonFlags & 0x0004) io.AddMouseButtonEvent(1, true);
+                        if (pri->data.mouse.usButtonFlags & 0x0008) io.AddMouseButtonEvent(1, false);
+                    }
                     if (pri->data.mouse.usButtonFlags & 0x0400) {
                         short wheel_delta = static_cast<short>(pri->data.mouse.usButtonData);
                         io.AddMouseWheelEvent(0.0f, static_cast<float>(wheel_delta) / 120.0f);
@@ -479,6 +524,11 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     pri->data.mouse.lLastY = 0;
                     pri->data.mouse.usButtonFlags = 0;
                     pri->data.mouse.usButtonData = 0;
+                } else if (g_gui.is_tab_open()) {
+                    // The TAB menu owns the mouse: swallow the right click so the game does
+                    // not recenter the camera while the player is working in the menu.
+                    pri->data.mouse.usButtonFlags &= ~0x0004; // RMB down
+                    pri->data.mouse.usButtonFlags &= ~0x0008; // RMB up
                 }
             } else if (pri->header.dwType == RIM_TYPEKEYBOARD) {
                 USHORT vkey = pri->data.keyboard.VKey;
@@ -603,6 +653,14 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         // Middle Mouse Button: resets camera look offset
         if (uMsg == WM_MBUTTONDOWN) {
             g_gui.reset_mouse_look();
+        }
+
+        // Right mouse button inside the TAB menu toggles the mouse release to the UI
+        // (TruckersMP style). The click is swallowed so the game does not recenter the
+        // camera while the player is working in the menu.
+        if (uMsg == WM_RBUTTONDOWN && g_gui.is_tab_open() && !g_gui.is_mouse_input_active()) {
+            ToggleTabMouseInput(ImGui::GetIO());
+            return true;
         }
 
         if (uMsg == WM_KEYDOWN) {
@@ -942,6 +1000,21 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
 
+    // The TAB overlay only belongs to an active driving session. When the game leaves it
+    // (main menu, garage, pause screen, loading) the menu and every mod overlay are closed
+    // so nothing of the mod stays on top of the game.
+    if (g_gui.is_tab_open() && !(g_telemetry_data.in_game && !g_telemetry_data.game_paused)) {
+        g_gui.set_tab_open(false);
+        g_gui.close_all_modals();
+        g_gui.set_cursor_mode(false);
+        g_gui.set_mouse_input_active(false);
+        ImGui::GetIO().MouseDrawCursor = false;
+        ImGui::GetIO().WantCaptureMouse = false;
+        ClipCursor(nullptr);
+        while (ShowCursor(FALSE) >= 0);
+        HookLog("[UI] TAB menu closed: the driving session ended.");
+    }
+
     // Deterministic Auto-switch to Interior Cabin Camera (Camera 1) upon transitioning into active drive mode
     static bool s_has_entered_session = false;
     static int s_cam_pulses_remaining = 0;
@@ -1070,7 +1143,9 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
             // Direct hardware mouse button polling
             io.AddMouseButtonEvent(0, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
-            io.AddMouseButtonEvent(1, (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
+            // The right click that toggles the mouse mode must not open a context menu.
+            bool rmb_is_toggle_click = (GetTickCount64() - s_last_mouse_toggle_tick) < 300;
+            io.AddMouseButtonEvent(1, !rmb_is_toggle_click && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
             io.AddMouseButtonEvent(2, (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0);
         } else {
             io.MouseDrawCursor = false;
@@ -1167,6 +1242,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
+
+        // While the TAB menu owns the mouse, ImGui has to capture it - otherwise the right
+        // mouse button would only reach the game and the player could not click on drivers.
+        ImGui::GetIO().WantCaptureMouse = g_gui.is_mouse_input_active();
 
         g_gui.render(g_net_client, g_telemetry_data);
 

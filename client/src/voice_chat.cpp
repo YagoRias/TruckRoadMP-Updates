@@ -642,4 +642,22 @@ bool VoiceEngine::is_player_speaking(uint32_t player_id) const {
     return (now_tick - it->second) < 350;
 }
 
+std::vector<uint32_t> VoiceEngine::get_active_speakers() const {
+    std::vector<uint32_t> speakers;
+    uint64_t now_tick = GetTickCount64();
+
+    if (now_tick < m_simulated_pulse_until.load()) {
+        speakers.push_back(m_simulated_pulse_id.load());
+        return speakers;
+    }
+
+    std::lock_guard<std::mutex> lock(m_speakers_mutex);
+    for (const auto& entry : m_speaker_ticks) {
+        if ((now_tick - entry.second) < 350) {
+            speakers.push_back(entry.first);
+        }
+    }
+    return speakers;
+}
+
 } // namespace TruckRoad

@@ -46,6 +46,8 @@ public:
     void set_tab_open(bool open) {
         m_show_tab = open;
         m_cursor_mode = false;
+        // Closing the TAB menu always hands the mouse back to the game.
+        m_mouse_input_active = false;
     }
 
     bool is_chat_open() const { return m_show_chat; }
@@ -54,8 +56,13 @@ public:
         if (open) {
             m_cursor_mode = true;
             m_chat_focus_requested = true;
-        } else if (!m_show_tab && !is_modal_open()) {
-            m_cursor_mode = false;
+            note_chat_activity();
+        } else {
+            // The chat box stays on screen for the auto-hide timeout after it is closed.
+            note_chat_activity();
+            if (!m_show_tab && !is_modal_open()) {
+                m_cursor_mode = false;
+            }
         }
     }
 
@@ -75,11 +82,27 @@ public:
     // Cursor mode (Active when modals/chat open, or when toggled in TAB via RMB)
     bool is_cursor_mode() const {
         if (is_modal_open() || m_show_chat) return true;
-        if (m_show_tab) return m_cursor_mode;
+        if (m_show_tab) return m_mouse_input_active;
         return m_cursor_mode;
     }
     void set_cursor_mode(bool enable) { m_cursor_mode = enable; }
     void toggle_cursor_mode() { m_cursor_mode = !m_cursor_mode; }
+
+    // Right-click mouse release inside the TAB menu (TruckersMP style).
+    // While it is active the Windows cursor is free, the game camera stays locked and the
+    // right mouse button is forwarded to the UI so players can be clicked.
+    bool is_mouse_input_active() const { return m_mouse_input_active; }
+    void set_mouse_input_active(bool active) { m_mouse_input_active = active; }
+    void toggle_mouse_input_active() { m_mouse_input_active = !m_mouse_input_active; }
+
+    // Chat auto-hide: the chat box disappears after this many milliseconds without any
+    // activity, unless the player is typing in the input box.
+    static constexpr uint64_t CHAT_AUTO_HIDE_MS = 10000;
+
+    void note_chat_activity() { m_last_chat_activity_tick = GetTickCount64(); }
+    bool is_chat_history_visible() const {
+        return (GetTickCount64() - m_last_chat_activity_tick) < CHAT_AUTO_HIDE_MS;
+    }
 
     bool is_modal_open() const {
         return m_show_report_modal || m_show_dispatcher_modal || m_show_history_modal || m_show_settings || m_show_context_popup || m_show_admin_modal || m_show_tag_modal;
@@ -193,6 +216,7 @@ private:
     bool m_show_chat = false;
     bool m_show_settings = false;
     bool m_cursor_mode = false; // Right-click cursor mode toggle
+    bool m_mouse_input_active = false; // Right-click releases the mouse to the TAB menu
 
     // Modals
     bool m_show_context_popup = false;
@@ -269,6 +293,9 @@ private:
     char m_chat_input[128] = {0};
     int m_current_channel = 0; // 0=Global, 1=Local (CB Radio)
     bool m_chat_focus_requested = false;
+    bool m_chat_input_focused = false;   // chat input box has keyboard focus
+    uint64_t m_last_chat_activity_tick = 0; // last chat activity (typing / new message)
+    size_t m_last_chat_history_size = 0;    // chat history size of the previous frame
 
     char m_server_ip[64] = "olivia.hidencloud.com";
     int m_server_port = 24699;

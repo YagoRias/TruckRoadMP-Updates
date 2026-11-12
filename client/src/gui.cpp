@@ -2129,6 +2129,15 @@ void GuiOverlay::render_tag_modal(NetworkClient& net) {
 void GuiOverlay::render_chat_window(NetworkClient& net) {
     ImVec2 main_size = ImGui::GetMainViewport()->Size;
 
+    // Chat activity tracking. A new message from the server (or a local system message)
+    // restarts the auto-hide timeout, so the box never disappears while the conversation
+    // is still going on.
+    auto history = net.get_chat_history();
+    if (history.size() != m_last_chat_history_size) {
+        m_last_chat_history_size = history.size();
+        note_chat_activity();
+    }
+
     if (m_show_chat) {
         float chat_w = (std::min)(520.0f, main_size.x - 40.0f);
         float chat_h = 320.0f;
@@ -2145,7 +2154,6 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
 
             // Message History Window
             ImGui::BeginChild("ChatMessages", ImVec2(0, -36.0f), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-            auto history = net.get_chat_history();
             for (const auto& msg : history) {
                 ImGui::TextDisabled("[%s]", msg.time_str.c_str());
                 ImGui::SameLine();
@@ -2187,6 +2195,12 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                                                   ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::PopItemWidth();
             ImGui::SameLine();
+
+            // Typing keeps the chat box alive.
+            m_chat_input_focused = ImGui::IsItemFocused();
+            if (m_chat_input_focused || ImGui::IsItemEdited()) {
+                note_chat_activity();
+            }
 
             bool send_clicked = ImGui::Button(loc("Gonder", "Send"), ImVec2(65.0f, 0.0f));
             bool window_enter = (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Enter));
@@ -2310,8 +2324,12 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
         }
     } else {
         if (m_cinema_mode) return;
-        // Passive In-Game Chat HUD Overlay (when chat input window is closed)
-        auto history = net.get_chat_history();
+
+        // Passive In-Game Chat HUD Overlay (when chat input window is closed).
+        // It auto-hides after CHAT_AUTO_HIDE_MS without any activity - pressing T brings
+        // the history back together with the focused input box.
+        if (!is_chat_history_visible()) return;
+
         if (!history.empty()) {
             ImGui::SetNextWindowPos(ImVec2(20.0f, main_size.y - 250.0f), ImGuiCond_Always);
             ImGui::SetNextWindowSize(ImVec2(480.0f, 0.0f), ImGuiCond_Always);
@@ -3357,27 +3375,27 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     float cur_time = static_cast<float>(ImGui::GetTime());
 
-    // Stack anchor: Right above the bottom-right Route Advisor (F3 mini-map)
+    // Radio panel anchor: TOP-LEFT corner (TruckersMP style voice indicator).
     float scale_x = screen_w / 1920.0f;
     float scale_y = screen_h / 1080.0f;
-    float right_pad = 22.0f * scale_x;
-    float bottom_pad = 32.0f * scale_y + 215.0f * scale_y; // Sits neatly above F3 Route Advisor
+    float left_pad = 22.0f * scale_x;
+    float top_pad = 22.0f * scale_y;
 
-    float stack_y = screen_h - bottom_pad;
+    float stack_y = top_pad;
     float item_h = 26.0f;
     float item_spacing = 6.0f;
 
     // 1. Local Transmit Badge when holding X (Speaking on CB Radio)
     if (VoiceEngine::get().is_transmitting()) {
-        char tx_buf[64];
-        snprintf(tx_buf, sizeof(tx_buf), "%s (CH %d)", loc("TELSIZ YAYINDA", "RADIO TRANSMITTING"), m_cb_channel);
+        char tx_buf[128];
+        snprintf(tx_buf, sizeof(tx_buf), "%s: %s", loc("Konusuyor", "Speaking"), m_driver_name);
         ImVec2 text_sz = ImGui::CalcTextSize(tx_buf);
 
         float pad_x = 12.0f;
         float bar_width = 38.0f;
         float total_w = text_sz.x + pad_x * 2.0f + bar_width + 12.0f;
-        float box_x = screen_w - right_pad - total_w;
-        float box_y = stack_y - item_h;
+        float box_x = left_pad;
+        float box_y = stack_y;
 
         ImVec2 b_min(box_x, box_y);
         ImVec2 b_max(box_x + total_w, box_y + item_h);
@@ -3417,12 +3435,14 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
             draw->AddRectFilled(ImVec2(bx1, by1), ImVec2(bx2, by2), bar_col, 1.0f);
         }
 
-        stack_y -= (item_h + item_spacing);
+        stack_y += (item_h + item_spacing);
     }
 
-    // 2. Remote Speaker Badges in compact bottom-right vertical stack
-    if (VoiceEngine::get().is_receiving()) {
-        uint32_t spk_id = VoiceEngine::get().get_active_speaker_id();
+    // 2. Remote Speaker Badges - every driver that is currently talking is listed.
+    std::vector<uint32_t> speakers = VoiceEngine::get().get_active_speakers();
+    for (uint32_t spk_id : speakers) {
+        if (spk_id == 0) continue;
+
         std::string spk_name = loc("Surucu #", "Driver #") + std::to_string(spk_id);
         float dist_m = 0.0f;
         bool has_speaker = false;
@@ -3438,16 +3458,17 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
         }
 
         // Strict 500m isolation: Only render speaker pill if within 500m
-        if (has_speaker && dist_m <= 500.0f) {
-            char rx_buf[128];
-            snprintf(rx_buf, sizeof(rx_buf), "%s (%.0fm)", spk_name.c_str(), dist_m);
-            ImVec2 text_sz = ImGui::CalcTextSize(rx_buf);
+        if (!has_speaker || dist_m > 500.0f) continue;
 
-            float pad_x = 10.0f;
-            float wave_w = 22.0f;
-            float total_w = text_sz.x + pad_x * 2.0f + wave_w + 10.0f;
-            float box_x = screen_w - right_pad - total_w;
-            float box_y = stack_y - item_h;
+        char rx_buf[160];
+        snprintf(rx_buf, sizeof(rx_buf), "%s: %s (%.0fm)", loc("Konusuyor", "Speaking"), spk_name.c_str(), dist_m);
+        ImVec2 text_sz = ImGui::CalcTextSize(rx_buf);
+
+        float pad_x = 10.0f;
+        float wave_w = 22.0f;
+        float total_w = text_sz.x + pad_x * 2.0f + wave_w + 10.0f;
+        float box_x = left_pad;
+        float box_y = stack_y;
 
             ImVec2 b_min(box_x, box_y);
             ImVec2 b_max(box_x + total_w, box_y + item_h);
@@ -3475,8 +3496,7 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
                 draw->PathStroke(IM_COL32(245, 158, 11, alpha), 0, 1.2f);
             }
 
-            stack_y -= (item_h + item_spacing);
-        }
+        stack_y += (item_h + item_spacing);
     }
 }
 

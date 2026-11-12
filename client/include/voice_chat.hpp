@@ -78,6 +78,9 @@ public:
 
     bool is_player_speaking(uint32_t player_id) const;
 
+    /// All players that are currently speaking (voice activity within the last 350 ms).
+    std::vector<uint32_t> get_active_speakers() const;
+
 private:
     VoiceEngine();
     ~VoiceEngine();
