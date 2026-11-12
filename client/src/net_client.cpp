@@ -952,5 +952,25 @@ void NetworkClient::add_local_system_chat(const std::string& message) {
     }
 }
 
+void NetworkClient::add_local_alert_chat(const std::string& message) {
+    std::lock_guard<std::mutex> lock(m_chat_mutex);
+    auto now = std::time(nullptr);
+    auto tm = *std::localtime(&now);
+    std::ostringstream oss;
+    oss << std::put_time(&tm, "%H:%M:%S");
+
+    ChatEntry entry;
+    entry.channel = 3; // Local alert channel (rendered red)
+    entry.sender_id = 0;
+    entry.sender_name = "TruckRoad";
+    entry.text = message;
+    entry.time_str = oss.str();
+
+    m_chat_history.push_back(entry);
+    if (m_chat_history.size() > 50) {
+        m_chat_history.erase(m_chat_history.begin());
+    }
+}
+
 } // namespace TruckRoad
 

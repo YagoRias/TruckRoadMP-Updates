@@ -604,97 +604,89 @@ void TelemetryReader::apply_server_rollback(double x, double y, double z, float 
 }
 
 bool TelemetryReader::repair_vehicle(VehicleTelemetryData& telemetry) {
-    // 1. Reset telemetry vehicle wear and damage metrics to 0% (truck only; trailer damage is preserved)
+    // 1. Reset the telemetry view of the vehicle condition to 0% (truck AND trailer)
     telemetry.wear_engine = 0.0f;
     telemetry.wear_transmission = 0.0f;
     telemetry.wear_cabin = 0.0f;
     telemetry.wear_chassis = 0.0f;
     telemetry.wear_wheels = 0.0f;
-    // Note: telemetry.wear_trailer is deliberately preserved untouched
+    telemetry.wear_trailer = 0.0f;
 
     if (!m_mapped_view) {
         initialize();
     }
+    if (!m_mapped_view) {
+        // The damage address is not bound yet - the caller falls back to the quickload path.
+        return false;
+    }
 
-    if (m_mapped_view) {
-        const uint8_t* raw = static_cast<const uint8_t*>(m_mapped_view);
-        try {
-            float we = *reinterpret_cast<const float*>(raw + 0x24D);
-            if (we == 0.0f) {
-                float a = *reinterpret_cast<const float*>(raw + 0x5DC);
-                if (a > 0.0f && a <= 1.0f) we = a;
-            }
-            if (we >= 0.0f && we <= 1.0f) m_baseline_wear_engine = we;
+    const uint8_t* raw = static_cast<const uint8_t*>(m_mapped_view);
 
-            float wt = *reinterpret_cast<const float*>(raw + 0x251);
-            if (wt == 0.0f) {
-                float a = *reinterpret_cast<const float*>(raw + 0x5E0);
-                if (a > 0.0f && a <= 1.0f) wt = a;
-            }
-            if (wt >= 0.0f && wt <= 1.0f) m_baseline_wear_transmission = wt;
-
-            float wc = *reinterpret_cast<const float*>(raw + 0x255);
-            if (wc == 0.0f) {
-                float a = *reinterpret_cast<const float*>(raw + 0x5E4);
-                if (a > 0.0f && a <= 1.0f) wc = a;
-            }
-            if (wc >= 0.0f && wc <= 1.0f) m_baseline_wear_cabin = wc;
-
-            float wch = *reinterpret_cast<const float*>(raw + 0x259);
-            if (wch == 0.0f) {
-                float a = *reinterpret_cast<const float*>(raw + 0x5E8);
-                if (a > 0.0f && a <= 1.0f) wch = a;
-            }
-            if (wch >= 0.0f && wch <= 1.0f) m_baseline_wear_chassis = wch;
-
-            float ww = *reinterpret_cast<const float*>(raw + 0x25D);
-            if (ww == 0.0f) {
-                float a = *reinterpret_cast<const float*>(raw + 0x5EC);
-                if (a > 0.0f && a <= 1.0f) ww = a;
-            }
-            if (ww >= 0.0f && ww <= 1.0f) m_baseline_wear_wheels = ww;
-            // Trailer baseline wear is deliberately untouched
-        } catch (const std::exception& e) {
-            LogTelemetry("ERROR", "Standard exception reading baseline component wear during vehicle repair: %s", e.what());
-        } catch (...) {
-            LogTelemetry("ERROR", "Non-standard/SEH exception reading baseline component wear during vehicle repair");
-        }
-
-        // Safely check if the mapped page is writable before writing to prevent ACCESS_VIOLATION CTD
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (VirtualQuery(m_mapped_view, &mbi, sizeof(mbi)) &&
-            (mbi.Protect == PAGE_READWRITE || mbi.Protect == PAGE_WRITECOPY || mbi.Protect == PAGE_EXECUTE_READWRITE)) {
-            uint8_t* wraw = static_cast<uint8_t*>(m_mapped_view);
-            try {
-                // SCSTelemetrySharedv4 offsets (truck components only)
-                *reinterpret_cast<float*>(wraw + 0x24D) = 0.0f; // truck.wear.engine
-                *reinterpret_cast<float*>(wraw + 0x251) = 0.0f; // truck.wear.transmission
-                *reinterpret_cast<float*>(wraw + 0x255) = 0.0f; // truck.wear.cabin
-                *reinterpret_cast<float*>(wraw + 0x259) = 0.0f; // truck.wear.chassis
-                *reinterpret_cast<float*>(wraw + 0x25D) = 0.0f; // truck.wear.wheels
-                // 0x3D (trailer wear / cargo damage) is untouched
-
-                // Standard SCS SDK Telemetry offsets (v100/v110/v120 layout) (truck only)
-                *reinterpret_cast<float*>(wraw + 0x5DC) = 0.0f; // truckWearEngine
-                *reinterpret_cast<float*>(wraw + 0x5E0) = 0.0f; // truckWearTransmission
-                *reinterpret_cast<float*>(wraw + 0x5E4) = 0.0f; // truckWearCabin
-                *reinterpret_cast<float*>(wraw + 0x5E8) = 0.0f; // truckWearChassis
-                *reinterpret_cast<float*>(wraw + 0x5EC) = 0.0f; // truckWearWheels
-                // Trailer offsets (0x5F0, 0x5F4, 0x5F8) remain untouched
-
-                m_baseline_wear_engine = 0.0f;
-                m_baseline_wear_transmission = 0.0f;
-                m_baseline_wear_cabin = 0.0f;
-                m_baseline_wear_chassis = 0.0f;
-                m_baseline_wear_wheels = 0.0f;
-                // m_baseline_wear_trailer remains untouched
-                LogTelemetry("INFO", "Repaired vehicle components (engine, transmission, cabin, chassis, wheels reset to 0%% wear)");
-            } catch (const std::exception& e) {
-                LogTelemetry("ERROR", "Standard exception resetting component wear during vehicle repair: %s", e.what());
-            } catch (...) {
-                LogTelemetry("ERROR", "Non-standard/SEH exception resetting component wear during vehicle repair");
+    // The damage values live in different places depending on the telemetry layout that the
+    // game currently uses. The read path (see update()) prefers the standard SCS SDK
+    // offsets and falls back to the v4 / legacy ones, so the write path resolves the
+    // offsets the same way and only touches the slots that really hold a damage value.
+    // Writing into a slot that belongs to something else would corrupt unrelated state.
+    auto resolve_offset = [&raw](const uint32_t* candidates, size_t count) -> int {
+        for (size_t i = 0; i < count; ++i) {
+            float v = *reinterpret_cast<const float*>(raw + candidates[i]);
+            if (v > 0.0f && v <= 1.0f) {
+                return static_cast<int>(candidates[i]);
             }
         }
+        // Nothing damaged in this slot - use the primary offset (writing 0 there is a no-op).
+        return static_cast<int>(candidates[0]);
+    };
+
+    const uint32_t kEngine[]      = { 1036,  0x24D, 0x5DC };
+    const uint32_t kTransmission[] = { 1040,  0x251, 0x5E0 };
+    const uint32_t kCabin[]       = { 1044,  0x255, 0x5E4 };
+    const uint32_t kChassis[]     = { 1048,  0x259, 0x5E8 };
+    const uint32_t kWheels[]      = { 1052,  0x25D, 0x5EC };
+    const uint32_t kTrailer[]     = { 0x3D,   0x5F0 };
+
+    int off_engine      = resolve_offset(kEngine, 3);
+    int off_transmission = resolve_offset(kTransmission, 3);
+    int off_cabin       = resolve_offset(kCabin, 3);
+    int off_chassis     = resolve_offset(kChassis, 3);
+    int off_wheels      = resolve_offset(kWheels, 3);
+    int off_trailer     = resolve_offset(kTrailer, 2);
+
+    // Safely check if the mapped page is writable before writing to prevent ACCESS_VIOLATION CTD
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(m_mapped_view, &mbi, sizeof(mbi)) ||
+        !(mbi.Protect == PAGE_READWRITE || mbi.Protect == PAGE_WRITECOPY ||
+          mbi.Protect == PAGE_EXECUTE_READWRITE || mbi.Protect == PAGE_WRITECOMBINE)) {
+        LogTelemetry("INFO", "Vehicle repair: telemetry damage area is read-only - quickload fallback required");
+        return false;
+    }
+
+    uint8_t* wraw = static_cast<uint8_t*>(m_mapped_view);
+    try {
+        // Truck damage (engine, transmission, cabin, chassis, wheels) and the damage of the
+        // attached trailer are reset to 0.0f.
+        *reinterpret_cast<float*>(wraw + off_engine) = 0.0f;
+        *reinterpret_cast<float*>(wraw + off_transmission) = 0.0f;
+        *reinterpret_cast<float*>(wraw + off_cabin) = 0.0f;
+        *reinterpret_cast<float*>(wraw + off_chassis) = 0.0f;
+        *reinterpret_cast<float*>(wraw + off_wheels) = 0.0f;
+        *reinterpret_cast<float*>(wraw + off_trailer) = 0.0f;
+
+        // The baselines are re-anchored so the mod reports 0% damage from now on.
+        m_baseline_wear_engine = 0.0f;
+        m_baseline_wear_transmission = 0.0f;
+        m_baseline_wear_cabin = 0.0f;
+        m_baseline_wear_chassis = 0.0f;
+        m_baseline_wear_wheels = 0.0f;
+        m_baseline_wear_trailer = 0.0f;
+
+        LogTelemetry("INFO", "Repaired vehicle: engine, transmission, cabin, chassis, wheels and trailer damage reset to 0");
+    } catch (const std::exception& e) {
+        LogTelemetry("ERROR", "Standard exception resetting component wear during vehicle repair: %s", e.what());
+        return false;
+    } catch (...) {
+        LogTelemetry("ERROR", "Non-standard/SEH exception resetting component wear during vehicle repair");
+        return false;
     }
 
     return true;

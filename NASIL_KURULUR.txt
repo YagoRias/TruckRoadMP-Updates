@@ -24,7 +24,7 @@ GEREKSİNİMLER & ÖZELLİKLER:
 - DirectX 11 destekli ekran kartı
 - SCS Telemetri eklentisi başlatıcı tarafından otomatik yüklenir.
 - Oyun içi sohbet: 'Y' tuşuna basarak açılır.
-- Tamir: Sohbete '/fix' veya '/repair' yazarak (veya sol üstteki butona basarak) tır ve dorsenizi %0 hasara tamir edebilirsiniz (60 saniye bekleme süresi vardır).
+- Tamir: Sohbete '/fix' veya '/repair' yazarak (veya sol üstteki butona basarak) tır ve dorsenizi %0 hasara tamir edebilirsiniz (120 saniye bekleme süresi vardır, tır durdurulmuş olmalıdır).
 
 ----------------------------------------------------------------------
 SORUN GİDERME & LOG (GÜNLÜK) DOSYALARI:

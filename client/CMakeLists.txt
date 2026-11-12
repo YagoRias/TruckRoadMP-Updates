@@ -42,6 +42,7 @@ set(CLIENT_SOURCES
     src/vehicle_manager.cpp
     src/voice_chat.cpp
     src/sii_injector.cpp
+    src/sii_repair.cpp
     src/actor_injector.cpp
     src/console_command.cpp
     src/road_network.cpp

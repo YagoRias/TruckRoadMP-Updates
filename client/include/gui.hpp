@@ -191,8 +191,11 @@ public:
 
     void set_telemetry_reader(TelemetryReader* reader) { m_telemetry_reader = reader; }
 
-    // Vehicle Repair Feature (/fix or /repair command or UI button)
-    bool trigger_repair(NetworkClient& net, VehicleTelemetryData* telemetry = nullptr);
+    // Vehicle Repair Feature (/fix or /repair command or the [/FIX] button).
+    // The cooldown, the driving state checks and the repair itself all live in one place,
+    // so the chat command and the UI button behave exactly the same.
+    static constexpr uint64_t REPAIR_COOLDOWN_MS = 120000; // 2 minutes
+    void TriggerVehicleRepair(NetworkClient& net);
     uint32_t get_repair_cooldown_remaining_sec() const;
 
 private:

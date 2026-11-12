@@ -70,6 +70,11 @@ public:
     void sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
                                 float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled);
 
+    /// Refreshes the vehicle with zero damage: every wear / damage value of the truck and of the
+    /// attached trailer is set to 0 inside the quick save, so the next quickload (F5 in game)
+    /// brings back a vehicle without any damage. Returns true when a save was repaired.
+    bool quickload_repair();
+
     // Reports the LOCAL in-game clock (0..23h, 0..59m) so the environment sync can tell
     // whether the clocks actually differ before advancing the game clock.
     void report_local_clock(uint32_t hours, uint32_t minutes);

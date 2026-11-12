@@ -328,41 +328,63 @@ void GuiOverlay::set_server_target(const std::string& host, uint16_t port) {
     }
 }
 
-bool GuiOverlay::trigger_repair(NetworkClient& net, VehicleTelemetryData* telemetry) {
-    uint64_t now = GetTickCount64();
-    if (m_last_repair_tick > 0 && (now - m_last_repair_tick) < 60000) {
-        uint32_t remaining = static_cast<uint32_t>((60000 - (now - m_last_repair_tick) + 999) / 1000);
-        net.add_local_system_chat("[TruckRoad] /fix komutu için beklemeniz gerekiyor (" + std::to_string(remaining) + " saniye kaldı).");
-        return false;
+void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
+    const uint64_t now = GetTickCount64();
+
+    // 1) Cooldown - two minutes between two repairs.
+    if (m_last_repair_tick > 0 && (now - m_last_repair_tick) < REPAIR_COOLDOWN_MS) {
+        uint32_t remaining = static_cast<uint32_t>(
+            (REPAIR_COOLDOWN_MS - (now - m_last_repair_tick) + 999) / 1000);
+        net.add_local_alert_chat("[TruckRoadMP] Tamir için " + std::to_string(remaining) +
+                                 " saniye beklemelisiniz.");
+        return;
+    }
+
+    // 2) The truck has to be standing still inside an active driving session.
+    VehicleTelemetryData* target = m_active_telemetry;
+    const bool driving = target && target->in_game && !target->game_paused;
+    const float speed_kph = target ? target->speed_kph : 0.0f;
+    if (!driving || speed_kph > 5.0f) {
+        net.add_local_alert_chat("[TruckRoadMP] Tamir için tırı durdurmalısınız.");
+        return;
+    }
+
+    // 3) Repair the vehicle.
+    //    Primary path: write 0.0f into the damage values of the local truck and of the
+    //    attached trailer in the game's memory.
+    bool repaired = false;
+    bool via_quickload = false;
+
+    if (m_telemetry_reader && target) {
+        repaired = m_telemetry_reader->repair_vehicle(*target);
+    }
+
+    // Fallback: the damage address is not bound yet - refresh the vehicle with a quick
+    // save whose wear values are all 0 and let the player quickload it in game.
+    if (!repaired) {
+        repaired = SiiInjector::get().quickload_repair();
+        via_quickload = repaired;
+    }
+
+    if (!repaired) {
+        net.add_local_alert_chat("[TruckRoadMP] Tamir yapılamadı, lütfen tekrar deneyin.");
+        return;
     }
 
     m_last_repair_tick = now;
-    VehicleTelemetryData* target = telemetry ? telemetry : m_active_telemetry;
 
-    if (m_telemetry_reader && target) {
-        m_telemetry_reader->repair_vehicle(*target);
-    } else if (target) {
-        target->wear_engine = 0.0f;
-        target->wear_transmission = 0.0f;
-        target->wear_cabin = 0.0f;
-        target->wear_chassis = 0.0f;
-        target->wear_wheels = 0.0f;
-        // wear_trailer remains untouched
+    net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
+    if (via_quickload) {
+        net.add_local_system_chat("[TruckRoadMP] Değişikliğin uygulanması için oyunda F5 (hızlı yükleme) tuşuna basın.");
     }
-
-    net.add_local_system_chat(loc(
-        "[TruckRoad] Tırınız eksiksiz tamir edildi! (%0 Hasar - Dorse hasarı korunur)",
-        "[TruckRoad] Your truck has been fully repaired! (0% Damage - Trailer wear preserved)"
-    ));
-    return true;
 }
 
 uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
     uint64_t now = GetTickCount64();
-    if (m_last_repair_tick == 0 || (now - m_last_repair_tick) >= 60000) {
+    if (m_last_repair_tick == 0 || (now - m_last_repair_tick) >= REPAIR_COOLDOWN_MS) {
         return 0;
     }
-    return static_cast<uint32_t>((60000 - (now - m_last_repair_tick) + 999) / 1000);
+    return static_cast<uint32_t>((REPAIR_COOLDOWN_MS - (now - m_last_repair_tick) + 999) / 1000);
 }
 
 void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetry) {
@@ -570,7 +592,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
             }
         } else {
             if (ImGui::SmallButton("[ /FIX ]")) {
-                trigger_repair(net);
+                TriggerVehicleRepair(net);
             }
         }
 
@@ -2169,6 +2191,9 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                     ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "<%s>:", msg.sender_name.c_str());
                     ImGui::SameLine();
                     ImGui::TextWrapped("%s", msg.text.c_str());
+                } else if (msg.channel == 3) {
+                    // Local alert (warnings / rejections) - rendered red.
+                    ImGui::TextColored(ImVec4(0.95f, 0.32f, 0.32f, 1.0f), "%s", msg.text.c_str());
                 } else {
                     // System Notification (Channel 2)
                     bool is_cooldown = (msg.text.find("beklemeniz gerekiyor") != std::string::npos || msg.text.find("please wait") != std::string::npos);
@@ -2222,7 +2247,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             _strnicmp(trimmed.c_str(), "/fix ", 5) == 0 ||
                             _strnicmp(trimmed.c_str(), "/repair ", 8) == 0 ||
                             _strnicmp(trimmed.c_str(), "/tamir ", 7) == 0) {
-                            trigger_repair(net);
+                            TriggerVehicleRepair(net);
                         } else if (_stricmp(trimmed.c_str(), "/admin") == 0) {
                             toggle_admin();
                         } else if (_stricmp(trimmed.c_str(), "/job") == 0 ||
@@ -2360,6 +2385,9 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                         ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.9f, 1.0f), "<%s>:", msg.sender_name.c_str());
                         ImGui::SameLine();
                         ImGui::TextWrapped("%s", msg.text.c_str());
+                    } else if (msg.channel == 3) {
+                        // Local alert (warnings / rejections) - rendered red.
+                        ImGui::TextColored(ImVec4(0.95f, 0.32f, 0.32f, 1.0f), "%s", msg.text.c_str());
                     } else {
                         ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", msg.text.c_str());
                     }

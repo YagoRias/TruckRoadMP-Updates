@@ -1,4 +1,5 @@
 #include "sii_injector.hpp"
+#include "sii_repair.hpp"
 #include "console_command.hpp"
 #include <windows.h>
 #include <fstream>
@@ -464,8 +465,60 @@ bool SiiInjector::inject_into_game_sii(const std::string& file_path, const JobCo
     return false;
 }
 
-void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {
-    std::lock_guard<std::mutex> lock(m_clock_mutex);
+bool SiiInjector::quickload_repair() {    char user_profile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) == 0) {
+        return false;
+    }
+    std::string ets2_dir = std::string(user_profile) + "\\Documents\\Euro Truck Simulator 2";
+
+    const char* groups[] = { "steam_profiles", "profiles" };
+    bool repaired = false;
+
+    for (const char* group : groups) {
+        std::string group_dir = ets2_dir + "\\" + group;
+        std::error_code ec;
+        if (!std::filesystem::exists(group_dir, ec)) continue;
+
+        for (std::filesystem::directory_iterator it(group_dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_directory(ec)) continue;
+            std::string save_root = it->path().string() + "\\save";
+            if (!std::filesystem::exists(save_root, ec)) continue;
+
+            for (std::filesystem::directory_iterator sit(save_root, ec), send; !ec && sit != send; sit.increment(ec)) {
+                if (!sit->is_directory(ec)) continue;
+                std::string sii_path = sit->path().string() + "\\game.sii";
+                if (!std::filesystem::exists(sii_path, ec)) continue;
+
+                std::ifstream ifs(sii_path, std::ios::binary);
+                if (!ifs.is_open()) continue;
+                std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+                ifs.close();
+
+                // Only plaintext saves can be edited - compressed saves ("ScsC") keep their
+                // own container format and are left untouched.
+                if (content.find("SiiNunit") == std::string::npos) continue;
+
+                int changed = ZeroVehicleWearInSii(content);
+                if (changed <= 0) continue;
+
+                // Keep a backup of the original save before it is overwritten.
+                std::string backup = sii_path + ".truckroad.bak";
+                std::filesystem::copy_file(sii_path, backup, std::filesystem::copy_options::overwrite_existing, ec);
+
+                std::ofstream ofs(sii_path, std::ios::binary | std::ios::trunc);
+                if (!ofs.is_open()) continue;
+                ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+                ofs.close();
+
+                repaired = true;
+            }
+        }
+    }
+
+    return repaired;
+}
+
+void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {    std::lock_guard<std::mutex> lock(m_clock_mutex);
     m_local_hours = hours % 24;
     m_local_minutes = minutes % 60;
     m_local_time_valid = true;
