@@ -341,6 +341,17 @@ void NetworkClient::send_vehicle_customization(const std::vector<VehicleCustomiz
     }
 }
 
+void NetworkClient::send_vehicle_definition(const std::vector<VehicleDefinitionPacket>& chunks) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET) return;
+    if (chunks.empty()) return;
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    for (const auto& pkt : chunks) {
+        sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    }
+}
+
 void NetworkClient::network_thread_func() {
     char buffer[2048];
     auto last_ping_time = std::chrono::steady_clock::now();
@@ -698,6 +709,23 @@ void NetworkClient::network_thread_func() {
                                        std::to_string(customization->player_id) + " (" +
                                        std::to_string(info.parts.size()) + " parts, model " + info.truck_model + ")");
                             }
+                        }
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::VehicleDefinition) &&
+                           bytes >= static_cast<int>(sizeof(VehicleDefinitionPacket))) {
+                    const auto* definition = reinterpret_cast<const VehicleDefinitionPacket*>(buffer);
+                    if (definition->player_id != m_local_player_id.load()) {
+                        std::string text;
+                        if (VehicleCustomizationSync::get().accumulate_definition(definition->player_id, *definition, text)) {
+                            // The definition is written into the game's home directory, ready
+                            // for the engine to load the remote vehicle in its original shape.
+                            bool staged = VehicleCustomizationSync::stage_definition_file(
+                                definition->player_id, definition->stream_id, text);
+                            NetLog("Vehicle definition received for player #" +
+                                   std::to_string(definition->player_id) + " (" +
+                                   std::to_string(text.size()) + " bytes, stream " +
+                                   std::to_string(definition->stream_id) + ")" +
+                                   (staged ? " - staged" : " - STAGING FAILED"));
                         }
                     }
                 } else if (type == static_cast<uint8_t>(PacketType::ServerNotice) &&

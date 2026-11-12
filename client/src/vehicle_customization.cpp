@@ -372,8 +372,108 @@ uint32_t VehicleCustomizationSync::hash_blob(const std::string& blob) {
     return hash;
 }
 
-bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob) {
-    auto it = std::find_if(m_pending.begin(), m_pending.end(),
+std::string VehicleCustomizationSync::read_exported_definition(uint8_t stream_id) {
+    std::string home = get_game_home_dir();
+    if (home.empty()) return std::string();
+
+    const char* file_name = (stream_id == VEHICLE_DEFINITION_STREAM_TRAILER)
+        ? "exported_trailer.sii"
+        : "exported_truck.sii";
+
+    std::string path = home + "\\" + file_name;
+    std::string content;
+    if (!ReadFileToString(path, content)) {
+        return std::string();
+    }
+    return content;
+}
+
+std::vector<VehicleDefinitionPacket> VehicleCustomizationSync::build_definition_chunks(const std::string& definition,
+                                                                                     uint8_t stream_id,
+                                                                                     uint32_t player_id) {
+    std::vector<VehicleDefinitionPacket> chunks;
+    if (definition.empty()) return chunks;
+
+    const size_t total = definition.size();
+    size_t chunk_count = (total + VEHICLE_DEFINITION_CHUNK_SIZE - 1) / VEHICLE_DEFINITION_CHUNK_SIZE;
+    if (chunk_count == 0) chunk_count = 1;
+    if (chunk_count > VEHICLE_DEFINITION_MAX_CHUNKS) {
+        chunk_count = VEHICLE_DEFINITION_MAX_CHUNKS;
+    }
+
+    for (size_t i = 0; i < chunk_count; ++i) {
+        VehicleDefinitionPacket pkt{};
+        pkt.magic = MAGIC_HEADER;
+        pkt.packet_type = static_cast<uint8_t>(PacketType::VehicleDefinition);
+        pkt.stream_id = stream_id;
+        pkt.chunk_index = static_cast<uint8_t>(i);
+        pkt.chunk_count = static_cast<uint8_t>(chunk_count);
+        pkt.player_id = player_id;
+
+        size_t offset = i * VEHICLE_DEFINITION_CHUNK_SIZE;
+        size_t len = (offset < total)
+            ? (std::min)((size_t)VEHICLE_DEFINITION_CHUNK_SIZE, total - offset)
+            : 0;
+        if (len > 0) {
+            memcpy(pkt.payload, definition.data() + offset, len);
+        }
+        pkt.payload_len = static_cast<uint16_t>(len);
+        chunks.push_back(pkt);
+    }
+    return chunks;
+}
+
+bool VehicleCustomizationSync::accumulate_definition(uint32_t player_id, const VehicleDefinitionPacket& pkt,
+                                                     std::string& out_definition) {
+    auto it = std::find_if(m_pending_definitions.begin(), m_pending_definitions.end(),
+                           [&](const std::tuple<uint32_t, uint8_t, PendingBlob>& e) {
+                               return std::get<0>(e) == player_id && std::get<1>(e) == pkt.stream_id;
+                           });
+    if (it == m_pending_definitions.end()) {
+        m_pending_definitions.emplace_back(player_id, pkt.stream_id, PendingBlob{});
+        it = std::prev(m_pending_definitions.end());
+    }
+
+    PendingBlob& pending = std::get<2>(*it);
+    if (pending.expected != pkt.chunk_count) {
+        pending = PendingBlob{};
+        pending.expected = pkt.chunk_count;
+    }
+
+    const size_t offset = static_cast<size_t>(pkt.chunk_index) * VEHICLE_DEFINITION_CHUNK_SIZE;
+    if (pending.data.size() < offset + pkt.payload_len) {
+        pending.data.resize(offset + pkt.payload_len, '\0');
+    }
+    memcpy(&pending.data[offset], pkt.payload, pkt.payload_len);
+    pending.received++;
+    pending.last_update = GetTickCount64();
+
+    if (pending.received >= pending.expected) {
+        out_definition = pending.data;
+        m_pending_definitions.erase(it);
+        return true;
+    }
+    return false;
+}
+
+bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t stream_id,
+                                                    const std::string& definition) {
+    if (definition.empty()) return false;
+
+    std::string home = get_game_home_dir();
+    if (home.empty()) return false;
+
+    const char* suffix = (stream_id == VEHICLE_DEFINITION_STREAM_TRAILER) ? "_trailer.sii" : "_truck.sii";
+    std::string path = home + "\\truckroad_" + std::to_string(player_id) + suffix;
+
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) return false;
+    ofs.write(definition.data(), static_cast<std::streamsize>(definition.size()));
+    ofs.close();
+    return true;
+}
+
+bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob) {    auto it = std::find_if(m_pending.begin(), m_pending.end(),
                            [player_id](const std::pair<uint32_t, PendingBlob>& e) { return e.first == player_id; });
     if (it == m_pending.end()) {
         m_pending.emplace_back(player_id, PendingBlob{});

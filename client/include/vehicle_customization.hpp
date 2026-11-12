@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace TruckRoad {
@@ -87,6 +88,27 @@ public:
     /// blob once every chunk arrived.
     bool accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob);
 
+    // ---------------------------------------------------------------------
+    // Vehicle definition transfer (the raw .sii the game exports)
+    // ---------------------------------------------------------------------
+
+    /// Reads the exported vehicle definition of the local truck or trailer.
+    /// stream_id 0 = truck (.sii), 1 = trailer (.sii). Empty when the game has
+    /// not exported it yet.
+    static std::string read_exported_definition(uint8_t stream_id);
+
+    /// Splits a vehicle definition into UDP sized protocol chunks.
+    static std::vector<VehicleDefinitionPacket> build_definition_chunks(const std::string& definition,
+                                                                        uint8_t stream_id,
+                                                                        uint32_t player_id);
+
+    /// Reassembles a received vehicle definition.
+    bool accumulate_definition(uint32_t player_id, const VehicleDefinitionPacket& pkt, std::string& out_definition);
+
+    /// Writes a received vehicle definition into the game's home directory so the
+    /// engine can load it (the file name is derived from the player id).
+    static bool stage_definition_file(uint32_t player_id, uint8_t stream_id, const std::string& definition);
+
 private:
     VehicleCustomizationSync() = default;
     ~VehicleCustomizationSync() = default;
@@ -94,6 +116,9 @@ private:
     uint64_t m_last_export_request = 0;
     uint64_t m_last_export_file_time = 0;
     std::vector<std::pair<uint32_t, PendingBlob>> m_pending;
+    /// Reassembly buffers for the chunked vehicle definitions (key: player id,
+    /// second: stream id 0 = truck, 1 = trailer).
+    std::vector<std::tuple<uint32_t, uint8_t, PendingBlob>> m_pending_definitions;
 };
 
 /// Helper: extracts the game install root (the folder that contains "base").

@@ -41,6 +41,7 @@ pub enum PacketType {
     WorldStateQuery   = 0x0F,
     VehicleCustomization = 0x10,
     ServerNotice      = 0x11,
+    VehicleDefinition = 0x12,
     Unknown           = 0xFF,
 }
 
@@ -772,6 +773,77 @@ impl PlayerTuningPacket {
         // Anti-Crash sanitization: clamp accessory count to MAX_TUNING_ACCESSORIES
         if pkt.accessory_count as usize > MAX_TUNING_ACCESSORIES {
             pkt.accessory_count = MAX_TUNING_ACCESSORIES as u8;
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// Vehicle Definition Packet (0x12)
+// --------------------------------------------------------------------------
+// The complete vehicle definition (.sii) of a remote player - the same file the
+// game writes with "cheat export_truck" / "cheat export_trailer". It carries
+// every selected modification (bumper, led bars, wheels, paint, plate, cabin
+// equipment and the whole trailer), so the engine can recreate the vehicle in
+// its original shape.
+pub const VEHICLE_DEFINITION_CHUNK_SIZE: usize = 1000;
+pub const VEHICLE_DEFINITION_MAX_CHUNKS: usize = 96;
+pub const VEHICLE_DEFINITION_STREAM_TRUCK: u8 = 0;
+pub const VEHICLE_DEFINITION_STREAM_TRAILER: u8 = 1;
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct VehicleDefinitionPacket {
+    pub magic: u32,       // 0x504D5254 ("TRMP")
+    pub packet_type: u8,  // 0x12 (VehicleDefinition)
+    pub stream_id: u8,    // 0 = truck definition, 1 = trailer definition
+    pub chunk_index: u8,  // 0..chunk_count-1
+    pub chunk_count: u8,  // total chunk count
+    pub payload_len: u16, // valid bytes inside payload
+    pub player_id: u32,   // authoritative id (server rewrites it)
+    pub payload: [u8; VEHICLE_DEFINITION_CHUNK_SIZE],
+}
+
+impl VehicleDefinitionPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            let ptr = data.as_ptr();
+            let dst = &mut pkt as *mut Self as *mut u8;
+            std::ptr::copy_nonoverlapping(ptr, dst, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::VehicleDefinition as u8) {
+            return None;
+        }
+        if pkt.chunk_count == 0 || pkt.chunk_count as usize > VEHICLE_DEFINITION_MAX_CHUNKS {
+            return None;
+        }
+        if pkt.chunk_index >= pkt.chunk_count {
+            return None;
+        }
+        let len = pkt.payload_len as usize;
+        if len > VEHICLE_DEFINITION_CHUNK_SIZE {
+            return None;
+        }
+        unsafe {
+            let base = (&mut pkt.payload as *mut [u8; VEHICLE_DEFINITION_CHUNK_SIZE]) as *mut u8;
+            for i in len..VEHICLE_DEFINITION_CHUNK_SIZE {
+                *base.add(i) = 0;
+            }
         }
         Some(pkt)
     }

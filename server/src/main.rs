@@ -21,8 +21,9 @@ use spatial::SpatialGrid;
 use truckroad_shared::{
     AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
     HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
-    PlayerTuningPacket, ServerNoticePacket, VehicleCustomizationPacket, VoicePacket, WorldStateQueryPacket,
-    MAGIC_HEADER, PROTOCOL_VERSION, VEHICLE_CUSTOMIZATION_CHUNK_SIZE, VEHICLE_CUSTOMIZATION_MAX_CHUNKS,
+    PlayerTuningPacket, ServerNoticePacket, VehicleCustomizationPacket, VehicleDefinitionPacket, VoicePacket,
+    WorldStateQueryPacket, MAGIC_HEADER, PROTOCOL_VERSION, VEHICLE_CUSTOMIZATION_CHUNK_SIZE,
+    VEHICLE_CUSTOMIZATION_MAX_CHUNKS, VEHICLE_DEFINITION_CHUNK_SIZE,
 };
 use world::ServerWorld;
 
@@ -279,6 +280,27 @@ fn main() -> io::Result<()> {
                                                 let _ = socket.send_to(&chunk, player_addr);
                                             }
                                         }
+                                        // The complete vehicle definition (the .sii the game
+                                        // exports) is sent as well so the receiver can recreate
+                                        // the vehicle in its original shape.
+                                        if let Some(def) = other_player.definition_truck.as_ref() {
+                                            for chunk in build_definition_chunks(
+                                                def,
+                                                other_player.id,
+                                                truckroad_shared::VEHICLE_DEFINITION_STREAM_TRUCK,
+                                            ) {
+                                                let _ = socket.send_to(&chunk, player_addr);
+                                            }
+                                        }
+                                        if let Some(def) = other_player.definition_trailer.as_ref() {
+                                            for chunk in build_definition_chunks(
+                                                def,
+                                                other_player.id,
+                                                truckroad_shared::VEHICLE_DEFINITION_STREAM_TRAILER,
+                                            ) {
+                                                let _ = socket.send_to(&chunk, player_addr);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -362,6 +384,35 @@ fn build_customization_chunks(blob: &[u8], player_id: u32, hash: u32) -> Vec<Vec
             player_id,
             config_hash: hash,
             payload: [0u8; VEHICLE_CUSTOMIZATION_CHUNK_SIZE],
+        };
+        pkt.payload[..len].copy_from_slice(&blob[offset..offset + len]);
+        out.push(pkt.to_bytes().to_vec());
+    }
+    out
+}
+
+/// Splits a cached vehicle definition into UDP sized protocol chunks.
+fn build_definition_chunks(blob: &[u8], player_id: u32, stream_id: u8) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    if blob.is_empty() {
+        return out;
+    }
+    let chunk_count = ((blob.len() + VEHICLE_DEFINITION_CHUNK_SIZE - 1) / VEHICLE_DEFINITION_CHUNK_SIZE)
+        .max(1)
+        .min(truckroad_shared::VEHICLE_DEFINITION_MAX_CHUNKS);
+
+    for i in 0..chunk_count {
+        let offset = i * VEHICLE_DEFINITION_CHUNK_SIZE;
+        let len = blob.len().saturating_sub(offset).min(VEHICLE_DEFINITION_CHUNK_SIZE);
+        let mut pkt = VehicleDefinitionPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::VehicleDefinition as u8,
+            stream_id,
+            chunk_index: i as u8,
+            chunk_count: chunk_count as u8,
+            payload_len: len as u16,
+            player_id,
+            payload: [0u8; VEHICLE_DEFINITION_CHUNK_SIZE],
         };
         pkt.payload[..len].copy_from_slice(&blob[offset..offset + len]);
         out.push(pkt.to_bytes().to_vec());
@@ -1051,6 +1102,66 @@ fn handle_packet(
                             player_id,
                             blob.len()
                         );
+                    }
+                }
+            }
+        }
+
+        PacketType::VehicleDefinition => {
+            if let Some(mut definition) = VehicleDefinitionPacket::from_bytes(data) {
+                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                    definition.player_id = player_id; // Guarantee authoritative ID
+
+                    let stream = (definition.stream_id as usize).min(1);
+
+                    // Reassemble the chunked definition and cache it for the player.
+                    if let Some(player) = sessions.get_by_id_mut(player_id) {
+                        let state = &mut player.definition_state[stream];
+                        if state.expected != definition.chunk_count {
+                            state.expected = definition.chunk_count;
+                            state.received = 0;
+                            state.data.clear();
+                        }
+                        let offset = definition.chunk_index as usize * VEHICLE_DEFINITION_CHUNK_SIZE;
+                        let len = definition.payload_len as usize;
+                        if state.data.len() < offset + len {
+                            state.data.resize(offset + len, 0);
+                        }
+                        state.data[offset..offset + len].copy_from_slice(&definition.payload[..len]);
+                        state.received = state.received.saturating_add(1);
+
+                        if state.received >= state.expected && state.expected > 0 {
+                            let completed = state.data.clone();
+                            if stream == 0 {
+                                player.definition_truck = Some(completed);
+                            } else {
+                                player.definition_trailer = Some(completed);
+                            }
+                        }
+                    }
+
+                    // Relay the chunk to every player inside the sender's AOI bubble.
+                    let relay_bytes = definition.to_bytes();
+                    if let Some(player) = sessions.get_by_id(player_id) {
+                        let aoi_sq = (config.aoi_radius_m as f64) * (config.aoi_radius_m as f64);
+                        let player_sync = player.last_sync;
+                        for other in sessions.iter() {
+                            if other.id == player_id {
+                                continue;
+                            }
+                            let in_range = match (player_sync, other.last_sync) {
+                                (Some(ps), Some(os)) => {
+                                    let dx = os.pos_x - ps.pos_x;
+                                    let dy = os.pos_y - ps.pos_y;
+                                    let dz = os.pos_z - ps.pos_z;
+                                    (dx * dx + dy * dy + dz * dz) <= aoi_sq
+                                }
+                                _ => true,
+                            };
+                            if in_range {
+                                let _ = socket.send_to(&relay_bytes, other.addr);
+                            }
+                        }
                     }
                 }
             }

@@ -44,6 +44,7 @@ enum class PacketType : uint8_t {
     WorldStateQuery   = 0x0F,
     VehicleCustomization = 0x10,
     ServerNotice      = 0x11,
+    VehicleDefinition = 0x12,
     Unknown           = 0xFF
 };
 
@@ -253,6 +254,33 @@ struct ServerNoticePacket {
     uint16_t reason_len;        // length of the reason text
     uint32_t duration_seconds;  // ban duration (0 = permanent)
     char     reason[128];
+};
+
+// ---------------------------------------------------------------------------
+// Vehicle Definition Packet (0x12)
+// ---------------------------------------------------------------------------
+// The complete vehicle definition of a remote player (the raw .sii that the game
+// itself produces with "cheat export_truck" / "cheat export_trailer").
+//
+// The definition is the only way to reproduce a remote truck with ALL of its
+// modifications (bumper, led bars, wheels, paint, plate, cabin equipment and the
+// complete trailer) inside the game engine, because the engine loads the
+// vehicle from exactly such a definition file.
+// ---------------------------------------------------------------------------
+constexpr uint16_t VEHICLE_DEFINITION_CHUNK_SIZE = 1000;
+constexpr uint8_t  VEHICLE_DEFINITION_MAX_CHUNKS = 96; // up to 96 KB per definition
+constexpr uint8_t  VEHICLE_DEFINITION_STREAM_TRUCK = 0;
+constexpr uint8_t  VEHICLE_DEFINITION_STREAM_TRAILER = 1;
+
+struct VehicleDefinitionPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x12 (VehicleDefinition)
+    uint8_t  stream_id;         // 0 = truck definition, 1 = trailer definition
+    uint8_t  chunk_index;       // 0..chunk_count-1
+    uint8_t  chunk_count;       // total number of chunks
+    uint16_t payload_len;       // valid bytes in payload[]
+    uint32_t player_id;         // authoritative id (server rewrites it)
+    char     payload[VEHICLE_DEFINITION_CHUNK_SIZE];
 };
 
 #pragma pack(pop)

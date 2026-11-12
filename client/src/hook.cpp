@@ -690,6 +690,9 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 }
                 return true;
             } else if (wParam == VK_ESCAPE) {
+                // ESC closes the in-game world map as well - the remote blips must
+                // disappear together with the map.
+                g_gui.set_world_map_open(false);
                 if (first_press && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                     TriggerEscapeClose();
                     return true;
@@ -708,6 +711,13 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 if (first_press) {
                     TriggerF3Cycle();
                     return true;
+                }
+            } else if (wParam == 'M' || wParam == 'm') {
+                // The full screen world map (M) is opened by the game itself - the key is
+                // NOT swallowed. The mod only tracks the state so the remote player blips
+                // can be drawn on the map.
+                if (first_press) {
+                    g_gui.set_world_map_open(true);
                 }
             } else if (wParam == VK_F11) {
                 // Requirement R2: F11 must open NO window/widget under any condition;
@@ -1041,6 +1051,42 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 }
             }
         }
+
+        // 1c. Vehicle definition transfer.
+        //     The game exports the active truck and trailer with "cheat export_truck"
+        //     and "cheat export_trailer". The resulting .sii files contain EVERY
+        //     selected modification and are transferred to the other clients, so the
+        //     engine can recreate the remote vehicle in its original shape (DLC or
+        //     not - the definition paths are used as they are).
+        {
+            static uint64_t last_definition_send = 0;
+            static size_t last_definition_bytes = 0;
+
+            uint64_t def_tick = GetTickCount64();
+            if (g_net_client.is_connected() && (def_tick - last_definition_send) > 15000) {
+                last_definition_send = def_tick;
+
+                std::string truck_def = VehicleCustomizationSync::read_exported_definition(
+                    VEHICLE_DEFINITION_STREAM_TRUCK);
+                std::string trailer_def = VehicleCustomizationSync::read_exported_definition(
+                    VEHICLE_DEFINITION_STREAM_TRAILER);
+
+                size_t total = truck_def.size() + trailer_def.size();
+                if (total > 0 && total != last_definition_bytes) {
+                    last_definition_bytes = total;
+                    if (!truck_def.empty()) {
+                        auto chunks = VehicleCustomizationSync::build_definition_chunks(
+                            truck_def, VEHICLE_DEFINITION_STREAM_TRUCK, g_net_client.get_local_player_id());
+                        g_net_client.send_vehicle_definition(chunks);
+                    }
+                    if (!trailer_def.empty()) {
+                        auto chunks = VehicleCustomizationSync::build_definition_chunks(
+                            trailer_def, VEHICLE_DEFINITION_STREAM_TRAILER, g_net_client.get_local_player_id());
+                        g_net_client.send_vehicle_definition(chunks);
+                    }
+                }
+            }
+        }
     }
 
     // The TAB overlay only belongs to an active driving session. When the game leaves it
@@ -1049,6 +1095,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     if (g_gui.is_tab_open() && !(g_telemetry_data.in_game && !g_telemetry_data.game_paused)) {
         g_gui.set_tab_open(false);
         g_gui.close_all_modals();
+        g_gui.set_world_map_open(false);
         g_gui.set_cursor_mode(false);
         g_gui.set_mouse_input_active(false);
         ImGui::GetIO().MouseDrawCursor = false;

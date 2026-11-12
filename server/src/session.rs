@@ -30,6 +30,20 @@ pub struct PlayerSession {
     pub customization_hash: u32,
     pub customization_received: u8,
     pub customization_expected: u8,
+    /// Oyuncu aracinin tam tanimi (ham .sii) - tirma ve dorse icin ayri ayri.
+    pub definition_truck: Option<Vec<u8>>,
+    pub definition_trailer: Option<Vec<u8>>,
+    /// Parca birlestirme durumu (stream 0 = tir, 1 = dorse).
+    pub definition_state: [DefinitionStreamState; 2],
+}
+
+/// Bir tanim akisinin birlestirme durumu.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default)]
+pub struct DefinitionStreamState {
+    pub received: u8,
+    pub expected: u8,
+    pub data: Vec<u8>,
 }
 
 pub struct SessionManager {
@@ -80,6 +94,9 @@ impl SessionManager {
             customization_hash: 0,
             customization_received: 0,
             customization_expected: 0,
+            definition_truck: None,
+            definition_trailer: None,
+            definition_state: [DefinitionStreamState::default(), DefinitionStreamState::default()],
         };
 
         self.players.insert(id, session);

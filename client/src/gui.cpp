@@ -553,6 +553,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
         render_nametags(net, telemetry);
         render_gps_dots(net, telemetry);
+        render_world_map_blips(net, telemetry);
         render_voice_hud(net, telemetry);
     }
 
@@ -2724,11 +2725,12 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
                 ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
                 ImGui::Checkbox(loc("GPS Route Advisor Ustunde Gercek Yol Agini Ciz (Prism3D)", "Render Real Road Network on GPS Route Advisor (Prism3D)"), &m_show_gps_roads);
-                ImGui::Checkbox(loc("Oyun Duzleminde Diger Oyuncu Araclarini 3B Goster", "Show Other Players' Vehicles in 3D"), &m_show_3d_vehicles);
                 if (m_show_gps_player_dots || m_show_gps_roads) {
                     ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Overlays When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
                     ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 1000.0f, "%.0f m");
                     ImGui::SliderFloat(loc("GPS Harita Zoom Olcegi (Hassas Kalibrasyon)", "GPS Map Zoom Scale (Precision Calibration)"), &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
+                ImGui::Checkbox(loc("Tam Ekran Dunya Haritasinda Oyunculari Goster (M tusu)", "Show Other Players on the Full Screen World Map (M key)"), &m_show_world_map_dots);
+                ImGui::SliderFloat(loc("Dunya Haritasi Zoom Olcegi", "World Map Zoom Scale"), &m_world_map_zoom_scale, 0.2f, 3.0f, "%.2fx");
                     ImGui::Text("%s: %s", loc("F3 Route Advisor Durumu", "F3 Route Advisor Status"), m_f3_nav_visible ? loc("Acik (Mini Harita Aktif)", "Active (Mini-Map Active)") : loc("Kapali / Gizli", "Closed / Hidden"));
                     ImGui::SameLine();
                     if (ImGui::SmallButton(loc("F3 Durumunu Degistir", "Toggle F3 Status"))) {
@@ -2842,255 +2844,6 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
     }
 }
 
-static void DrawProjectedVehicle3DBox(
-    ImDrawList* draw,
-    float center_x, float center_y, float fov_scale,
-    float screen_w, float screen_h,
-    double rel_dx, double rel_dy, double rel_dz,
-    float local_sin_h, float local_cos_h,
-    float remote_heading_deg,
-    float half_w, float height, float front_len, float rear_len,
-    ImU32 wire_col, ImU32 fill_col,
-    uint32_t lights_mask
-) {
-    float r_rad = remote_heading_deg * 3.14159265358979323846f / 180.0f;
-    float r_fwd_x = std::sin(r_rad);
-    float r_fwd_z = -std::cos(r_rad);
-    float r_right_x = std::cos(r_rad);
-    float r_right_z = std::sin(r_rad);
-
-    auto ProjectLocal = [&](float lx, float ly, float lz, ImVec2& out_pt) -> bool {
-        double wx = rel_dx + lz * r_fwd_x + lx * r_right_x;
-        double wy = rel_dy + ly;
-        double wz = rel_dz + lz * r_fwd_z + lx * r_right_z;
-
-        float cam_fwd = static_cast<float>(wx * local_sin_h - wz * local_cos_h);
-        float cam_right = static_cast<float>(wx * local_cos_h + wz * local_sin_h);
-        float cam_up = static_cast<float>(wy);
-
-        if (cam_fwd < 0.7f) return false;
-        out_pt.x = center_x + (cam_right / cam_fwd) * fov_scale;
-        out_pt.y = center_y - (cam_up / cam_fwd) * fov_scale;
-        return true;
-    };
-
-    bool is_truck = (height >= 2.8f);
-    bool has_trailer = (lights_mask & FLAG_TRAILER_ATTACHED) || (rear_len > 6.0f);
-
-    float cab_front_z = front_len;
-    float cab_rear_z = is_truck ? (front_len - 2.8f) : -rear_len;
-    float cab_roof_y = height - 1.4f;
-    float cab_floor_y = -0.4f;
-    float chassis_bottom_y = -1.25f;
-
-    // A. Cabin 3D wireframe & faces
-    ImVec2 c_flb, c_frb, c_rrb, c_rlb;
-    ImVec2 c_flt, c_frt, c_rrt, c_rlt;
-    if (ProjectLocal(-half_w, chassis_bottom_y, cab_front_z, c_flb) &&
-        ProjectLocal( half_w, chassis_bottom_y, cab_front_z, c_frb) &&
-        ProjectLocal( half_w, chassis_bottom_y, cab_rear_z,  c_rrb) &&
-        ProjectLocal(-half_w, chassis_bottom_y, cab_rear_z,  c_rlb) &&
-        ProjectLocal(-half_w, cab_roof_y, cab_front_z * 0.92f, c_flt) &&
-        ProjectLocal( half_w, cab_roof_y, cab_front_z * 0.92f, c_frt) &&
-        ProjectLocal( half_w, cab_roof_y, cab_rear_z,  c_rrt) &&
-        ProjectLocal(-half_w, cab_roof_y, cab_rear_z,  c_rlt)) {
-
-        // Subtle shaded faces
-        draw->AddQuadFilled(c_flb, c_frb, c_frt, c_flt, fill_col);
-        draw->AddQuadFilled(c_rlb, c_rrb, c_rrt, c_rlt, fill_col);
-        draw->AddQuadFilled(c_flt, c_frt, c_rrt, c_rlt, fill_col);
-
-        // Wireframe edges
-        draw->AddLine(c_flb, c_frb, wire_col, 1.8f);
-        draw->AddLine(c_frb, c_rrb, wire_col, 1.8f);
-        draw->AddLine(c_rrb, c_rlb, wire_col, 1.8f);
-        draw->AddLine(c_rlb, c_flb, wire_col, 1.8f);
-
-        draw->AddLine(c_flt, c_frt, wire_col, 1.8f);
-        draw->AddLine(c_frt, c_rrt, wire_col, 1.8f);
-        draw->AddLine(c_rrt, c_rlt, wire_col, 1.8f);
-        draw->AddLine(c_rlt, c_flt, wire_col, 1.8f);
-
-        draw->AddLine(c_flb, c_flt, wire_col, 1.8f);
-        draw->AddLine(c_frb, c_frt, wire_col, 1.8f);
-        draw->AddLine(c_rrb, c_rrt, wire_col, 1.8f);
-        draw->AddLine(c_rlb, c_rlt, wire_col, 1.8f);
-
-        // Windshield (tinted glass)
-        ImVec2 ws_bl, ws_br, ws_tr, ws_tl;
-        if (ProjectLocal(-half_w * 0.88f, cab_floor_y + 0.6f, cab_front_z - 0.15f, ws_bl) &&
-            ProjectLocal( half_w * 0.88f, cab_floor_y + 0.6f, cab_front_z - 0.15f, ws_br) &&
-            ProjectLocal( half_w * 0.85f, cab_roof_y - 0.25f, cab_front_z - 0.65f, ws_tr) &&
-            ProjectLocal(-half_w * 0.85f, cab_roof_y - 0.25f, cab_front_z - 0.65f, ws_tl)) {
-            draw->AddQuadFilled(ws_bl, ws_br, ws_tr, ws_tl, IM_COL32(38, 115, 185, 95));
-            draw->AddLine(ws_bl, ws_br, IM_COL32(56, 189, 248, 180), 1.2f);
-            draw->AddLine(ws_br, ws_tr, IM_COL32(56, 189, 248, 180), 1.2f);
-            draw->AddLine(ws_tr, ws_tl, IM_COL32(56, 189, 248, 180), 1.2f);
-            draw->AddLine(ws_tl, ws_bl, IM_COL32(56, 189, 248, 180), 1.2f);
-        }
-
-        // Front grill
-        ImVec2 gr_bl, gr_br, gr_tr, gr_tl;
-        if (ProjectLocal(-half_w * 0.82f, chassis_bottom_y + 0.2f, cab_front_z, gr_bl) &&
-            ProjectLocal( half_w * 0.82f, chassis_bottom_y + 0.2f, cab_front_z, gr_br) &&
-            ProjectLocal( half_w * 0.82f, cab_floor_y + 0.5f, cab_front_z, gr_tr) &&
-            ProjectLocal(-half_w * 0.82f, cab_floor_y + 0.5f, cab_front_z, gr_tl)) {
-            draw->AddQuadFilled(gr_bl, gr_br, gr_tr, gr_tl, IM_COL32(18, 22, 28, 160));
-        }
-    }
-
-    // B. Tractor Wheels (Steer axle & Drive dual axle)
-    if (is_truck) {
-        ImVec2 wh_fl, wh_fr, wh_rl, wh_rr;
-        if (ProjectLocal(-half_w - 0.04f, -1.15f, cab_front_z - 1.1f, wh_fl)) {
-            draw->AddCircleFilled(wh_fl, 4.5f, IM_COL32(20, 20, 22, 240), 12);
-            draw->AddCircle(wh_fl, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
-        }
-        if (ProjectLocal( half_w + 0.04f, -1.15f, cab_front_z - 1.1f, wh_fr)) {
-            draw->AddCircleFilled(wh_fr, 4.5f, IM_COL32(20, 20, 22, 240), 12);
-            draw->AddCircle(wh_fr, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
-        }
-        if (ProjectLocal(-half_w - 0.04f, -1.15f, cab_rear_z - 0.8f, wh_rl)) {
-            draw->AddCircleFilled(wh_rl, 4.5f, IM_COL32(20, 20, 22, 240), 12);
-            draw->AddCircle(wh_rl, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
-        }
-        if (ProjectLocal( half_w + 0.04f, -1.15f, cab_rear_z - 0.8f, wh_rr)) {
-            draw->AddCircleFilled(wh_rr, 4.5f, IM_COL32(20, 20, 22, 240), 12);
-            draw->AddCircle(wh_rr, 2.2f, IM_COL32(148, 163, 184, 220), 8, 1.0f);
-        }
-    }
-
-    // C. Attached Semi-Trailer (Articulated Box Trailer)
-    if (has_trailer) {
-        float tr_front_z = 0.4f;
-        float tr_rear_z = -rear_len;
-        float tr_top_y = height - 1.3f;
-        float tr_bottom_y = -0.95f;
-        float tr_half_w = half_w * 1.02f;
-
-        ImVec2 t_flb, t_frb, t_rrb, t_rlb;
-        ImVec2 t_flt, t_frt, t_rrt, t_rlt;
-        if (ProjectLocal(-tr_half_w, tr_bottom_y, tr_front_z, t_flb) &&
-            ProjectLocal( tr_half_w, tr_bottom_y, tr_front_z, t_frb) &&
-            ProjectLocal( tr_half_w, tr_bottom_y, tr_rear_z,  t_rrb) &&
-            ProjectLocal(-tr_half_w, tr_bottom_y, tr_rear_z,  t_rlb) &&
-            ProjectLocal(-tr_half_w, tr_top_y,    tr_front_z, t_flt) &&
-            ProjectLocal( tr_half_w, tr_top_y,    tr_front_z, t_frt) &&
-            ProjectLocal( tr_half_w, tr_top_y,    tr_rear_z,  t_rrt) &&
-            ProjectLocal(-tr_half_w, tr_top_y,    tr_rear_z,  t_rlt)) {
-
-            // Trailer body fill & edges
-            draw->AddQuadFilled(t_rlb, t_rrb, t_rrt, t_rlt, fill_col);
-            draw->AddQuadFilled(t_flt, t_frt, t_rrt, t_rlt, fill_col);
-            draw->AddQuadFilled(t_flb, t_rlb, t_rlt, t_flt, fill_col);
-            draw->AddQuadFilled(t_frb, t_rrb, t_rrt, t_frt, fill_col);
-
-            draw->AddLine(t_flb, t_frb, wire_col, 1.6f);
-            draw->AddLine(t_frb, t_rrb, wire_col, 1.6f);
-            draw->AddLine(t_rrb, t_rlb, wire_col, 1.6f);
-            draw->AddLine(t_rlb, t_flb, wire_col, 1.6f);
-
-            draw->AddLine(t_flt, t_frt, wire_col, 1.6f);
-            draw->AddLine(t_frt, t_rrt, wire_col, 1.6f);
-            draw->AddLine(t_rrt, t_rlt, wire_col, 1.6f);
-            draw->AddLine(t_rlt, t_flt, wire_col, 1.6f);
-
-            draw->AddLine(t_flb, t_flt, wire_col, 1.6f);
-            draw->AddLine(t_frb, t_frt, wire_col, 1.6f);
-            draw->AddLine(t_rrb, t_rrt, wire_col, 1.6f);
-            draw->AddLine(t_rlb, t_rlt, wire_col, 1.6f);
-
-            // Trailer rear tri-axle wheels
-            const float axle_z[3] = { tr_rear_z + 3.2f, tr_rear_z + 2.0f, tr_rear_z + 0.8f };
-            for (int a = 0; a < 3; ++a) {
-                ImVec2 tw_l, tw_r;
-                if (ProjectLocal(-tr_half_w - 0.04f, -1.15f, axle_z[a], tw_l)) {
-                    draw->AddCircleFilled(tw_l, 4.0f, IM_COL32(20, 20, 22, 240), 10);
-                    draw->AddCircle(tw_l, 2.0f, IM_COL32(148, 163, 184, 200), 8, 1.0f);
-                }
-                if (ProjectLocal( tr_half_w + 0.04f, -1.15f, axle_z[a], tw_r)) {
-                    draw->AddCircleFilled(tw_r, 4.0f, IM_COL32(20, 20, 22, 240), 10);
-                    draw->AddCircle(tw_r, 2.0f, IM_COL32(148, 163, 184, 200), 8, 1.0f);
-                }
-            }
-        }
-    }
-
-    // D. Lighting System (Headlights, Light Cones, Brake Lights, Blinkers, Beacons)
-    bool blink_phase = std::fmod(static_cast<float>(ImGui::GetTime()), 0.67f) < 0.35f;
-
-    // Headlights
-    if (lights_mask & (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH)) {
-        bool high_beam = (lights_mask & FLAG_LIGHTS_BEAM_HIGH) != 0;
-        ImVec2 hl_l, hl_r;
-        if (ProjectLocal(-half_w * 0.72f, -0.65f, front_len + 0.05f, hl_l) &&
-            ProjectLocal( half_w * 0.72f, -0.65f, front_len + 0.05f, hl_r)) {
-            ImU32 beam_col = high_beam ? IM_COL32(255, 255, 255, 255) : IM_COL32(254, 249, 195, 245);
-            draw->AddCircleFilled(hl_l, high_beam ? 5.5f : 4.5f, beam_col, 12);
-            draw->AddCircleFilled(hl_r, high_beam ? 5.5f : 4.5f, beam_col, 12);
-
-            // Illuminated light cone fans projecting onto road ahead
-            float cone_dist = high_beam ? 35.0f : 20.0f;
-            ImVec2 c_l1, c_l2, c_r1, c_r2;
-            if (ProjectLocal(-half_w * 1.6f, -1.45f, front_len + cone_dist, c_l1) &&
-                ProjectLocal( 0.0f,          -1.45f, front_len + cone_dist, c_l2) &&
-                ProjectLocal( half_w * 1.6f, -1.45f, front_len + cone_dist, c_r2)) {
-                c_r1 = c_l2;
-                draw->AddTriangleFilled(hl_l, c_l1, c_l2, IM_COL32(254, 243, 199, high_beam ? 45 : 30));
-                draw->AddTriangleFilled(hl_r, c_r1, c_r2, IM_COL32(254, 243, 199, high_beam ? 45 : 30));
-            }
-        }
-    }
-
-    // Brake Lights (on rear of trailer if attached, or rear of chassis)
-    float rear_lamp_z = has_trailer ? (-rear_len) : (-rear_len);
-    float rear_lamp_w = has_trailer ? (half_w * 0.95f) : (half_w * 0.85f);
-    ImVec2 rl_l, rl_r;
-    if (ProjectLocal(-rear_lamp_w, -0.7f, rear_lamp_z - 0.05f, rl_l) &&
-        ProjectLocal( rear_lamp_w, -0.7f, rear_lamp_z - 0.05f, rl_r)) {
-        if (lights_mask & FLAG_LIGHTS_BRAKE) {
-            draw->AddCircleFilled(rl_l, 6.0f, IM_COL32(255, 30, 30, 255), 14);
-            draw->AddCircleFilled(rl_r, 6.0f, IM_COL32(255, 30, 30, 255), 14);
-        } else if (lights_mask & (FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BEAM_HIGH | FLAG_LIGHTS_PARKING)) {
-            draw->AddCircleFilled(rl_l, 3.8f, IM_COL32(220, 38, 38, 210), 12);
-            draw->AddCircleFilled(rl_r, 3.8f, IM_COL32(220, 38, 38, 210), 12);
-        }
-    }
-
-    // Blinkers (Left / Right / Hazard)
-    if (blink_phase) {
-        if (lights_mask & (FLAG_BLINKER_LEFT | FLAG_LIGHTS_HAZARD)) {
-            ImVec2 b_front, b_rear;
-            if (ProjectLocal(-half_w * 0.98f, -0.65f, front_len, b_front)) {
-                draw->AddCircleFilled(b_front, 4.5f, IM_COL32(245, 158, 11, 255), 10);
-            }
-            if (ProjectLocal(-rear_lamp_w, -0.65f, rear_lamp_z, b_rear)) {
-                draw->AddCircleFilled(b_rear, 4.5f, IM_COL32(245, 158, 11, 255), 10);
-            }
-        }
-        if (lights_mask & (FLAG_BLINKER_RIGHT | FLAG_LIGHTS_HAZARD)) {
-            ImVec2 b_front, b_rear;
-            if (ProjectLocal( half_w * 0.98f, -0.65f, front_len, b_front)) {
-                draw->AddCircleFilled(b_front, 4.5f, IM_COL32(245, 158, 11, 255), 10);
-            }
-            if (ProjectLocal( rear_lamp_w, -0.65f, rear_lamp_z, b_rear)) {
-                draw->AddCircleFilled(b_rear, 4.5f, IM_COL32(245, 158, 11, 255), 10);
-            }
-        }
-    }
-
-    // Roof Beacons
-    if (lights_mask & FLAG_LIGHTS_BEACON) {
-        ImVec2 bc_l, bc_r;
-        if (ProjectLocal(-half_w * 0.55f, cab_roof_y + 0.15f, cab_front_z - 0.7f, bc_l) &&
-            ProjectLocal( half_w * 0.55f, cab_roof_y + 0.15f, cab_front_z - 0.7f, bc_r)) {
-            float rot_alpha = (std::sin(static_cast<float>(ImGui::GetTime()) * 12.0f) * 0.5f + 0.5f);
-            draw->AddCircleFilled(bc_l, 4.0f, IM_COL32(245, 158, 11, static_cast<int>(180 + 75 * rot_alpha)), 10);
-            draw->AddCircleFilled(bc_r, 4.0f, IM_COL32(245, 158, 11, static_cast<int>(180 + 75 * (1.0f - rot_alpha))), 10);
-        }
-    }
-}
-
 void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (m_cinema_mode) return;
     // Do not render nametags or vehicle projections in main menu, garage showroom, or when game is paused
@@ -3121,7 +2874,6 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     auto now = std::chrono::steady_clock::now();
     float max_lod = (std::min)(m_lod_distance, 500.0f);
-    bool draw_3d = m_show_3d_vehicles;
 
     // 1. Render Synchronized Server AI Traffic Vehicles (3D Bounding Wireframe + AI Tag)
     for (const auto& ai : ai_vehicles) {
@@ -3145,28 +2897,6 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
         float local_up = static_cast<float>(dy) + 2.2f;
 
         if (local_fwd > 1.2f && ai.distance_m <= 280.0f) {
-            // Vehicle dimensions by AI type (0=Car, 1=Truck, 2=Bus, 3=Van)
-            float half_w = (ai.vehicle_type == 1 || ai.vehicle_type == 2) ? 1.25f : 0.95f;
-            float height = (ai.vehicle_type == 1) ? 3.6f : (ai.vehicle_type == 2) ? 3.2f : (ai.vehicle_type == 3) ? 2.2f : 1.65f;
-            float front_l = (ai.vehicle_type == 1 || ai.vehicle_type == 2) ? 3.5f : 2.2f;
-            float rear_l = (ai.vehicle_type == 1) ? 8.5f : (ai.vehicle_type == 2) ? 6.0f : (ai.vehicle_type == 3) ? 2.8f : 2.3f;
-
-            uint32_t ai_lights = 0;
-            if (ai.flags & 0x01) ai_lights |= FLAG_LIGHTS_BEAM_LOW;
-            if (ai.flags & 0x02) ai_lights |= FLAG_LIGHTS_BRAKE;
-            if (ai.flags & 0x04) ai_lights |= FLAG_BLINKER_LEFT;
-            if (ai.flags & 0x08) ai_lights |= FLAG_BLINKER_RIGHT;
-
-            if (draw_3d) {
-                DrawProjectedVehicle3DBox(
-                    draw, center_x, center_y, fov_scale, screen_w, screen_h,
-                    dx, dy, dz, sin_h, cos_h, ai.heading,
-                    half_w, height, front_l, rear_l,
-                    IM_COL32(52, 211, 153, 210), IM_COL32(16, 185, 129, 45),
-                    ai_lights
-                );
-            }
-
             if (ai.distance_m <= 160.0f) {
                 float proj_x = center_x + (local_right / local_fwd) * fov_scale;
                 float proj_y = center_y - (local_up / local_fwd) * fov_scale;
@@ -3211,54 +2941,8 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
         float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
         float local_up = static_cast<float>(dy) + 2.6f; // Elevated above truck roof
 
-        // Draw 3D Truck Chassis Wireframe Box in world space so players clearly see the remote truck
-        if (local_fwd > 1.0f && p.distance_m <= 350.0f) {
-            bool is_ghost = (p.last_sync.flags & (FLAG_IN_NCZ | FLAG_GHOST_MODE)) != 0;
-            ImU32 wire_col = is_ghost ? IM_COL32(148, 163, 184, 180) : IM_COL32(56, 189, 248, 235);
-            ImU32 fill_col = is_ghost ? IM_COL32(100, 116, 139, 40)  : IM_COL32(14, 165, 233, 55);
-            float rear_len = (p.last_sync.flags & FLAG_TRAILER_ATTACHED) ? 13.5f : 4.2f;
-            float cab_height = 3.8f;
-
-            // Apply synchronized tuning if available
-            VehicleTuningData tuning;
-            if (ActorInjector::get().get_tuning(p.id, tuning)) {
-                if (!is_ghost) {
-                    wire_col = IM_COL32(tuning.color_r, tuning.color_g, tuning.color_b, 240);
-                    fill_col = IM_COL32(tuning.color_r, tuning.color_g, tuning.color_b, 55);
-                }
-                if (tuning.cabin_type == 2) cab_height = 4.05f; // Topline
-                else if (tuning.cabin_type == 0) cab_height = 3.45f; // Day/Normal
-                if (tuning.chassis_type >= 2 && !(p.last_sync.flags & FLAG_TRAILER_ATTACHED)) {
-                    rear_len = 5.2f; // Extended 6x4 / 8x4 long chassis
-                }
-            }
-
-            // Apply the complete vehicle configuration (paint, cabin, chassis) that
-            // was received from the owning player. The configuration is applied
-            // without any DLC ownership check, so DLC trucks and trailers keep
-            // their original shape.
-            VehicleCustomizationInfo customization;
-            if (ActorInjector::get().get_vehicle_configuration(p.id, customization)) {
-                if (!is_ghost) {
-                    wire_col = IM_COL32(customization.color_r, customization.color_g, customization.color_b, 240);
-                    fill_col = IM_COL32(customization.color_r, customization.color_g, customization.color_b, 55);
-                }
-                if (customization.cabin_type == 2) cab_height = 4.05f; // Topline
-                else if (customization.cabin_type == 0) cab_height = 3.45f; // Day/Normal
-                if (customization.chassis_type >= 2 && !(p.last_sync.flags & FLAG_TRAILER_ATTACHED)) {
-                    rear_len = 5.2f; // Extended 6x4 / 8x4 long chassis
-                }
-            }
-
-            if (draw_3d) {
-                DrawProjectedVehicle3DBox(
-                    draw, center_x, center_y, fov_scale, screen_w, screen_h,
-                    dx, dy, dz, sin_h, cos_h, p.last_sync.heading,
-                    1.28f, cab_height, 3.4f, rear_len,
-                    wire_col, fill_col, p.last_sync.flags
-                );
-            }
-        }
+        // The remote truck itself is rendered by the game engine as a real 3D
+        // vehicle (see EngineVehicleManager). Only a clean name tag is drawn here.
 
         // 1. In-front projection (Pinhole 3D nametag)
         if (local_fwd > 0.8f) {
@@ -3570,6 +3254,94 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
     }
 
     draw->PopClipRect();
+}
+
+void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemetryData& telemetry) {
+    if (!m_world_map_open || !m_show_world_map_dots) return;
+
+    const auto& players = m_cached_snapshot;
+    if (players.empty()) return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    float screen_w = io.DisplaySize.x;
+    float screen_h = io.DisplaySize.y;
+    if (screen_w < 300.0f || screen_h < 300.0f) return;
+
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+
+    // The full screen world map is centred on the local truck and is oriented
+    // north-up (-Z is north, +X is east). The visible radius is configurable
+    // because the in-game zoom level of the world map can be changed by the player.
+    const float view_radius_m = (m_gps_range_m > 50.0f ? m_gps_range_m : 500.0f) *
+                                6.0f * (m_world_map_zoom_scale > 0.1f ? m_world_map_zoom_scale : 1.0f);
+    const float pixels_per_meter = (screen_w * 0.46f) / view_radius_m;
+    const ImVec2 center(screen_w * 0.5f, screen_h * 0.5f);
+
+    auto now = std::chrono::steady_clock::now();
+
+    // Local truck marker (the game draws its own one, this is the multiplayer
+    // reference point for the remote blips).
+    draw->AddCircleFilled(center, 7.0f, IM_COL32(11, 19, 36, 220), 16);
+    draw->AddCircleFilled(center, 5.0f, IM_COL32(248, 250, 252, 255), 16);
+    draw->AddCircle(center, 5.0f, IM_COL32(37, 99, 235, 255), 16, 1.6f);
+    draw->AddTriangleFilled(ImVec2(center.x, center.y - 9.0f),
+                            ImVec2(center.x - 4.5f, center.y - 1.5f),
+                            ImVec2(center.x + 4.5f, center.y - 1.5f),
+                            IM_COL32(37, 99, 235, 255));
+
+    for (const auto& p : players) {
+        if (p.distance_m > view_radius_m) continue;
+
+        // Dead reckoning so the blips stay smooth on high refresh rates.
+        float dt_sec = std::chrono::duration<float>(now - p.last_updated).count();
+        dt_sec = std::clamp(dt_sec, 0.0f, 0.5f);
+        float speed_mps = p.last_sync.speed_kph / 3.6f;
+        float p_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
+
+        double ext_x = p.last_sync.pos_x + std::sin(p_rad) * speed_mps * dt_sec;
+        double ext_z = p.last_sync.pos_z - std::cos(p_rad) * speed_mps * dt_sec;
+
+        double dx = ext_x - telemetry.pos_x;
+        double dz = ext_z - telemetry.pos_z;
+
+        // North-up projection on the world map.
+        ImVec2 dot_pos(center.x + static_cast<float>(dx) * pixels_per_meter,
+                       center.y + static_cast<float>(dz) * pixels_per_meter);
+
+        if (dot_pos.x < -20.0f || dot_pos.x > screen_w + 20.0f ||
+            dot_pos.y < -20.0f || dot_pos.y > screen_h + 20.0f) {
+            continue;
+        }
+
+        const bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
+        const ImU32 dot_col = is_talking ? IM_COL32(245, 158, 11, 255) : IM_COL32(14, 165, 233, 255);
+
+        draw->AddCircleFilled(dot_pos, 6.0f, IM_COL32(11, 19, 36, 235), 14);
+        draw->AddCircleFilled(dot_pos, 4.2f, dot_col, 14);
+        draw->AddCircle(dot_pos, 4.2f, IM_COL32(255, 255, 255, 225), 14, 1.1f);
+
+        // Heading needle (the world map is north-up, so the needle points to the
+        // absolute heading of the remote truck).
+        ImVec2 needle(dot_pos.x + std::sin(p_rad) * 9.0f,
+                      dot_pos.y - std::cos(p_rad) * 9.0f);
+        draw->AddLine(dot_pos, needle, IM_COL32(255, 255, 255, 245), 1.8f);
+        draw->AddTriangleFilled(needle,
+                                ImVec2(needle.x - std::sin(p_rad) * 4.0f - std::cos(p_rad) * 3.0f,
+                                       needle.y + std::cos(p_rad) * 4.0f - std::sin(p_rad) * 3.0f),
+                                ImVec2(needle.x - std::sin(p_rad) * 4.0f + std::cos(p_rad) * 3.0f,
+                                       needle.y + std::cos(p_rad) * 4.0f + std::sin(p_rad) * 3.0f),
+                                IM_COL32(255, 255, 255, 250));
+
+        // Player id badge
+        char id_buf[16];
+        snprintf(id_buf, sizeof(id_buf), "[%u]", p.id);
+        ImVec2 id_sz = ImGui::CalcTextSize(id_buf);
+        ImVec2 id_pos(dot_pos.x - id_sz.x * 0.5f, dot_pos.y - 20.0f);
+        draw->AddRectFilled(ImVec2(id_pos.x - 3.0f, id_pos.y - 1.5f),
+                            ImVec2(id_pos.x + id_sz.x + 3.0f, id_pos.y + id_sz.y + 1.5f),
+                            IM_COL32(11, 19, 36, 225), 3.0f);
+        draw->AddText(id_pos, IM_COL32(241, 245, 249, 245), id_buf);
+    }
 }
 
 void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData& telemetry) {

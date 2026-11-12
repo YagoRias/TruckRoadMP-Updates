@@ -141,6 +141,10 @@ public:
     void set_f3_nav_visible(bool v) { m_f3_nav_visible = v; }
     bool is_gps_auto_hide_enabled() const { return m_gps_auto_hide_on_f3; }
 
+    // Full screen world map (M key) tracking - the player blips are drawn on it as well.
+    bool is_world_map_open() const { return m_world_map_open; }
+    void set_world_map_open(bool v) { m_world_map_open = v; }
+
     // Disconnect / Kick Alert Toast
     void show_disconnect_alert(const std::string& reason) {
         m_disconnect_alert_text = reason;
@@ -204,6 +208,8 @@ private:
     void render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry);
     /// Renders the kick / ban / offline / reconnect notification panel.
     void render_connection_panel(NetworkClient& net);
+    /// Draws the remote players on the full screen world map (M key).
+    void render_world_map_blips(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_chat_window(NetworkClient& net);
     void render_settings_window(NetworkClient& net);
@@ -340,12 +346,14 @@ private:
     bool m_show_ping_speed = true;
     bool m_show_gps_player_dots = true;
     bool m_show_gps_roads = false;
-    bool m_show_3d_vehicles = true;
     bool m_f3_nav_visible = true;
     bool m_gps_auto_hide_on_f3 = true;
+    bool m_world_map_open = false;
+    bool m_show_world_map_dots = true;
     int  m_f3_advisor_step = 0;
     float m_gps_range_m = 500.0f;
     float m_gps_zoom_scale = 1.0f;
+    float m_world_map_zoom_scale = 1.0f;
 
     // Zero-Lag High-FPS Cached Snapshots & Pre-allocated Buffers
     std::vector<RemotePlayer> m_cached_snapshot;

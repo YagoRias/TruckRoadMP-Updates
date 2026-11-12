@@ -154,6 +154,8 @@ public:
     void send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_t r, uint8_t g, uint8_t b, const std::vector<uint32_t>& accessories, const std::string& brand);
     /// Sends the complete local vehicle configuration (chunked).
     void send_vehicle_customization(const std::vector<VehicleCustomizationPacket>& chunks);
+    /// Sends the exported vehicle definition (.sii) of the local truck / trailer.
+    void send_vehicle_definition(const std::vector<VehicleDefinitionPacket>& chunks);
     void add_local_system_chat(const std::string& message);
     /// Local only alert message (rendered red in the chat - warnings and rejections).
     void add_local_alert_chat(const std::string& message);
