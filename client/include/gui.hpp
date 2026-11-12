@@ -197,9 +197,13 @@ public:
     static constexpr uint64_t REPAIR_COOLDOWN_MS = 120000; // 2 minutes
     void TriggerVehicleRepair(NetworkClient& net);
     uint32_t get_repair_cooldown_remaining_sec() const;
+    /// Verifies a pending in-game repair and reports the result.
+    void update_repair_status(NetworkClient& net, const VehicleTelemetryData& telemetry);
 
 private:
     void render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    /// Renders the kick / ban / offline / reconnect notification panel.
+    void render_connection_panel(NetworkClient& net);
     void render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_chat_window(NetworkClient& net);
     void render_settings_window(NetworkClient& net);
@@ -292,6 +296,10 @@ private:
     TelemetryReader* m_telemetry_reader = nullptr;
     VehicleTelemetryData* m_active_telemetry = nullptr;
     uint64_t m_last_repair_tick = 0;
+    /// Set while an in-game repair (console "cheat repair") is waiting for its result.
+    uint64_t m_repair_pending_tick = 0;
+    /// Damage sum that was measured before the repair was issued.
+    float m_repair_wear_before = 0.0f;
 
     char m_chat_input[128] = {0};
     int m_current_channel = 0; // 0=Global, 1=Local (CB Radio)

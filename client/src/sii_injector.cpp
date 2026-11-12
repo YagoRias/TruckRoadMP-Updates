@@ -43,6 +43,8 @@ static bool WriteEnvBlock(const std::string& cfg_path, const std::string& comman
                 if (line.rfind("g_set_time ", 0) == 0 ||
                     line.rfind("g_set_weather ", 0) == 0 ||
                     line.rfind("uset g_bad_weather_factor ", 0) == 0 ||
+                    line.rfind("uset g_road_events ", 0) == 0 ||
+                    line.rfind("uset g_detours ", 0) == 0 ||
                     line.rfind("uset g_traffic ", 0) == 0) {
                     continue;
                 }
@@ -606,7 +608,7 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             wdata->ai_traffic_enabled = ai_traffic_enabled ? 1 : 0;
 
             snprintf(wdata->cvar_commands, sizeof(wdata->cvar_commands),
-                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_traffic \"0.0\";",
+                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_traffic \"0.0\"; uset g_road_events \"0.0\"; uset g_detours \"0.0\";",
                      hours, mins, prism_weather, bad_weather_factor);
             UnmapViewOfFile(wdata);
         }
@@ -644,7 +646,12 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             if (!std::filesystem::exists(profile_dir)) continue;
 
             // The server renders its own authoritative AI traffic, so native traffic is off.
-            WriteEnvBlock(profile_dir + "\\config.cfg", "uset g_traffic \"0.0\"\n");
+            // Road events and detours are disabled as well, so every client sees the
+            // exact same road situation (no random police/random event spawns).
+            WriteEnvBlock(profile_dir + "\\config.cfg",
+                          "uset g_traffic \"0.0\"\n"
+                          "uset g_road_events \"0.0\"\n"
+                          "uset g_detours \"0.0\"\n");
 
             std::string profile_cfg = FindProfileLocalCfg(profile_dir);
             if (!profile_cfg.empty()) {

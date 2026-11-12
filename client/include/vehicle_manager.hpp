@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol.hpp"
+#include "vehicle_customization.hpp"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -17,6 +18,11 @@ struct RemoteVehicleState {
     std::string trailer_model;
     bool is_ai_traffic = false;
     uint8_t ai_vehicle_type = 0; // 0=Car, 1=Truck, 2=Bus, 3=Van
+
+    /// Complete configuration received from the owning player. The definition
+    /// paths are applied as they are - no DLC ownership check, no proxy model.
+    VehicleCustomizationInfo customization;
+    bool has_customization = false;
 
     // Spatial Position & Orientation
     double pos_x = 0.0;
@@ -54,6 +60,12 @@ public:
     void update_vehicle_sync(const PlayerSyncPacket& sync);
     void update_ai_traffic_batch(const AiTrafficSyncPacket& pkt);
     void despawn_vehicle(uint32_t player_id);
+
+    /// Applies a complete vehicle configuration (paint, cabin/chassis, trailer
+    /// and every accessory) to a remote vehicle. The original definition paths
+    /// are kept untouched, so DLC vehicles (Krone/Schwarzmueller trailers,
+    /// tuning packs, ...) are replicated in their original shape.
+    void apply_vehicle_configuration(uint32_t player_id, const VehicleCustomizationInfo& info);
 
     // Queries
     std::vector<RemoteVehicleState> get_active_vehicles();

@@ -2,6 +2,7 @@
 
 #include "protocol.hpp"
 #include "telemetry.hpp"
+#include "vehicle_customization.hpp"
 
 #include <string>
 #include <vector>
@@ -16,6 +17,16 @@
 
 namespace TruckRoad {
 
+/// Connection state machine of the client.
+enum class ConnectionState {
+    Disconnected = 0,  // Not connected and no reconnect scheduled
+    Connecting  = 1,  // Handshake in progress
+    Connected   = 2,  // Handshake accepted, packets are flowing
+    Reconnecting = 3, // Link lost, automatic reconnect running
+    Kicked      = 4,  // Removed by an administrator
+    Banned      = 5   // Banned by an administrator
+};
+
 struct RemotePlayer {
     uint32_t id = 0;
     uint64_t steam_id = 0;
@@ -26,6 +37,10 @@ struct RemotePlayer {
     uint32_t ping_ms = 45;
     bool is_muted = false;
     std::chrono::steady_clock::time_point last_updated;
+
+    /// Complete vehicle configuration of the remote player (paint, parts, trailer).
+    VehicleCustomizationInfo customization;
+    bool has_customization = false;
 
     uint32_t get_permanent_truckroad_id() const {
         if (steam_id > 76561197960265728ULL) {
@@ -84,6 +99,16 @@ public:
     uint32_t get_reconnect_countdown() const { return m_reconnect_countdown_sec.load(); }
     std::string get_last_disconnect_reason() const { return m_last_disconnect_reason; }
     void set_disconnect_reason(const std::string& reason) { m_last_disconnect_reason = reason; }
+
+    // Connection state machine
+    ConnectionState get_connection_state() const { return m_connection_state.load(); }
+    bool is_kicked() const { return m_connection_state.load() == ConnectionState::Kicked; }
+    bool is_banned() const { return m_connection_state.load() == ConnectionState::Banned; }
+    const std::string& get_kick_reason() const { return m_kick_reason; }
+    const std::string& get_ban_reason() const { return m_ban_reason; }
+    uint32_t get_ban_duration_sec() const { return m_ban_duration_sec.load(); }
+    uint32_t get_reconnect_attempt() const { return m_reconnect_attempt.load(); }
+    uint32_t get_max_reconnect_attempts() const { return MAX_RECONNECT_ATTEMPTS; }
     uint32_t get_local_player_id() const { return m_local_player_id.load(); }
     uint32_t get_ping_ms() const { return m_ping_ms.load(); }
     std::string get_server_name() const { return m_server_name; }
@@ -116,11 +141,19 @@ public:
     void set_player_muted(uint32_t player_id, bool muted);
     bool is_player_muted(uint32_t player_id);
 
+    /// Immediately starts a new connection attempt (used by the "Şimdi Bağlan" button).
+    void force_reconnect();
+
+    /// Stops the multiplayer connection completely (used by the "Oyundan Çık" button).
+    void disconnect_permanently();
+
     void send_sync(const VehicleTelemetryData& data);
     void send_chat(uint8_t channel, const std::string& message);
     void send_voice(const uint8_t* audio_payload, uint16_t length);
     void send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason);
     void send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_t r, uint8_t g, uint8_t b, const std::vector<uint32_t>& accessories, const std::string& brand);
+    /// Sends the complete local vehicle configuration (chunked).
+    void send_vehicle_customization(const std::vector<VehicleCustomizationPacket>& chunks);
     void add_local_system_chat(const std::string& message);
     /// Local only alert message (rendered red in the chat - warnings and rejections).
     void add_local_alert_chat(const std::string& message);
@@ -146,6 +179,8 @@ private:
     void send_handshake();
     void send_ping();
 
+    static constexpr uint32_t MAX_RECONNECT_ATTEMPTS = 10;
+
     std::string m_host;
     uint16_t m_port = 7777;
     std::string m_player_name;
@@ -157,6 +192,11 @@ private:
     std::atomic<bool> m_connected{false};
     std::atomic<bool> m_reconnecting{false};
     std::atomic<uint32_t> m_reconnect_countdown_sec{0};
+    std::atomic<ConnectionState> m_connection_state{ConnectionState::Disconnected};
+    std::atomic<uint32_t> m_reconnect_attempt{0};
+    std::atomic<uint32_t> m_ban_duration_sec{0};
+    std::string m_kick_reason;
+    std::string m_ban_reason;
     std::string m_last_disconnect_reason{"Sunucu baglantisi bekleniyor..."};
     std::atomic<uint32_t> m_local_player_id{0};
     std::atomic<uint32_t> m_ping_ms{0};

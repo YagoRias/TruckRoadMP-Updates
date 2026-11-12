@@ -1,0 +1,105 @@
+#pragma once
+
+#include "protocol.hpp"
+#include "telemetry.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace TruckRoad {
+
+/// Parsed representation of a remote vehicle's complete configuration.
+struct VehicleCustomizationInfo {
+    std::string truck_model;              // e.g. "scania.s_2016"
+    std::string trailer_model;            // e.g. "krone.profiliner"
+    std::string truck_config_id;          // game side configuration identifier
+    uint8_t cabin_type = 0;               // 0=Normal, 1=Highline, 2=Topline
+    uint8_t chassis_type = 0;             // 0=4x2, 1=6x2, 2=6x4, 3=8x4
+    uint8_t wheel_type = 0;
+    uint8_t paint_type = 0;
+    uint8_t color_r = 220;
+    uint8_t color_g = 38;
+    uint8_t color_b = 38;
+    /// Definition paths of every selected part (accessories, bumpers, led bars,
+    /// wheels, plate, cabin equipment, trailer body, ...).
+    std::vector<std::string> parts;
+
+    bool operator==(const VehicleCustomizationInfo& other) const;
+    bool operator!=(const VehicleCustomizationInfo& other) const { return !(*this == other); }
+};
+
+/// Full vehicle configuration synchronisation.
+///
+/// The local configuration is read from the game's own export output
+/// ("cheat export_truck" / "cheat export_trailer" write the active vehicle to
+/// "<Documents>/Euro Truck Simulator 2/home/exported_*.sii"). Every selected
+/// part is transmitted with its original definition path.
+///
+/// The paths are applied verbatim on the receiving side - there is no DLC
+/// ownership check and no proxy/fallback model - so a Krone or Schwarzmueller
+/// trailer, a tuning pack or a led bar shows up in its original shape even on
+/// clients that do not own the DLC. Only parts that are not present in the
+/// local game archives at all are skipped (safe guard), the rest of the
+/// vehicle keeps loading normally.
+class VehicleCustomizationSync {
+public:
+    static VehicleCustomizationSync& get() {
+        static VehicleCustomizationSync instance;
+        return instance;
+    }
+
+    /// Asks the game to export the active truck and trailer (main thread only).
+    void request_export();
+
+    /// Reads the exported configuration and builds the wire blob. Returns an
+    /// empty string when nothing has been exported yet.
+    std::string build_local_blob(const VehicleTelemetryData& telemetry);
+
+    /// Splits a blob into UDP sized protocol chunks.
+    static std::vector<VehicleCustomizationPacket> build_chunks(const std::string& blob, uint32_t player_id);
+
+    /// Parses a received blob back into the structured configuration.
+    static bool parse_blob(const std::string& blob, VehicleCustomizationInfo& out_info);
+
+    /// Safe guard: checks whether a definition path exists in the local game
+    /// archives (base + DLC + mod folders). Unknown paths are skipped instead
+    /// of breaking the whole vehicle.
+    static bool is_part_available(const std::string& def_path);
+
+    /// Removes the parts that are not available locally, keeping the vehicle
+    /// itself and every other accessory intact.
+    static VehicleCustomizationInfo filter_unavailable_parts(const VehicleCustomizationInfo& info);
+
+    /// FNV-1a hash of a blob (used for change detection).
+    static uint32_t hash_blob(const std::string& blob);
+
+    /// Per player reassembly buffer for incoming chunks.
+    struct PendingBlob {
+        std::string data;
+        uint8_t received = 0;
+        uint8_t expected = 0;
+        uint32_t hash = 0;
+        uint64_t last_update = 0;
+    };
+
+    /// Feeds a received chunk into the reassembly buffer. Returns the complete
+    /// blob once every chunk arrived.
+    bool accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob);
+
+private:
+    VehicleCustomizationSync() = default;
+    ~VehicleCustomizationSync() = default;
+
+    uint64_t m_last_export_request = 0;
+    uint64_t m_last_export_file_time = 0;
+    std::vector<std::pair<uint32_t, PendingBlob>> m_pending;
+};
+
+/// Helper: extracts the game install root (the folder that contains "base").
+std::string get_game_root();
+
+/// Helper: resolves the ETS2/ATS "home" directory (Documents/<Game>/home).
+std::string get_game_home_dir();
+
+} // namespace TruckRoad

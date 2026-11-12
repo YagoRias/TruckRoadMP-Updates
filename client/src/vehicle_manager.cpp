@@ -38,7 +38,10 @@ void RemoteVehicleManager::spawn_vehicle(uint32_t player_id, uint64_t steam_id, 
     v.player_id = player_id;
     v.steam_id = steam_id;
     v.player_name = name.empty() ? ("Driver #" + std::to_string(player_id)) : name;
-    std::string safe_model = ActorInjector::get().resolve_safe_model(truck_model);
+    // The model id is used exactly as it was received. A DLC owned truck (or a
+    // custom mod truck) must not be replaced by a proxy model - the definition
+    // already exists in the local game archives.
+    std::string safe_model = truck_model.empty() ? std::string("scania.s_2016") : truck_model;
     v.truck_model = safe_model;
     v.is_ai_traffic = false;
     v.pos_x = x;
@@ -94,6 +97,42 @@ void RemoteVehicleManager::update_vehicle_sync(const PlayerSyncPacket& sync) {
     v.steer_angle = sync.steer_angle;
     v.flags = sync.flags;
     v.last_sync_time = std::chrono::steady_clock::now();
+}
+
+void RemoteVehicleManager::apply_vehicle_configuration(uint32_t player_id, const VehicleCustomizationInfo& info) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    auto it = m_vehicles.find(player_id);
+    if (it == m_vehicles.end()) {
+        // The vehicle has not been spawned yet - keep the configuration so it is
+        // applied as soon as the actor appears.
+        RemoteVehicleState& v = m_vehicles[player_id];
+        v.player_id = player_id;
+        v.customization = info;
+        v.has_customization = true;
+        if (!info.truck_model.empty()) v.truck_model = info.truck_model;
+        if (!info.trailer_model.empty()) v.trailer_model = info.trailer_model;
+        v.spawned = false;
+        return;
+    }
+
+    RemoteVehicleState& v = it->second;
+    v.customization = info;
+    v.has_customization = true;
+
+    // The truck and the trailer keep their original identity. There is no DLC
+    // ownership check and no fallback model: the definition path is applied as
+    // it was sent by the owning player.
+    if (!info.truck_model.empty()) {
+        v.truck_model = info.truck_model;
+    }
+    if (!info.trailer_model.empty()) {
+        v.trailer_model = info.trailer_model;
+    }
+
+    // The configuration is also handed over to the actor injector so the
+    // selected accessories can be attached to the spawned actor.
+    ActorInjector::get().apply_vehicle_configuration(player_id, info);
 }
 
 void RemoteVehicleManager::update_ai_traffic_batch(const AiTrafficSyncPacket& pkt) {

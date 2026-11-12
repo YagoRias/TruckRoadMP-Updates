@@ -21,7 +21,8 @@ use spatial::SpatialGrid;
 use truckroad_shared::{
     AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
     HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
-    PlayerTuningPacket, VoicePacket, WorldStateQueryPacket, MAGIC_HEADER, PROTOCOL_VERSION,
+    PlayerTuningPacket, ServerNoticePacket, VehicleCustomizationPacket, VoicePacket, WorldStateQueryPacket,
+    MAGIC_HEADER, PROTOCOL_VERSION, VEHICLE_CUSTOMIZATION_CHUNK_SIZE, VEHICLE_CUSTOMIZATION_MAX_CHUNKS,
 };
 use world::ServerWorld;
 
@@ -263,6 +264,22 @@ fn main() -> io::Result<()> {
                                         initial_heading: other_sync.heading,
                                     };
                                     let _ = socket.send_to(&spawn_pkt.to_bytes(), player_addr);
+
+                                    // A newly visible player also receives the cached
+                                    // vehicle configuration, so the truck and the trailer
+                                    // show up in their original shape right away.
+                                    if is_newly_visible {
+                                        if let Some(blob) = other_player.customization.as_ref() {
+                                            let chunks = build_customization_chunks(
+                                                blob,
+                                                other_player.id,
+                                                other_player.customization_hash,
+                                            );
+                                            for chunk in chunks {
+                                                let _ = socket.send_to(&chunk, player_addr);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -321,6 +338,52 @@ fn main() -> io::Result<()> {
 
     println!("[INFO] TruckRoad Server safely stopped.");
     Ok(())
+}
+
+/// Splits a cached vehicle configuration into UDP sized protocol chunks.
+fn build_customization_chunks(blob: &[u8], player_id: u32, hash: u32) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    if blob.is_empty() {
+        return out;
+    }
+    let chunk_count = ((blob.len() + VEHICLE_CUSTOMIZATION_CHUNK_SIZE - 1) / VEHICLE_CUSTOMIZATION_CHUNK_SIZE)
+        .max(1)
+        .min(VEHICLE_CUSTOMIZATION_MAX_CHUNKS);
+
+    for i in 0..chunk_count {
+        let offset = i * VEHICLE_CUSTOMIZATION_CHUNK_SIZE;
+        let len = blob.len().saturating_sub(offset).min(VEHICLE_CUSTOMIZATION_CHUNK_SIZE);
+        let mut pkt = VehicleCustomizationPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::VehicleCustomization as u8,
+            chunk_index: i as u8,
+            chunk_count: chunk_count as u8,
+            payload_len: len as u16,
+            player_id,
+            config_hash: hash,
+            payload: [0u8; VEHICLE_CUSTOMIZATION_CHUNK_SIZE],
+        };
+        pkt.payload[..len].copy_from_slice(&blob[offset..offset + len]);
+        out.push(pkt.to_bytes().to_vec());
+    }
+    out
+}
+
+/// Builds a kick/ban notice for the client side notification panel.
+fn build_server_notice(notice_type: u8, reason: &str, duration_seconds: u32) -> ServerNoticePacket {
+    let mut pkt = ServerNoticePacket {
+        magic: MAGIC_HEADER,
+        packet_type: PacketType::ServerNotice as u8,
+        notice_type,
+        reason_len: 0,
+        duration_seconds,
+        reason: [0u8; 128],
+    };
+    let bytes = reason.as_bytes();
+    let len = bytes.len().min(127);
+    pkt.reason[..len].copy_from_slice(&bytes[..len]);
+    pkt.reason_len = len as u16;
+    pkt
 }
 
 fn handle_packet(
@@ -799,6 +862,10 @@ fn handle_packet(
                                 if let Some(tid) = target_id {
                                     if let Some(target) = sessions.remove(tid) {
                                         anticheat.remove_player(tid);
+                                        // Inform the client before the session disappears so the
+                                        // kick panel can show the reason.
+                                        let notice = build_server_notice(1, &reason, 0);
+                                        let _ = socket.send_to(&notice.to_bytes(), target.addr);
                                         println!("[ADMIN KICK] Admin '{}' kicked '{}' (ID: {}). Reason: {}", sender_name, target.name, tid, reason);
                                         broadcast_system_chat(socket, sessions, &format!("[Admin] '{}' sunucudan atıldı (Kick: {})", target.name, reason));
                                         broadcast_despawn(socket, sessions, tid);
@@ -821,6 +888,9 @@ fn handle_packet(
                                     if let Some(target) = sessions.remove(tid) {
                                         target_name = target.name;
                                         anticheat.remove_player(tid);
+                                        // The banned client receives the reason and the duration.
+                                        let notice = build_server_notice(2, &reason, duration_seconds);
+                                        let _ = socket.send_to(&notice.to_bytes(), target.addr);
                                         broadcast_despawn(socket, sessions, tid);
                                     }
                                 }
@@ -864,6 +934,8 @@ fn handle_packet(
                                 if let Some(tid) = target_id {
                                     if let Some(target) = sessions.remove(tid) {
                                         anticheat.remove_player(tid);
+                                        let notice = build_server_notice(1, &reason, 0);
+                                        let _ = socket.send_to(&notice.to_bytes(), target.addr);
                                         println!("[ADMIN TPRK] Admin '{}' TPRK'd '{}'", sender_name, target.name);
                                         broadcast_system_chat(socket, sessions, &format!("[Admin] '{}' servise ışınlandı ve sunucudan atıldı (TPRK)", target.name));
                                         broadcast_despawn(socket, sessions, tid);
@@ -907,6 +979,78 @@ fn handle_packet(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        PacketType::VehicleCustomization => {
+            if let Some(mut customization) = VehicleCustomizationPacket::from_bytes(data) {
+                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                    customization.player_id = player_id; // Guarantee authoritative ID
+
+                    let mut complete_blob: Option<Vec<u8>> = None;
+
+                    // Reassemble the chunked configuration and cache it for the player.
+                    if let Some(player) = sessions.get_by_id_mut(player_id) {
+                        if player.customization_hash != customization.config_hash ||
+                           player.customization_expected != customization.chunk_count {
+                            player.customization_hash = customization.config_hash;
+                            player.customization_expected = customization.chunk_count;
+                            player.customization_received = 0;
+                            player.customization = None;
+                        }
+
+                        let offset = customization.chunk_index as usize * VEHICLE_CUSTOMIZATION_CHUNK_SIZE;
+                        let len = customization.payload_len as usize;
+                        let mut blob = player.customization.take().unwrap_or_default();
+                        if blob.len() < offset + len {
+                            blob.resize(offset + len, 0);
+                        }
+                        blob[offset..offset + len].copy_from_slice(&customization.payload[..len]);
+                        player.customization_received = player.customization_received.saturating_add(1);
+
+                        if player.customization_received >= player.customization_expected {
+                            player.customization = Some(blob.clone());
+                            complete_blob = Some(blob);
+                        } else {
+                            player.customization = Some(blob);
+                        }
+                    }
+
+                    // Relay the chunk to every player inside the sender's AOI bubble.
+                    // The definition paths travel untouched: no DLC ownership check
+                    // and no proxy model is applied on the receiving side either.
+                    let relay_bytes = customization.to_bytes();
+                    if let Some(player) = sessions.get_by_id(player_id) {
+                        let aoi_sq = (config.aoi_radius_m as f64) * (config.aoi_radius_m as f64);
+                        let player_sync = player.last_sync;
+                        for other in sessions.iter() {
+                            if other.id == player_id {
+                                continue;
+                            }
+                            let in_range = match (player_sync, other.last_sync) {
+                                (Some(ps), Some(os)) => {
+                                    let dx = os.pos_x - ps.pos_x;
+                                    let dy = os.pos_y - ps.pos_y;
+                                    let dz = os.pos_z - ps.pos_z;
+                                    (dx * dx + dy * dy + dz * dz) <= aoi_sq
+                                }
+                                _ => true,
+                            };
+                            if in_range {
+                                let _ = socket.send_to(&relay_bytes, other.addr);
+                            }
+                        }
+                    }
+
+                    if let Some(blob) = complete_blob {
+                        println!(
+                            "[CUSTOMIZATION] Player '{}' (#{}) vehicle configuration cached ({} bytes).",
+                            sessions.get_by_id(player_id).map(|p| p.name.clone()).unwrap_or_default(),
+                            player_id,
+                            blob.len()
+                        );
                     }
                 }
             }

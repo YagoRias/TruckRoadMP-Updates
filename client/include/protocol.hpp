@@ -41,6 +41,9 @@ enum class PacketType : uint8_t {
     WorldStateSync    = 0x0C,
     AiTrafficSync     = 0x0D,
     PlayerTuning      = 0x0E,
+    WorldStateQuery   = 0x0F,
+    VehicleCustomization = 0x10,
+    ServerNotice      = 0x11,
     Unknown           = 0xFF
 };
 
@@ -205,6 +208,51 @@ struct PlayerTuningPacket {
     uint8_t  accessory_count;   // Anti-crash clamped <= 32
     uint32_t accessory_ids[MAX_TUNING_ACCESSORIES]; // Accessory IDs
     char     truck_brand[16];   // e.g. "scania", "volvo", "mercedes", "man", "daf"
+};
+
+// ---------------------------------------------------------------------------
+// Vehicle Customization Packet (0x10)
+// ---------------------------------------------------------------------------
+// Full local vehicle configuration (truck + trailer). The configuration is
+// serialized as a compact text blob and transferred in UDP sized chunks, so a
+// complete accessory list (bumper, led bars, wheels, paint, plate, cabin
+// accessories, ...) always fits into the protocol without a fixed limit.
+//
+// The blob is produced from the game's own "cheat export_truck" /
+// "cheat export_trailer" output, which contains the original definition paths
+// of every selected part. Paths are applied as they are: no DLC ownership
+// check and no fallback model is used, so a Krone/Schwarzmueller trailer or a
+// tuning pack shows up in its original shape on clients without that DLC.
+// ---------------------------------------------------------------------------
+constexpr uint16_t VEHICLE_CUSTOMIZATION_CHUNK_SIZE = 1000;
+constexpr uint8_t  VEHICLE_CUSTOMIZATION_MAX_CHUNKS = 16;
+
+struct VehicleCustomizationPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x10 (VehicleCustomization)
+    uint8_t  chunk_index;       // 0..chunk_count-1
+    uint8_t  chunk_count;       // total number of chunks
+    uint16_t payload_len;       // valid bytes in payload[]
+    uint32_t player_id;         // authoritative id (server rewrites it)
+    uint32_t config_hash;       // FNV-1a hash of the complete blob
+    char     payload[VEHICLE_CUSTOMIZATION_CHUNK_SIZE];
+};
+
+// ---------------------------------------------------------------------------
+// Server Notice Packet (0x11) - kick / ban information
+// ---------------------------------------------------------------------------
+enum class ServerNoticeType : uint8_t {
+    Kick = 1,
+    Ban  = 2
+};
+
+struct ServerNoticePacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x11 (ServerNotice)
+    uint8_t  notice_type;       // 1=Kick, 2=Ban
+    uint16_t reason_len;        // length of the reason text
+    uint32_t duration_seconds;  // ban duration (0 = permanent)
+    char     reason[128];
 };
 
 #pragma pack(pop)

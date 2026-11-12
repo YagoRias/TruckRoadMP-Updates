@@ -39,6 +39,8 @@ pub enum PacketType {
     AiTrafficSync     = 0x0D,
     PlayerTuning      = 0x0E,
     WorldStateQuery   = 0x0F,
+    VehicleCustomization = 0x10,
+    ServerNotice      = 0x11,
     Unknown           = 0xFF,
 }
 
@@ -815,8 +817,133 @@ impl WorldStateQueryPacket {
     }
 }
 
-/// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver".
-/// If no brackets exist or the name is only a tag, returns the trimmed original string.
+// --------------------------------------------------------------------------
+// Vehicle Customization Packet (0x10)
+// --------------------------------------------------------------------------
+// The complete local vehicle configuration (truck + trailer) is serialized into
+// a compact text blob and transferred in UDP sized chunks. The blob is built
+// from the game's own "cheat export_truck" / "cheat export_trailer" output, so
+// it contains the original definition paths of every selected part (bumpers,
+// led bars, wheels, paint, plate, cabin accessories, trailer body, ...).
+//
+// Definition paths are transmitted and applied verbatim: there is no DLC
+// ownership check and no fallback/proxy model, therefore a Krone or
+// Schwarzmueller trailer appears in its original shape on clients that do not
+// own the DLC (the asset is already present in their game archives).
+pub const VEHICLE_CUSTOMIZATION_CHUNK_SIZE: usize = 1000;
+pub const VEHICLE_CUSTOMIZATION_MAX_CHUNKS: usize = 16;
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct VehicleCustomizationPacket {
+    pub magic: u32,             // 0x504D5254 ("TRMP")
+    pub packet_type: u8,        // 0x10 (VehicleCustomization)
+    pub chunk_index: u8,        // 0..chunk_count-1
+    pub chunk_count: u8,        // total chunk count
+    pub payload_len: u16,       // valid bytes inside payload
+    pub player_id: u32,         // authoritative id (server rewrites it)
+    pub config_hash: u32,       // FNV-1a hash of the whole blob
+    pub payload: [u8; VEHICLE_CUSTOMIZATION_CHUNK_SIZE],
+}
+
+impl VehicleCustomizationPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            let ptr = data.as_ptr();
+            let dst = &mut pkt as *mut Self as *mut u8;
+            std::ptr::copy_nonoverlapping(ptr, dst, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::VehicleCustomization as u8) {
+            return None;
+        }
+        // Anti-crash sanitization
+        if pkt.chunk_count == 0 || pkt.chunk_count as usize > VEHICLE_CUSTOMIZATION_MAX_CHUNKS {
+            return None;
+        }
+        if pkt.chunk_index >= pkt.chunk_count {
+            return None;
+        }
+        let len = pkt.payload_len as usize;
+        if len > VEHICLE_CUSTOMIZATION_CHUNK_SIZE {
+            return None;
+        }
+        // Zero the bytes behind payload_len so the blob never leaks stale data.
+        unsafe {
+            let base = (&mut pkt.payload as *mut [u8; VEHICLE_CUSTOMIZATION_CHUNK_SIZE]) as *mut u8;
+            for i in len..VEHICLE_CUSTOMIZATION_CHUNK_SIZE {
+                *base.add(i) = 0;
+            }
+        }
+        Some(pkt)
+    }
+}
+
+// --------------------------------------------------------------------------
+// Server Notice Packet (0x11) - kick / ban information
+// --------------------------------------------------------------------------
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct ServerNoticePacket {
+    pub magic: u32,          // 0x504D5254 ("TRMP")
+    pub packet_type: u8,     // 0x11 (ServerNotice)
+    pub notice_type: u8,     // 1=Kick, 2=Ban
+    pub reason_len: u16,     // length of the reason text
+    pub duration_seconds: u32, // ban duration (0 = permanent)
+    pub reason: [u8; 128],
+}
+
+impl ServerNoticePacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            let ptr = data.as_ptr();
+            let dst = &mut pkt as *mut Self as *mut u8;
+            std::ptr::copy_nonoverlapping(ptr, dst, Self::SIZE);
+        }
+        if pkt.magic != MAGIC_HEADER || pkt.packet_type != (PacketType::ServerNotice as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+
+    pub fn reason_str(&self) -> String {
+        let len = (self.reason_len as usize).min(128);
+        let bytes = &self.reason[..len];
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(len);
+        String::from_utf8_lossy(&bytes[..end]).to_string()
+    }
+}
+
+/// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver"./// If no brackets exist or the name is only a tag, returns the trimmed original string.
 pub fn extract_base_username(full_name: &str) -> &str {
     let mut curr = full_name.trim();
     while curr.starts_with('[') {

@@ -39,6 +39,7 @@ bool ActorInjector::initialize() {
 void ActorInjector::shutdown() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_tunings.clear();
+    m_customizations.clear();
     m_engine_actors.clear();
     m_engine_injection_active = false;
     m_initialized = false;
@@ -121,6 +122,29 @@ bool ActorInjector::apply_tuning(const PlayerTuningPacket& pkt) {
     return true;
 }
 
+void ActorInjector::apply_vehicle_configuration(uint32_t player_id, const VehicleCustomizationInfo& info) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    // The configuration is stored as it was received. No DLC ownership check and
+    // no fallback model is applied here: the definition paths point at the
+    // original assets, which are already part of the local game archives.
+    m_customizations[player_id] = info;
+
+    LogInjector("Vehicle configuration for player " + std::to_string(player_id) + ": model '" +
+                info.truck_model + "', trailer '" + info.trailer_model + "', parts " +
+                std::to_string(info.parts.size()) + ".");
+}
+
+bool ActorInjector::get_vehicle_configuration(uint32_t player_id, VehicleCustomizationInfo& out_info) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_customizations.find(player_id);
+    if (it != m_customizations.end()) {
+        out_info = it->second;
+        return true;
+    }
+    return false;
+}
+
 bool ActorInjector::get_tuning(uint32_t player_id, VehicleTuningData& out_tuning) {
     std::lock_guard<std::mutex> lock(m_mutex);
     auto it = m_tunings.find(player_id);
@@ -134,6 +158,7 @@ bool ActorInjector::get_tuning(uint32_t player_id, VehicleTuningData& out_tuning
 void ActorInjector::remove_tuning(uint32_t player_id) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_tunings.erase(player_id);
+    m_customizations.erase(player_id);
     m_engine_actors.erase(player_id);
 }
 

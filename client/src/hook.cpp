@@ -7,6 +7,7 @@
 #include "voice_chat.hpp"
 #include "dynamic_scanner.hpp"
 #include "console_command.hpp"
+#include "vehicle_customization.hpp"
 
 #include "MinHook.h"
 #include "imgui.h"
@@ -995,10 +996,52 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     // 0. Execute the console commands that were queued by the network thread.
     //    The game's console engine is NOT thread safe, so every console command has to be
     //    issued from the game's main/render thread - the Present hook runs on that thread.
+    //
+    //    Road events and detours are disabled once at startup: they are random
+    //    game events and would differ between the clients, which breaks the
+    //    "identical world" synchronisation.
+    {
+        static bool s_world_cvars_applied = false;
+        if (!s_world_cvars_applied) {
+            s_world_cvars_applied = true;
+            ConsoleCommand::get().initialize();
+            ConsoleCommand::get().enqueue("uset g_road_events 0.0");
+            ConsoleCommand::get().enqueue("uset g_detours 0.0");
+        }
+    }
     ConsoleCommand::get().process_pending();
 
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
+
+    // 1b. Vehicle customization synchronization.
+    //     The active truck and trailer are exported by the game itself
+    //     ("cheat export_truck" / "cheat export_trailer") and the resulting
+    //     definition paths are sent to the server. They are applied on the
+    //     receiving side without any DLC ownership check, so DLC trucks and
+    //     trailers (Krone, Schwarzmueller, tuning packs, ...) appear in their
+    //     original shape on every client.
+    {
+        static uint64_t last_customization_send = 0;
+        static uint32_t last_customization_hash = 0;
+
+        VehicleCustomizationSync& customization = VehicleCustomizationSync::get();
+        customization.request_export();
+
+        uint64_t now_tick = GetTickCount64();
+        if (g_net_client.is_connected() && (now_tick - last_customization_send) > 5000) {
+            last_customization_send = now_tick;
+            std::string blob = customization.build_local_blob(g_telemetry_data);
+            if (!blob.empty()) {
+                uint32_t hash = VehicleCustomizationSync::hash_blob(blob);
+                if (hash != last_customization_hash) {
+                    last_customization_hash = hash;
+                    auto chunks = VehicleCustomizationSync::build_chunks(blob, g_net_client.get_local_player_id());
+                    g_net_client.send_vehicle_customization(chunks);
+                }
+            }
+        }
+    }
 
     // The TAB overlay only belongs to an active driving session. When the game leaves it
     // (main menu, garage, pause screen, loading) the menu and every mod overlay are closed

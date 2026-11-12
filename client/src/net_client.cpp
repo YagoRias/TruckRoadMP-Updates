@@ -330,6 +330,17 @@ void NetworkClient::send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_
            reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
 }
 
+void NetworkClient::send_vehicle_customization(const std::vector<VehicleCustomizationPacket>& chunks) {
+    if (!m_connected.load() || m_socket == INVALID_SOCKET) return;
+    if (chunks.empty()) return;
+
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    for (const auto& pkt : chunks) {
+        sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    }
+}
+
 void NetworkClient::network_thread_func() {
     char buffer[2048];
     auto last_ping_time = std::chrono::steady_clock::now();
@@ -361,6 +372,8 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(true);
                         m_reconnecting.store(false);
                         m_reconnect_countdown_sec.store(0);
+                        m_reconnect_attempt.store(0);
+                        m_connection_state.store(ConnectionState::Connected);
                         m_last_pong_time = std::chrono::steady_clock::now();
                         NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
                     } else if (resp->status == 1) {
@@ -382,6 +395,8 @@ void NetworkClient::network_thread_func() {
                         m_last_disconnect_reason = "Sunucudan Yasaklandiniz (Banned)";
                         m_connected.store(false);
                         m_reconnecting.store(false); // Do not auto-reconnect if banned
+                        m_connection_state.store(ConnectionState::Banned);
+                        m_ban_reason = "Hesap bu sunucudan yasaklanmis";
                         add_local_system_chat(err);
                     } else if (resp->status == 4) {
                         std::string err = "[HATA] Geçersiz Sürücü Adı: İsim uzunluğu 3-30 karakter arasında olmalıdır.";
@@ -430,6 +445,7 @@ void NetworkClient::network_thread_func() {
                     m_connected.store(false);
                     m_reconnecting.store(true);
                     m_reconnect_countdown_sec.store(5);
+                    m_connection_state.store(ConnectionState::Reconnecting);
                     add_local_system_chat("[SUNUCUDAN ATILDINIZ] " + reason + " - 5 saniye icinde otomatik tekrar baglanilacak...");
                 } else if (type == static_cast<uint8_t>(PacketType::Pong) && bytes >= static_cast<int>(sizeof(PingPongPacket))) {
                     const auto* pong = reinterpret_cast<const PingPongPacket*>(buffer);
@@ -658,6 +674,60 @@ void NetworkClient::network_thread_func() {
                 } else if (type == static_cast<uint8_t>(PacketType::PlayerTuning) && bytes >= static_cast<int>(sizeof(PlayerTuningPacket))) {
                     const auto* tuning = reinterpret_cast<const PlayerTuningPacket*>(buffer);
                     ActorInjector::get().apply_tuning(*tuning);
+                } else if (type == static_cast<uint8_t>(PacketType::VehicleCustomization) &&
+                           bytes >= static_cast<int>(sizeof(VehicleCustomizationPacket))) {
+                    const auto* customization = reinterpret_cast<const VehicleCustomizationPacket*>(buffer);
+                    if (customization->player_id != m_local_player_id.load()) {
+                        std::string blob;
+                        if (VehicleCustomizationSync::get().accumulate(customization->player_id, *customization, blob)) {
+                            VehicleCustomizationInfo info;
+                            if (VehicleCustomizationSync::parse_blob(blob, info)) {
+                                // Safe guard: skip only the parts that are not part of the
+                                // local game archives, keep everything else untouched.
+                                info = VehicleCustomizationSync::filter_unavailable_parts(info);
+
+                                {
+                                    std::lock_guard<std::mutex> lock(m_players_mutex);
+                                    auto& remote = m_players[customization->player_id];
+                                    remote.id = customization->player_id;
+                                    remote.customization = info;
+                                    remote.has_customization = true;
+                                }
+                                RemoteVehicleManager::get().apply_vehicle_configuration(customization->player_id, info);
+                                NetLog("Vehicle customization applied for player #" +
+                                       std::to_string(customization->player_id) + " (" +
+                                       std::to_string(info.parts.size()) + " parts, model " + info.truck_model + ")");
+                            }
+                        }
+                    }
+                } else if (type == static_cast<uint8_t>(PacketType::ServerNotice) &&
+                           bytes >= static_cast<int>(sizeof(ServerNoticePacket))) {
+                    const auto* notice = reinterpret_cast<const ServerNoticePacket*>(buffer);
+                    char reason_buf[129] = { 0 };
+                    int rlen = (std::min)(static_cast<int>(notice->reason_len), 128);
+                    if (rlen > 0) {
+                        memcpy(reason_buf, notice->reason, rlen);
+                    }
+                    std::string reason = reason_buf;
+
+                    if (notice->notice_type == static_cast<uint8_t>(ServerNoticeType::Ban)) {
+                        m_ban_reason = reason.empty() ? std::string("Belirtilmedi") : reason;
+                        m_ban_duration_sec.store(notice->duration_seconds);
+                        m_connection_state.store(ConnectionState::Banned);
+                        m_connected.store(false);
+                        m_reconnecting.store(false);
+                        m_reconnect_countdown_sec.store(0);
+                        m_last_disconnect_reason = "Sunucudan Yasaklandiniz (Banned)";
+                        add_local_alert_chat("[SUNUCUDAN YASAKLANDINIZ] " + m_ban_reason);
+                    } else {
+                        m_kick_reason = reason.empty() ? std::string("Belirtilmedi") : reason;
+                        m_connection_state.store(ConnectionState::Kicked);
+                        m_connected.store(false);
+                        m_reconnecting.store(false);
+                        m_reconnect_countdown_sec.store(0);
+                        m_last_disconnect_reason = "Sunucudan Atildiniz (Kicked)";
+                        add_local_alert_chat("[SUNUCUDAN ATILDINIZ] " + m_kick_reason);
+                    }
                 }
             }
             from_len = sizeof(from);
@@ -693,9 +763,18 @@ void NetworkClient::network_thread_func() {
                 uint32_t cd = m_reconnect_countdown_sec.load();
                 if (cd > 1) {
                     m_reconnect_countdown_sec.store(cd - 1);
-                } else {
+                } else if (m_reconnect_attempt.load() < MAX_RECONNECT_ATTEMPTS) {
                     m_reconnect_countdown_sec.store(5);
+                    m_reconnect_attempt.fetch_add(1);
+                    m_connection_state.store(ConnectionState::Reconnecting);
                     send_handshake();
+                } else {
+                    // Give up after the configured amount of attempts.
+                    m_reconnecting.store(false);
+                    m_connection_state.store(ConnectionState::Disconnected);
+                    m_last_disconnect_reason = "Yeniden baglanma denemeleri tukendi (" +
+                                              std::to_string(MAX_RECONNECT_ATTEMPTS) + " deneme)";
+                    add_local_alert_chat("[TruckRoadMP] " + m_last_disconnect_reason);
                 }
             }
         }
@@ -732,6 +811,25 @@ void NetworkClient::set_player_muted(uint32_t player_id, bool muted) {
     } else {
         m_muted_players.erase(player_id);
     }
+}
+
+void NetworkClient::force_reconnect() {
+    if (m_connection_state.load() == ConnectionState::Banned) return;
+    m_reconnect_attempt.store(0);
+    m_reconnecting.store(true);
+    m_connection_state.store(ConnectionState::Reconnecting);
+    m_reconnect_countdown_sec.store(0);
+    m_last_reconnect_tick = std::chrono::steady_clock::now();
+    send_handshake();
+}
+
+void NetworkClient::disconnect_permanently() {
+    m_reconnecting.store(false);
+    m_reconnect_attempt.store(0);
+    m_connection_state.store(ConnectionState::Disconnected);
+    m_connected.store(false);
+    m_reconnect_countdown_sec.store(0);
+    m_last_disconnect_reason = "Baglanti kapatildi";
 }
 
 bool NetworkClient::is_player_muted(uint32_t player_id) {

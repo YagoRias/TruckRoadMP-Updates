@@ -9,6 +9,7 @@
 #include "../client/include/sii_injector.hpp"
 #include "../client/include/console_command.hpp"
 #include "../client/include/sii_repair.hpp"
+#include "../client/include/vehicle_customization.hpp"
 
 using namespace TruckRoad;
 
@@ -644,6 +645,99 @@ void test_quickload_repair_zeroes_vehicle_wear() {
     std::cout << "  -> Truck and trailer wear cleared, other values left untouched [OK]" << std::endl;
 }
 
+// ---------------------------------------------------------------------------
+// Vehicle customization: blob round trip, chunking and reassembly
+// ---------------------------------------------------------------------------
+static void test_vehicle_customization_blob_and_chunking() {
+    // A configuration blob as it is produced from the exported vehicle definition.
+    std::string blob;
+    blob += "truck_model=scania.s_2016\n";
+    blob += "trailer_model=krone.profiliner\n";
+    blob += "cabin=1\n";
+    blob += "chassis=2\n";
+    blob += "wheels=0\n";
+    blob += "paint=3\n";
+    blob += "color=220,38,38\n";
+    blob += "part=/def/vehicle/truck/a/accessories/bumper_front\n";
+    blob += "part=/def/vehicle/truck/a/accessories/led_bar\n";
+    blob += "tpart=/def/vehicle/trailer/krone/profiliner\n";
+
+    VehicleCustomizationInfo info;
+    bool parsed = VehicleCustomizationSync::parse_blob(blob, info);
+    assert(parsed && "the vehicle configuration blob was not parsed!");
+    assert(info.truck_model == "scania.s_2016" && "truck model was not parsed!");
+    assert(info.trailer_model == "krone.profiliner" && "trailer model was not parsed!");
+    assert(info.cabin_type == 1 && "cabin type was not parsed!");
+    assert(info.chassis_type == 2 && "chassis type was not parsed!");
+    assert(info.paint_type == 3 && "paint type was not parsed!");
+    assert(info.color_r == 220 && info.color_g == 38 && info.color_b == 38 && "color was not parsed!");
+    assert(info.parts.size() == 3 && "not every part path was parsed!");
+
+    // The hash has to be stable and change with the content.
+    uint32_t hash_a = VehicleCustomizationSync::hash_blob(blob);
+    uint32_t hash_b = VehicleCustomizationSync::hash_blob(blob);
+    assert(hash_a == hash_b && "the configuration hash is not stable!");
+    assert(hash_a != VehicleCustomizationSync::hash_blob(blob + "part=/def/extra\n") &&
+           "the configuration hash does not react on changes!");
+
+    // A blob that fits into a single chunk.
+    auto chunks = VehicleCustomizationSync::build_chunks(blob, 42);
+    assert(chunks.size() == 1 && "a small blob must fit into one chunk!");
+    assert(chunks[0].player_id == 42 && "the player id was not applied!");
+    assert(chunks[0].chunk_count == 1 && chunks[0].chunk_index == 0 && "chunk header is wrong!");
+    assert(chunks[0].payload_len == blob.size() && "the payload length is wrong!");
+
+    // The receiver reassembles the chunks again.
+    std::string received;
+    VehicleCustomizationSync::get().accumulate(42, chunks[0], received);
+    assert(!received.empty() && "the chunk was not assembled!");
+    assert(received == blob && "the assembled blob differs from the original!");
+
+    // A big configuration is split into several chunks and reassembled correctly.
+    std::string big = blob;
+    for (int i = 0; i < 120; ++i) {
+        big += "part=/def/vehicle/truck/a/accessories/part_";
+        big += std::to_string(i);
+        big += "\n";
+    }
+    auto big_chunks = VehicleCustomizationSync::build_chunks(big, 7);
+    assert(big_chunks.size() > 1 && "a big configuration must be split into several chunks!");
+    assert(big_chunks.size() <= VEHICLE_CUSTOMIZATION_MAX_CHUNKS && "too many chunks!");
+
+    std::string big_received;
+    bool complete = false;
+    for (const auto& chunk : big_chunks) {
+        complete = VehicleCustomizationSync::get().accumulate(7, chunk, big_received);
+    }
+    assert(complete && "the big configuration was not assembled completely!");
+    assert(big_received.size() == big.size() && "the assembled big blob has the wrong size!");
+    assert(big_received.substr(0, blob.size()) == blob && "the big blob content differs!");
+
+    std::cout << "  -> Vehicle configuration blob parsed, chunked and reassembled [OK]" << std::endl;
+}
+
+static void test_vehicle_customization_keeps_original_models() {
+    // A DLC trailer must never be replaced by a fallback model: the definition
+    // path is transmitted and applied exactly as it was received.
+    std::string blob;
+    blob += "truck_model=volvo.fh16_2012\n";
+    blob += "trailer_model=schwarzmuller.profiliner\n";
+    blob += "part=/def/vehicle/trailer/schwarzmuller/profiliner\n";
+
+    VehicleCustomizationInfo info;
+    assert(VehicleCustomizationSync::parse_blob(blob, info) && "blob was not parsed!");
+    assert(info.trailer_model == "schwarzmuller.profiliner" && "the DLC trailer was replaced!");
+    assert(info.parts.size() == 1 && "the DLC part path was dropped!");
+
+    // The safe guard keeps every part that cannot be proven to be missing.
+    VehicleCustomizationInfo filtered = VehicleCustomizationSync::filter_unavailable_parts(info);
+    assert(filtered.parts.size() == info.parts.size() &&
+           "a part was dropped even though its absence could not be proven!");
+    assert(filtered.trailer_model == info.trailer_model && "the trailer model was changed!");
+
+    std::cout << "  -> DLC models are kept, no fallback model is applied [OK]" << std::endl;
+}
+
 int main() {
     std::cout << "============================================================" << std::endl;
     std::cout << "  RUNNING C++ EMPIRICAL HOTKEY & TELEMETRY VERIFICATION    " << std::endl;
@@ -660,9 +754,11 @@ int main() {
     test_rawinput_tab_and_chat_swallowing();
     test_console_command_queue_is_thread_safe();
     test_quickload_repair_zeroes_vehicle_wear();
+    test_vehicle_customization_blob_and_chunking();
+    test_vehicle_customization_keeps_original_models();
 
     std::cout << "============================================================" << std::endl;
-    std::cout << "      ALL 10 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!   " << std::endl;
+    std::cout << "      ALL 12 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!   " << std::endl;
     std::cout << "============================================================" << std::endl;
     return 0;
 }

@@ -24,6 +24,12 @@ pub struct PlayerSession {
     pub ghost_until: Option<Instant>,
     /// Son servis ışınlanma yetkisi verilme zamanı (kötüye kullanım sınırı).
     pub last_zone_tp: Option<Instant>,
+    /// Oyuncu tırının/dorsesinin tam yapılandırması (birleştirilmiş blob).
+    pub customization: Option<Vec<u8>>,
+    /// Yapılandırma parçalarının birleştirme durumu.
+    pub customization_hash: u32,
+    pub customization_received: u8,
+    pub customization_expected: u8,
 }
 
 pub struct SessionManager {
@@ -70,6 +76,10 @@ impl SessionManager {
             in_zone: false,
             ghost_until: None,
             last_zone_tp: None,
+            customization: None,
+            customization_hash: 0,
+            customization_received: 0,
+            customization_expected: 0,
         };
 
         self.players.insert(id, session);

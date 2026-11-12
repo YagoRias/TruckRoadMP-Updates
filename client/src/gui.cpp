@@ -4,6 +4,8 @@
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
 #include "road_network.hpp"
+#include "console_command.hpp"
+#include "vehicle_customization.hpp"
 #include "imgui.h"
 
 #include <windows.h>
@@ -350,8 +352,27 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
     }
 
     // 3) Repair the vehicle.
-    //    Primary path: write 0.0f into the damage values of the local truck and of the
-    //    attached trailer in the game's memory.
+    //    Primary path: the game ships its own repair routine which is reachable
+    //    through the developer console ("cheat repair" / "cheat repair trailer").
+    //    The command is executed on the game's main thread, so the truck and the
+    //    attached trailer are repaired instantly - no quick load and no F5 needed.
+    ConsoleCommand::get().initialize();
+    const bool console_ready = ConsoleCommand::get().is_available();
+    if (console_ready && target) {
+        float wear_before = target->wear_engine + target->wear_transmission + target->wear_cabin +
+                            target->wear_chassis + target->wear_wheels + target->wear_trailer;
+
+        ConsoleCommand::get().enqueue("cheat repair");
+        ConsoleCommand::get().enqueue("cheat repair trailer");
+
+        m_repair_pending_tick = now;
+        m_repair_wear_before = wear_before;
+        m_last_repair_tick = now;
+        return;
+    }
+
+    // Fallback (no console dispatcher available): write 0.0f into the damage
+    // values of the local truck and of the attached trailer in game memory.
     bool repaired = false;
     bool via_quickload = false;
 
@@ -359,8 +380,8 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
         repaired = m_telemetry_reader->repair_vehicle(*target);
     }
 
-    // Fallback: the damage address is not bound yet - refresh the vehicle with a quick
-    // save whose wear values are all 0 and let the player quickload it in game.
+    // Last resort: refresh the vehicle with a quick save whose wear values are
+    // all 0 and let the player quickload it in game.
     if (!repaired) {
         repaired = SiiInjector::get().quickload_repair();
         via_quickload = repaired;
@@ -379,6 +400,49 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
     }
 }
 
+/// Verifies a pending in-game repair and reports the result. The repair itself is
+/// executed by the game ("cheat repair"), the telemetry is only used to confirm
+/// that the damage values really dropped to zero.
+void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetryData& telemetry) {
+    if (m_repair_pending_tick == 0) return;
+
+    const uint64_t now = GetTickCount64();
+    const float wear_now = telemetry.wear_engine + telemetry.wear_transmission + telemetry.wear_cabin +
+                           telemetry.wear_chassis + telemetry.wear_wheels + telemetry.wear_trailer;
+
+    if (wear_now <= 0.001f) {
+        m_repair_pending_tick = 0;
+        net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
+        return;
+    }
+
+    if ((now - m_repair_pending_tick) < 4000) {
+        return; // The game still processes the command.
+    }
+
+    // The command did not change anything - fall back to the save file repair.
+    m_repair_pending_tick = 0;
+    bool repaired = false;
+    bool via_quickload = false;
+    if (m_telemetry_reader) {
+        VehicleTelemetryData local = telemetry;
+        repaired = m_telemetry_reader->repair_vehicle(local);
+    }
+    if (!repaired) {
+        repaired = SiiInjector::get().quickload_repair();
+        via_quickload = repaired;
+    }
+
+    if (repaired) {
+        net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
+        if (via_quickload) {
+            net.add_local_system_chat("[TruckRoadMP] Değişikliğin uygulanması için oyunda F5 (hızlı yükleme) tuşuna basın.");
+        }
+    } else {
+        net.add_local_alert_chat("[TruckRoadMP] Tamir yapılamadı, lütfen tekrar deneyin.");
+    }
+}
+
 uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
     uint64_t now = GetTickCount64();
     if (m_last_repair_tick == 0 || (now - m_last_repair_tick) >= REPAIR_COOLDOWN_MS) {
@@ -389,6 +453,9 @@ uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
 
 void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     m_active_telemetry = const_cast<VehicleTelemetryData*>(&telemetry);
+
+    // Verify a pending in-game repair (the game executes "cheat repair" itself).
+    update_repair_status(net, telemetry);
 
     // F12 Streamer / Cinematic Mode: Hides all multiplayer UI for 100% clean video & screenshots
     if (m_streamer_mode) {
@@ -408,11 +475,9 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
 
     // Disconnect / Kick / Auto-Reconnect Toast Notification
     uint64_t cur_tick = GetTickCount64();
-    bool show_disconnect_toast = (cur_tick < m_disconnect_alert_until_tick) || (!net.is_connected() && net.is_reconnecting());
+    bool show_disconnect_toast = (cur_tick < m_disconnect_alert_until_tick);
     if (show_disconnect_toast) {
-        std::string alert_msg = !net.is_connected()
-            ? (net.get_last_disconnect_reason() + loc(" (Otomatik yeniden baglanilacak: ", " (Auto-reconnecting in: ") + std::to_string(net.get_reconnect_countdown()) + "s)")
-            : m_disconnect_alert_text;
+        std::string alert_msg = m_disconnect_alert_text;
 
         ImDrawList* draw = ImGui::GetBackgroundDrawList();
         ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
@@ -436,14 +501,16 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     VoiceEngine::get().set_cb_channel(static_cast<uint8_t>(m_cb_channel));
     VoiceEngine::get().set_roger_beep(m_roger_beep);
 
-    // Zero-Lag Snapshot caching (max once every ~50ms, zero heap allocs on Present frames)
+    // Zero-Lag Snapshot caching (positions at 60 Hz, heavy player list at 10 Hz)
+    // The remote vehicles are drawn from the position snapshot, so it has to be
+    // refreshed every rendered frame - otherwise the physics and the lights of
+    // the other trucks would only update 20 times per second.
     auto now_snap = std::chrono::steady_clock::now();
     int64_t elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now_snap - m_last_snapshot_time).count();
-    if (elapsed_ms >= 50 || !m_snapshot_initialized) {
+    if (elapsed_ms >= 16 || !m_snapshot_initialized) {
         m_snapshot_initialized = true;
         m_last_snapshot_time = now_snap;
         net.get_players_snapshot(m_cached_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z, telemetry.heading, telemetry.speed_kph);
-        net.get_ai_traffic_snapshot(m_cached_ai_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
 
         // Pre-filtered & sorted 500m TAB snapshot (reusing capacity, zero heap allocation)
         m_cached_tab_players.clear();
@@ -467,7 +534,20 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         });
     }
 
+    // The AI traffic is broadcast by the server at 20 Hz, so it is refreshed in
+    // its own (slower) cycle.
+    {
+        static auto last_ai_snapshot = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_snap - last_ai_snapshot).count() >= 50) {
+            last_ai_snapshot = now_snap;
+            net.get_ai_traffic_snapshot(m_cached_ai_snapshot, telemetry.pos_x, telemetry.pos_y, telemetry.pos_z);
+        }
+    }
+
     render_watermark(net, telemetry);
+
+    // Kick / Ban / Offline / Reconnect notification panel
+    render_connection_panel(net);
 
     // Render 3D in-world elements ONLY when actively in game and driving (not paused or in menu)
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
@@ -510,6 +590,87 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (m_show_settings) {
         render_settings_window(net);
     }
+}
+
+void GuiOverlay::render_connection_panel(NetworkClient& net) {
+    const ConnectionState state = net.get_connection_state();
+
+    const bool kicked = (state == ConnectionState::Kicked);
+    const bool banned = (state == ConnectionState::Banned);
+    const bool offline = (state == ConnectionState::Reconnecting) ||
+                         (state == ConnectionState::Disconnected && net.is_reconnecting());
+
+    if (!kicked && !banned && !offline) {
+        return;
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    const float panel_w = 520.0f;
+    const float panel_h = kicked || banned ? 190.0f : 150.0f;
+    ImVec2 panel_pos((io.DisplaySize.x - panel_w) * 0.5f, 90.0f);
+
+    ImGui::SetNextWindowPos(panel_pos, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(panel_w, panel_h), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.94f);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings;
+
+    if (ImGui::Begin("##trump_connection_panel", nullptr, flags)) {
+        if (kicked) {
+            ImGui::TextColored(ImVec4(0.95f, 0.32f, 0.32f, 1.0f), "%s",
+                               loc("SUNUCUDAN ATILDINIZ (KICK)", "YOU WERE KICKED FROM THE SERVER"));
+            ImGui::Separator();
+            ImGui::Text("%s: %s", loc("Sebep", "Reason"), net.get_kick_reason().c_str());
+            ImGui::Spacing();
+            if (ImGui::Button(loc("Oyundan Cik", "Leave Game"), ImVec2(160.0f, 30.0f))) {
+                net.disconnect_permanently();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", loc("Coklu oyuncu baglantisi kapatildi.", "Multiplayer connection closed."));
+        } else if (banned) {
+            ImGui::TextColored(ImVec4(0.95f, 0.32f, 0.32f, 1.0f), "%s",
+                               loc("SUNUCUDAN YASAKLANDINIZ (BAN)", "YOU ARE BANNED FROM THE SERVER"));
+            ImGui::Separator();
+            ImGui::Text("%s: %s", loc("Sebep", "Reason"), net.get_ban_reason().c_str());
+            uint32_t duration = net.get_ban_duration_sec();
+            std::string duration_text;
+            if (duration == 0) {
+                duration_text = loc("Kalici", "Permanent");
+            } else {
+                duration_text = std::to_string(duration / 3600) + " " + loc("saat", "hours");
+                if (duration % 3600) {
+                    duration_text += " " + std::to_string((duration % 3600) / 60) + " " + loc("dakika", "minutes");
+                }
+            }
+            ImGui::Text("%s: %s", loc("Sure", "Duration"), duration_text.c_str());
+            ImGui::Spacing();
+            if (ImGui::Button(loc("Oyundan Cik", "Leave Game"), ImVec2(160.0f, 30.0f))) {
+                net.disconnect_permanently();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", loc("Coklu oyuncu baglantisi kapatildi.", "Multiplayer connection closed."));
+        } else {
+            uint32_t attempt = net.get_reconnect_attempt();
+            uint32_t max_attempts = net.get_max_reconnect_attempts();
+            uint32_t countdown = net.get_reconnect_countdown();
+            ImGui::TextColored(ImVec4(0.96f, 0.62f, 0.12f, 1.0f), "%s",
+                               loc("BAGLANTI KOPTU (OFFLINE)", "CONNECTION LOST (OFFLINE)"));
+            ImGui::Separator();
+            ImGui::Text("%s", loc("Yeniden baglaniliyor...", "Reconnecting..."));
+            ImGui::Text("%s (%u/%u) - %u %s",
+                        loc("Deneme", "Attempt"), attempt, max_attempts, countdown,
+                        loc("sn", "s"));
+            ImGui::Spacing();
+            if (ImGui::Button(loc("Simdi Baglan", "Connect Now"), ImVec2(160.0f, 30.0f))) {
+                net.force_reconnect();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", net.get_last_disconnect_reason().c_str());
+        }
+    }
+    ImGui::End();
 }
 
 void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry) {
@@ -3068,6 +3229,23 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 if (tuning.cabin_type == 2) cab_height = 4.05f; // Topline
                 else if (tuning.cabin_type == 0) cab_height = 3.45f; // Day/Normal
                 if (tuning.chassis_type >= 2 && !(p.last_sync.flags & FLAG_TRAILER_ATTACHED)) {
+                    rear_len = 5.2f; // Extended 6x4 / 8x4 long chassis
+                }
+            }
+
+            // Apply the complete vehicle configuration (paint, cabin, chassis) that
+            // was received from the owning player. The configuration is applied
+            // without any DLC ownership check, so DLC trucks and trailers keep
+            // their original shape.
+            VehicleCustomizationInfo customization;
+            if (ActorInjector::get().get_vehicle_configuration(p.id, customization)) {
+                if (!is_ghost) {
+                    wire_col = IM_COL32(customization.color_r, customization.color_g, customization.color_b, 240);
+                    fill_col = IM_COL32(customization.color_r, customization.color_g, customization.color_b, 55);
+                }
+                if (customization.cabin_type == 2) cab_height = 4.05f; // Topline
+                else if (customization.cabin_type == 0) cab_height = 3.45f; // Day/Normal
+                if (customization.chassis_type >= 2 && !(p.last_sync.flags & FLAG_TRAILER_ATTACHED)) {
                     rear_len = 5.2f; // Extended 6x4 / 8x4 long chassis
                 }
             }

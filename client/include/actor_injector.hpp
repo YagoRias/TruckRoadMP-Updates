@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <mutex>
 #include "protocol.hpp"
+#include "vehicle_customization.hpp"
 
 namespace TruckRoad {
 
@@ -36,6 +37,12 @@ public:
     bool get_tuning(uint32_t player_id, VehicleTuningData& out_tuning);
     void remove_tuning(uint32_t player_id);
 
+    /// Stores the complete vehicle configuration (accessories, paint, trailer)
+    /// of a remote player. The definition paths are kept verbatim so the
+    /// spawned actor uses the original models (DLC or not).
+    void apply_vehicle_configuration(uint32_t player_id, const VehicleCustomizationInfo& info);
+    bool get_vehicle_configuration(uint32_t player_id, VehicleCustomizationInfo& out_info);
+
     // Prism3D Engine Injection & Fallback
     bool is_engine_injection_active() const { return m_engine_injection_active; }
     void* get_engine_actor_ptr(uint32_t player_id);
@@ -53,6 +60,7 @@ private:
 
     std::mutex m_mutex;
     std::unordered_map<uint32_t, VehicleTuningData> m_tunings;
+    std::unordered_map<uint32_t, VehicleCustomizationInfo> m_customizations;
     std::unordered_map<uint32_t, void*> m_engine_actors;
     bool m_initialized = false;
     bool m_engine_injection_active = false;
