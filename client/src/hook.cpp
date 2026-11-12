@@ -7,6 +7,7 @@
 #include "voice_chat.hpp"
 #include "dynamic_scanner.hpp"
 #include "console_command.hpp"
+#include "engine_probe.hpp"
 #include "vehicle_customization.hpp"
 
 #include "MinHook.h"
@@ -991,6 +992,15 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             bool netOk = g_net_client.start(serverHost, serverPort, playerName, steamId, sessionTicket);
             VoiceEngine::get().initialize(&g_net_client);
             HookLog(std::string("Network client start result: ") + (netOk ? "OK" : "FAILED"));
+
+            // Resolve the engine level entry points that the real 3D vehicle layer
+            // needs. The probe only locates them (and reports them into the client
+            // log) - it never calls them, so a game update can never crash the mod.
+            EngineProbe::get().scan();
+            HookLog(std::string("Engine probe: ") +
+                    std::to_string(EngineProbe::get().bindings().found_count) + "/" +
+                    std::to_string(EngineProbe::get().bindings().total_count) +
+                    " entry points resolved");
 
             g_initialized = true;
             HookLog("DirectXHook HookedPresent initialized successfully for: " + playerName);

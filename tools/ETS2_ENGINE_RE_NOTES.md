@@ -82,6 +82,64 @@ Aranan fonksiyonun bilinen adayları:
 - `cheat teleport` (`0x1405C6E60`) → çağırdığı 3 yardımcı fonksiyon içinden
   biri genel "aracı X;Y;Z'ye koy" fonksiyonu olabilir.
 
+## ÖNEMLİ KIRILMA: Motorun YERLEŞİK çok oyunculu (Convoy) API'si
+
+Binary'de **MSVC mangled isimleri** (assert mesajlarının yanında) bulundu. Bunlar
+motorun sınıf/method adlarını doğrudan veriyor — aradığımız API burada:
+
+### Multiplayer (mp_) API — "Convoy oturum taklidi" bunun üzerine kurulur
+
+| Mangled ad | VA (string) | Anlamı |
+|---|---|---|
+| `?on_player_moved@mp_world_controller_t@prism@@QEAAXQEBVmp_object_t@2@AEBVposition_t@2@1@Z` | 0x14231CA50 | **Konum güncelleme giriş noktası**: `void mp_world_controller_t::on_player_moved(mp_object_t* const& obj, position_t* const& pos, bool flag)` |
+| `?on_recreate_requested@mp_object_t@prism@@MEAAXG@Z` | 0x1424A8190 | Uzak oyuncu nesnesinin (yeniden) oluşturulmasını istemesi |
+| `?get_next_object_id@mp_client_t@prism@@AEAAIXZ` | 0x1424A7A78 | İstemci tarafı oturum yönetimi |
+| `?update_next_object_id@mp_client_t@prism@@AEAAXI@Z` | 0x1424A7B30 | " |
+| `?check_create_group@mp_server_t@prism@@AEAA_NAEBVuntrusted_buffer_t@2@_KIHW4object_create_state_t@mp_message_create_t@2@@Z` | 0x1424AA130 | Sunucu tarafı "nesne oluştur" mesajı |
+| `?get_next_client_id@mp_server_t@prism@@AEAAGXZ` | 0x1424AAAD0 | " |
+| `?increase_playback_cap@mp_voice_steam_t@prism@@AEAAXI@Z` | 0x14231DB08 | " |
+
+Referans noktaları (string'in kullanıldığı kod):
+- `?on_player_moved@...` → **VA 0x1408B4508**
+- `?on_recreate_requested@...` → **VA 0x1416C3183**
+
+### Uzak araç (Convoy) sınıfı
+
+| Mangled ad | VA (string) |
+|---|---|
+| `?load_model@remote_vehicle_base_u@prism@@UEAAXXZ` | 0x14232F670 |
+| `?finalize_vehicle@remote_vehicle_base_u@prism@@UEAAXXZ` | 0x14232F418 |
+| `?load_vehicle_animations@remote_vehicle_base_u@prism@@MEAAXXZ` | 0x14232F308 |
+| `?get_vehicle_unit@remote_vehicle_base_u@prism@@UEAPEBVcore_vehicle_u@2@XZ` | 0x14232F5D0 |
+| `?get_traffic_model@remote_vehicle_base_u@prism@@UEAPEBVtraffic_chassis_model_t@2@XZ` | 0x14232F510 |
+| `?do_render_lights@remote_vehicle_base_u@prism@@MEBAXAEAVdeferred_renderer_t@2@AEAVdraw_context_t@2@@Z` | 0x14232F6B0 |
+| `?clone@remote_vehicle_base_u@prism@@UEBAPEAV12@XZ` | 0x14232F498 |
+
+### Fizik / yerleşim (transform) API'si — 60 Hz konum yazma için
+
+| Mangled ad | VA (string) | Not |
+|---|---|---|
+| `?_set_placement@physics_soft_actor_bullet_t@prism@@MEAAXAEBVplacement_t@2@@Z` | 0x14249B300 | **Konum + rotasyon** (placement_t) yazar |
+| `?_set_rotation@physics_soft_actor_bullet_t@prism@@MEAAXAEBVquat_t@2@@Z` | 0x14249B3A0 | Sadece rotasyon (kuaternion) |
+| `?_set_position@physics_soft_actor_physx_t@prism@@MEAAXAEBVposition_t@2@@Z` | 0x14249D270 | Sadece konum |
+| `?_set_rel_placement@physics_soft_actor_bullet_t@prism@@MEAAXQEBVphysics_actor_t@2@AEBVplacement_t@2@@Z` | 0x14249B610 | Göreli yerleşim |
+| `?compute_remote_placement@traffic_physics_object_t@prism@@UEAAXQEAVplacement_t@2@QEAM@Z` | 0x142417C20 | **Uzak nesne yerleşimi hesaplar** |
+| `?_add_actor_to_scene@physics_soft_actor_bullet_t@prism@@MEAAXQEAVphysics_scene_t@2@@Z` | 0x14249B250 | Aktörü fizik sahnesine ekler |
+| `?init@traffic_u@prism@@QEAAXXZ` | 0x142409EF8 | Trafik sistemi başlatma |
+
+### Planlanan uygulama (sonraki adım)
+
+1. `mp_client_t` oturumunu taklit et → `mp_server_t::check_create_group` ile
+   "uzak oyuncu oluştur" mesajı üret → oyun `mp_object_t` yaratır.
+2. `mp_object_t::on_recreate_requested` → `remote_vehicle_base_u::load_model` +
+   `finalize_vehicle` çağrılır → **gerçek 3B araç (tüm modifikasyonlarla) sahneye gelir**.
+3. Her karede `mp_world_controller_t::on_player_moved(obj, position, flag)` çağrılır
+   (60 Hz) → araç doğru konumda olur.
+4. 500 m dışında `mp_object_t` yok edilir (destroy) → despawn.
+
+Bilinmeyenler: `mp_client_t` örneğinin global adresi, `mp_message_create_t` mesaj
+formatı ve `mp_object_t` yaratma/destroy çağrıları.
+
 ## Diğer doğrulanmış bulgular
 
 - Oyun dünya durumu globali: `0x143714F50` → `[g]+0x18` → `+0x1F8` = hasar nesnesi.

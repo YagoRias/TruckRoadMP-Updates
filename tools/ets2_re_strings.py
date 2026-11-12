@@ -27,6 +27,7 @@ for s in secs:
         if len(t)>=minlen and rx.search(t):
             try: u=t.decode("ascii")
             except: i=j+1; continue
-            va=base+s["vaddr"]+(i-s["raddr"])
+            va=base+s["vaddr"]+i
             print("0x%X %-6s %r"%(va,s["name"],u))
         i=j+1
+
