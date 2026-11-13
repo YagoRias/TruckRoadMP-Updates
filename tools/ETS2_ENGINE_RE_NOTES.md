@@ -140,6 +140,47 @@ Referans noktaları (string'in kullanıldığı kod):
 Bilinmeyenler: `mp_client_t` örneğinin global adresi, `mp_message_create_t` mesaj
 formatı ve `mp_object_t` yaratma/destroy çağrıları.
 
+## Oyun verisi `.scs` arşivlerinde (DLC sahipliği gerçeği)
+
+Modern ETS2/ATS'de gevşek `base/` klasörü **yoktur**; tüm veri oyun kökündeki
+`.scs` arşivlerindedir:
+
+| Arşiv | Boyut | İçerik |
+|---|---|---|
+| `base.scs` | 10.5 GB | ana oyun verisi |
+| `base_vehicle.scs` | 3.8 GB | **tüm araç tanımları** |
+| `dlc_krone.scs` | 351 MB | Krone dorseleri |
+| `dlc_schwarzmuller.scs` | 90 MB | Schwarzmüller dorseleri |
+| `dlc_hs_schoch.scs` | 29 MB | HS-Schoch dorseleri |
+| `dlc_kassbohrer.scs`, `dlc_kogel.scs`, `dlc_schmitz.scs`, `dlc_wielton.scs`, `dlc_trailers.scs` | — | diğer dorse DLC'leri |
+
+`.scs` başlığı: sihirli kelime **`SCS#`** (0x23534353) + `u32 version` (2) +
+`"CITY"` işareti + obfuscate edilmiş tablo offset'leri. 7z değil, SCS'ye özel
+konteynerdir.
+
+**Sonuç (DLC'si olmayan istemci gerçeği):** Bir DLC'li dorse (Krone, Schwarzmüller,
+HS-Schoch) yalnızca o DLC'yi **sahip olan** makinede vardır. Tanım yolları
+aktarılsa bile varlık yerelde yoksa motor o modeli yükleyemez. Doğru davranış:
+- tanım yolları **olduğu gibi** aktarılır (DLC kontrolü/yedek model yok),
+- alıcıda **gerçekten bulunmayan** tek bir parça atlanır, araç ve dorse normal
+  yüklenir,
+- "bulunamadı" kanıtı ancak arşiv içeriği taranarak verilebilir; gevşek dosya
+  kontrolü (`<root>/base/...`) modern ETS2'de her zaman boş döner, bu yüzden
+  güvenlik varsayılanı **"koru"** olmalıdır.
+
+## RE ajanlarının toplanan çıktıları
+
+- **Spawn ajanı** (bakiye nedeniyle kesildi, kısmi çıktı): cheat alt komut
+  tablosu (stride 0xA8, isim +0x08, handler +0xA0), `load_truck`=0x1405C13A0,
+  `load_car`=0x1405C2080, `load_bus`=0x1405C2400, yükleyici `0x1405C0EE0`,
+  tip tablosu (`bus`=1, `car`=2, `none`=3) ve **"binary'de MSVC mangled isimler
+  var"** keşfi. Bu keşif `mp_` API'sinin kapısını açtı.
+- **Blip ajanı**: çıktı kayboldu (lost); GPS tarafı elle tamamlandı (F3 + M haritası).
+- Ajanların bıraktığı araçlar `tools/` altında ve commit edildi:
+  `ets2_re_rip.py` (çalışıyor, tekil eşleşme doğrulandı), `ets2_re_str.py`,
+  `ets2_re_strings.py`, `ets2_re_strscan.py`, `ets2_re_multi.py`,
+  `ets2_re_table.py`, `ets2_re_vadump.py`, `ets2_re_lea.py`, `scs7z_list.py`.
+
 ## Diğer doğrulanmış bulgular
 
 - Oyun dünya durumu globali: `0x143714F50` → `[g]+0x18` → `+0x1F8` = hasar nesnesi.

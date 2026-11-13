@@ -341,10 +341,12 @@ bool VehicleCustomizationSync::is_part_available(const std::string& def_path) {
         if (FileExists(base + relative)) return true;
     }
 
-    // The definition may live in an archive (.scs) - the data files of the
-    // standard game and of every DLC are shipped as .scs archives, so the
-    // single file check above cannot prove the absence of a part. Only paths
-    // that point into a mod folder are verified strictly.
+    // The definition may live inside an archive (.scs). Modern ETS2/ATS keeps ALL
+    // game data in the .scs archives at the game root (base.scs, base_vehicle.scs,
+    // dlc_*.scs) - there is no loose "base/" folder anymore, so a missing file
+    // on disk proves nothing. Only a positively proven absence may drop a part,
+    // therefore the default here is to KEEP the part: a single unknown accessory
+    // must never hide the rest of the vehicle.
     return true;
 }
 
