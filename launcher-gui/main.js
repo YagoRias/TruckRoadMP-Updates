@@ -530,6 +530,7 @@ function loadDriverStats() {
         todaySeconds: 0,
         weekSeconds: 0,
         monthSeconds: 0,
+        totalSeconds: 0,
         monthDistanceKm: 0,
         sessionDistanceKm: 0,
         totalDistanceKm: 0,
@@ -605,6 +606,7 @@ setInterval(async () => {
             driverStats.todaySeconds += 3;
             driverStats.weekSeconds += 3;
             driverStats.monthSeconds += 3;
+            driverStats.totalSeconds = (driverStats.totalSeconds || 0) + 3;
 
             // Read genuine distance & speed from game telemetry across all active session paths
             const candidatePaths = [

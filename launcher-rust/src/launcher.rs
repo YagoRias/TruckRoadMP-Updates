@@ -162,6 +162,8 @@ fn main() {
                 stats.today_seconds += 3;
                 stats.week_seconds += 3;
                 stats.month_seconds += 3;
+                stats.total_seconds += 3;
+                changed = true;
                 if !stats.is_driving {
                     stats.is_driving = true;
                     changed = true;
@@ -197,6 +199,7 @@ fn main() {
             } else if stats.is_driving {
                 stats.is_driving = false;
                 last_session_km = 0.0;
+                stats.session_distance_km = 0.0;
                 changed = true;
             }
 

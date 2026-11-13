@@ -30,7 +30,10 @@ const translations = {
         stat_today: 'BUGÜN OYNAMA',
         stat_week: 'BU HAFTA',
         stat_month: 'BU AY',
-        stat_total_km: 'AYLIK TOPLAM',
+        stat_total_play: 'TOPLAM OYNAMA',
+        stat_total_km: 'AYLIK MESAFE',
+        stat_month_km: 'AYLIK MESAFE',
+        stat_total_km_all: 'TOPLAM MESAFE',
         stat_session: 'BU OTURUM',
         status_ready: 'Garajda Hazır • Takip Aktif',
 
@@ -115,7 +118,10 @@ const translations = {
         stat_today: 'PLAYTIME TODAY',
         stat_week: 'THIS WEEK',
         stat_month: 'THIS MONTH',
-        stat_total_km: 'MONTHLY TOTAL',
+        stat_total_play: 'TOTAL PLAYTIME',
+        stat_total_km: 'MONTHLY DISTANCE',
+        stat_month_km: 'MONTHLY DISTANCE',
+        stat_total_km_all: 'TOTAL DISTANCE',
         stat_session: 'THIS SESSION',
         status_ready: 'Ready in Garage • Tracking Active',
 

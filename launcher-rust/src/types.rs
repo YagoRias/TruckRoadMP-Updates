@@ -211,6 +211,8 @@ pub struct DriverStats {
     pub week_seconds: u64,
     #[serde(rename = "monthSeconds", default)]
     pub month_seconds: u64,
+    #[serde(rename = "totalSeconds", default)]
+    pub total_seconds: u64,
     #[serde(rename = "sessionDistanceKm", default)]
     pub session_distance_km: f64,
     #[serde(rename = "monthDistanceKm", default)]
@@ -239,6 +241,7 @@ impl Default for DriverStats {
             today_seconds: 0,
             week_seconds: 0,
             month_seconds: 0,
+            total_seconds: 0,
             session_distance_km: 0.0,
             month_distance_km: 0.0,
             total_distance_km: 0.0,
@@ -268,16 +271,130 @@ pub fn get_driver_stats_path() -> std::path::PathBuf {
     std::path::PathBuf::from("truckroad_driver_stats.json")
 }
 
+/// Local date keys for the day / week / month rollover of the takograph.
+/// Returns (day, week, month). The week key is the epoch day of the week's
+/// Monday, the month key is "YYYY-MM".
+#[cfg(windows)]
+#[repr(C)]
+struct WinSystemTime {
+    w_year: u16,
+    w_month: u16,
+    w_day_of_week: u16,
+    w_day: u16,
+    w_hour: u16,
+    w_minute: u16,
+    w_second: u16,
+    w_milliseconds: u16,
+}
+
+#[cfg(windows)]
+extern "system" {
+    fn GetLocalTime(lp_system_time: *mut WinSystemTime);
+}
+
+/// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400; // [0, 399]
+    let mp = (m + 9) % 12; // [0, 11]
+    let doy = (153 * mp + 2) / 5 + d - 1; // [0, 365]
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Civil date for a day count since 1970-01-01 (inverse of days_from_civil).
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m, d)
+}
+
+/// ISO weekday of an epoch day (1 = Monday .. 7 = Sunday). 1970-01-01 was a Thursday.
+fn iso_weekday_from_epoch_day(epoch_day: i64) -> i64 {
+    ((epoch_day + 3).rem_euclid(7)) + 1
+}
+
+/// (day, week, month) keys of the current local date.
+///
+/// The week key uses the "YYYY-Www" format of the Electron launcher so both
+/// launcher variants can share the same statistics file.
+pub fn local_date_keys() -> (String, String, String) {
+    #[cfg(windows)]
+    unsafe {
+        let mut st = WinSystemTime {
+            w_year: 0,
+            w_month: 0,
+            w_day_of_week: 0,
+            w_day: 0,
+            w_hour: 0,
+            w_minute: 0,
+            w_second: 0,
+            w_milliseconds: 0,
+        };
+        GetLocalTime(&mut st);
+        let y = st.w_year as i64;
+        let m = st.w_month as i64;
+        let d = st.w_day as i64;
+        let epoch_day = days_from_civil(y, m, d);
+        let iso = iso_weekday_from_epoch_day(epoch_day); // 1 = Monday .. 7 = Sunday
+
+        // The Thursday of the current week decides the week number.
+        let thursday = epoch_day + (4 - iso);
+        let (ty, _, _) = civil_from_days(thursday);
+        let jan4 = days_from_civil(ty, 1, 4);
+        let jan4_iso = iso_weekday_from_epoch_day(jan4);
+        let week = (thursday - jan4 - 3 + (jan4_iso - 1)) / 7;
+
+        (
+            format!("{:04}-{:02}-{:02}", y, m, d),
+            format!("{}-W{:02}", ty, week),
+            format!("{:04}-{:02}", y, m),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        ("1970-01-01".to_string(), "1970-W01".to_string(), "1970-01".to_string())
+    }
+}
+
 pub fn load_driver_stats() -> DriverStats {
     let path = get_driver_stats_path();
+    let mut stats = DriverStats::default();
     if path.exists() {
         if let Ok(content) = std::fs::read_to_string(&path) {
-            if let Ok(stats) = serde_json::from_str::<DriverStats>(&content) {
-                return stats;
+            if let Ok(loaded) = serde_json::from_str::<DriverStats>(&content) {
+                stats = loaded;
             }
         }
     }
-    DriverStats::default()
+
+    // Rollover: today / week / month counters are per period. Without this the
+    // values kept growing forever and the takograph showed wrong numbers.
+    let (day, week, month) = local_date_keys();
+    if stats.last_day != day {
+        stats.last_day = day;
+        stats.today_seconds = 0;
+    }
+    if stats.last_week != week {
+        stats.last_week = week;
+        stats.week_seconds = 0;
+    }
+    if stats.last_month != month {
+        stats.last_month = month;
+        stats.month_seconds = 0;
+        stats.month_distance_km = 0.0;
+    }
+
+    stats
 }
 
 pub fn save_driver_stats(stats: &DriverStats) {

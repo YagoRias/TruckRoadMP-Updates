@@ -85,6 +85,18 @@ class SoundFX {
         } catch (_) {}
     }
 
+    // "OYNA" butonu: kisa ve kisisik bir tik sesi (uzun marş sesi kullanilmaz).
+    playStart() {
+        if (!this.enabled) return;
+        if (this.playBuffer('click', 0.22)) return;
+
+        try {
+            const a = new Audio(this.soundPaths.click);
+            a.volume = 0.22;
+            a.play().catch(() => {});
+        } catch (_) {}
+    }
+
     playIgnition() {
         if (!this.enabled) return;
         if (this.playBuffer('ignition', 0.75)) return;

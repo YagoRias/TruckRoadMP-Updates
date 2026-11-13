@@ -177,10 +177,11 @@ function initPlayButton() {
             return;
         }
 
-        if (window.soundFX && window.soundFX.playIgnition) {
-            window.soundFX.playIgnition();
-        } else {
-            window.soundFX.playAirBrake();
+        // OYNA: kisa ve kisisik tik sesi (eski "ignition" sesi kaldirildi).
+        if (window.soundFX && window.soundFX.playStart) {
+            window.soundFX.playStart();
+        } else if (window.soundFX && window.soundFX.playClick) {
+            window.soundFX.playClick();
         }
 
         playBtn.classList.add('loading');
@@ -548,13 +549,27 @@ function formatPlaytime(seconds) {
     return `${hrs} sa ${mins} dk`;
 }
 
+// Mesafe gosterimi: 1 km altinda metre, kisa mesafede ondalik km.
+function formatDistance(km) {
+    const v = Number(km) || 0;
+    if (v > 0 && v < 1) {
+        return Math.round(v * 1000).toLocaleString('tr-TR') + ' m';
+    }
+    if (v > 0 && v < 100) {
+        return (Math.round(v * 10) / 10).toLocaleString('tr-TR') + ' km';
+    }
+    return Math.round(v).toLocaleString('tr-TR') + ' km';
+}
+
 function updateDriverStatsUI(stats) {
     if (!stats) return;
 
     const todayEl = document.getElementById('statTodayPlay');
     const weekEl = document.getElementById('statWeekPlay');
     const monthEl = document.getElementById('statMonthPlay');
+    const totalPlayEl = document.getElementById('statTotalPlay');
     const monthKmEl = document.getElementById('statMonthDistanceKm');
+    const totalKmEl = document.getElementById('statTotalDistanceKm');
     const sessionKmEl = document.getElementById('statSessionDistanceKm');
     const statusDot = document.getElementById('tripStatusDot');
     const statusLabel = document.getElementById('tripStatusLabel');
@@ -562,20 +577,18 @@ function updateDriverStatsUI(stats) {
     if (todayEl) todayEl.innerText = formatPlaytime(stats.todaySeconds);
     if (weekEl) weekEl.innerText = formatPlaytime(stats.weekSeconds);
     if (monthEl) monthEl.innerText = formatPlaytime(stats.monthSeconds);
+    // Toplam oynama suresi (hicbir zaman sifirlanmaz)
+    if (totalPlayEl) totalPlayEl.innerText = formatPlaytime(stats.totalSeconds || 0);
 
-    // Aylık toplam mesafe
+    // Aylık mesafe
     const monthKm = (stats.monthDistanceKm !== undefined) ? stats.monthDistanceKm : (stats.totalDistanceKm || 0);
-    if (monthKmEl) {
-        const displayMonth = (monthKm > 0 && monthKm < 10) ? (Math.round(monthKm * 10) / 10).toFixed(1) : Math.round(monthKm).toLocaleString('tr-TR');
-        monthKmEl.innerText = displayMonth + ' km';
-    }
+    if (monthKmEl) monthKmEl.innerText = formatDistance(monthKm);
+
+    // Toplam mesafe (tum zamanlar)
+    if (totalKmEl) totalKmEl.innerText = formatDistance(stats.totalDistanceKm || 0);
 
     // Bu oturumda (oyunu açıp kapatmada) yapılan mesafe
-    const sessionKm = stats.sessionDistanceKm || 0;
-    if (sessionKmEl) {
-        const displayVal = (sessionKm > 0 && sessionKm < 10) ? (Math.round(sessionKm * 10) / 10).toFixed(1) : Math.round(sessionKm).toLocaleString('tr-TR');
-        sessionKmEl.innerText = displayVal + ' km';
-    }
+    if (sessionKmEl) sessionKmEl.innerText = formatDistance(stats.sessionDistanceKm || 0);
 
     if (statusDot && statusLabel) {
         if (stats.isDriving) {
