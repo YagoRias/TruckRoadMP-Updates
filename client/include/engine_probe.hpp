@@ -4,10 +4,10 @@
 
 namespace TruckRoad {
 
-/// One engine entry point pattern (name + IDA style byte pattern).
+/// One engine entry point with all known byte pattern variants (ETS2 / ATS).
 struct EnginePatternInfo {
     const char* name;
-    const char* pattern;
+    const char* patterns[4];
 };
 
 /// Returns the list of engine patterns used by the probe.

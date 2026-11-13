@@ -1,7 +1,11 @@
-// Verifies that every engine entry point pattern used by the EngineProbe
-// matches EXACTLY ONE location inside the ETS2/ATS game binary. A pattern that
-// matches more than one location could bind the wrong code, so the real 3D
-// vehicle layer must stay disabled in that case.
+// Verifies that every engine entry point used by the EngineProbe resolves to a
+// UNIQUE location inside a game binary. A pattern that matches more than one
+// location could bind the wrong code, so the real 3D vehicle layer must stay
+// disabled in that case.
+//
+// Each engine function has several pattern variants (ETS2 and ATS ship
+// different builds of the same engine), so at least ONE variant has to match
+// exactly once.
 //
 // Kullanim: test_engine_patterns.exe [path/to/eurotrucks2.exe]
 
@@ -13,6 +17,27 @@
 #include <fstream>
 #include <string>
 #include <vector>
+
+namespace {
+
+int CountMatches(const std::vector<uint8_t>& data, const std::vector<uint8_t>& bytes,
+                 const std::string& mask) {
+    int count = 0;
+    const size_t length = bytes.size();
+    for (size_t k = 0; k + length <= data.size(); ++k) {
+        bool ok = true;
+        for (size_t j = 0; j < length; ++j) {
+            if (mask[j] == 'x' && data[k + j] != bytes[j]) { ok = false; break; }
+        }
+        if (ok) {
+            ++count;
+            if (count > 1) break;
+        }
+    }
+    return count;
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     std::string path = (argc > 1)
@@ -38,43 +63,29 @@ int main(int argc, char** argv) {
 
     int failures = 0;
     for (int i = 0; i < count; ++i) {
-        std::vector<uint8_t> bytes;
-        std::string mask;
-        if (!TruckRoad::Scanner::ParseIdaPattern(patterns[i].pattern, bytes, mask)) {
-            std::printf("  [FAIL] %-42s pattern could not be parsed\n", patterns[i].name);
-            ++failures;
-            continue;
-        }
-
-        int matches = 0;
-        size_t first = 0;
-        const size_t length = bytes.size();
-        for (size_t k = 0; k + length <= data.size(); ++k) {
-            bool ok = true;
-            for (size_t j = 0; j < length; ++j) {
-                if (mask[j] == 'x' && data[k + j] != bytes[j]) { ok = false; break; }
-            }
-            if (ok) {
-                ++matches;
-                if (matches == 1) first = k;
+        bool resolved = false;
+        for (int v = 0; v < 4 && patterns[i].patterns[v] != nullptr; ++v) {
+            std::vector<uint8_t> bytes;
+            std::string mask;
+            if (!TruckRoad::Scanner::ParseIdaPattern(patterns[i].patterns[v], bytes, mask)) continue;
+            const int matches = CountMatches(data, bytes, mask);
+            if (matches == 1) {
+                std::printf("  [ OK ] %-42s unique (variant %d)\n", patterns[i].name, v + 1);
+                resolved = true;
+                break;
             }
         }
-
-        if (matches == 1) {
-            std::printf("  [ OK ] %-42s unique match at raw 0x%llX\n",
-                        patterns[i].name, static_cast<unsigned long long>(first));
-        } else {
-            std::printf("  [FAIL] %-42s matched %d times (must be exactly 1)\n",
-                        patterns[i].name, matches);
+        if (!resolved) {
+            std::printf("  [FAIL] %-42s no variant matched exactly once\n", patterns[i].name);
             ++failures;
         }
     }
 
     std::printf("--------------------------------------------------------------\n");
     if (failures == 0) {
-        std::printf("ALL %d ENGINE PATTERNS ARE UNIQUE - the real 3D vehicle layer can be bound safely.\n", count);
+        std::printf("ALL %d ENGINE ENTRY POINTS RESOLVE UNIQUELY.\n", count);
         return 0;
     }
-    std::printf("%d PATTERN(S) FAILED - the real 3D vehicle layer stays disabled.\n", failures);
+    std::printf("%d ENTRY POINT(S) UNRESOLVED - the real 3D vehicle layer stays disabled.\n", failures);
     return 1;
 }

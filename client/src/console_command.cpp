@@ -34,8 +34,17 @@ namespace {
 //
 // The dispatcher MUST be called from the game's main/render thread: the command handlers
 // (g_set_time, g_set_weather, ...) operate on the world and render state directly.
-const char* kExecCmdPattern =
-    "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF 48 81 EC 00 0D 00 00";
+//
+// The signature is located with a byte-pattern scan. A game update can change the
+// function's prologue, so several signatures are tried from the most specific to the
+// most generic one and only a pattern that matches EXACTLY ONCE is accepted - binding
+// the wrong code would crash the game.
+const char* kExecCmdPatterns[] = {
+    "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF 48 81 EC 00 0D 00 00",
+    "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF",
+    "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24",
+    "48 89 4C 24 08 55 41 54 41 55",
+};
 
 // Return code of the dispatcher for an unknown command name.
 constexpr int kResultUnknownCommand = -3;  // 0xFFFFFFFD
@@ -87,9 +96,7 @@ void ConsoleCommand::log(const std::string& msg) const {
 
 void ConsoleCommand::initialize() {
     if (m_executor != 0) return;
-    if (!scan_and_bind()) {
-        log("Console command dispatcher not found - server environment sync is unavailable.");
-    }
+    try_init_throttled();
 }
 
 bool ConsoleCommand::scan_and_bind() {
@@ -108,10 +115,41 @@ bool ConsoleCommand::scan_and_bind() {
     m_game_base = reinterpret_cast<uintptr_t>(info.lpBaseOfDll);
     m_game_end = m_game_base + info.SizeOfImage;
 
-    // Locate the dispatcher by its prologue. The signature is unique in the game image.
-    uintptr_t exec = Scanner::FindPattern(game, kExecCmdPattern);
-    if (!exec) {
-        m_bind_error = "console command dispatcher pattern not found";
+    // A game update can change the function prologue, therefore several signatures are
+    // tried from the most specific to the most generic one and only a pattern that
+    // matches EXACTLY ONCE is accepted - binding the wrong code would crash the game.
+    uintptr_t exec = 0;
+    for (const char* pattern : kExecCmdPatterns) {
+        std::vector<uint8_t> bytes;
+        std::string mask;
+        if (!Scanner::ParseIdaPattern(pattern, bytes, mask)) continue;
+
+        uintptr_t found = 0;
+        int matches = 0;
+        for (size_t i = 0; i + bytes.size() <= info.SizeOfImage; ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < bytes.size(); ++j) {
+                if (mask[j] == 'x' &&
+                    *reinterpret_cast<const uint8_t*>(m_game_base + i + j) != bytes[j]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                ++matches;
+                if (matches == 1) found = m_game_base + i;
+                if (matches > 1) break;
+            }
+        }
+
+        if (matches == 1) {
+            exec = found;
+            break;
+        }
+    }
+
+    if (exec == 0) {
+        m_bind_error = "console command dispatcher pattern not found (game update?)";
         return false;
     }
     if (exec < m_game_base || exec >= m_game_end) {
@@ -123,6 +161,32 @@ bool ConsoleCommand::scan_and_bind() {
     m_bind_error.clear();
     log("Console command dispatcher bound (ets2_exec_cmd=" + ToHex(exec) + ").");
     return true;
+}
+
+bool ConsoleCommand::try_init_throttled() {
+    if (m_executor != 0) return true;
+    if (m_initialized) return m_executor != 0;
+
+    const uint64_t now = GetTickCount64();
+    // A failed scan is retried at most every 5 seconds, otherwise the game would
+    // scan its own image over and over again.
+    if (m_last_scan_attempt_tick != 0 && (now - m_last_scan_attempt_tick) < 5000) {
+        return false;
+    }
+    m_last_scan_attempt_tick = now;
+    m_initialized = true;
+
+    if (scan_and_bind()) {
+        return true;
+    }
+
+    // The failure is reported once per minute instead of once per frame.
+    if (m_last_fail_log_tick == 0 || (now - m_last_fail_log_tick) > 60000) {
+        m_last_fail_log_tick = now;
+        log("Console command dispatcher not found - server environment sync is unavailable (" +
+            m_bind_error + ").");
+    }
+    return false;
 }
 
 void ConsoleCommand::enqueue(const std::string& command) {
@@ -146,25 +210,33 @@ void ConsoleCommand::process_pending() {
         m_pending.pop_front();
     }
 
+    // Every command that leaves the queue counts as processed - even when the
+    // dispatcher is not available (then the command is dropped silently instead of
+    // spamming the log once per frame).
+    m_processed_count.fetch_add(1);
+
+    if (!try_init_throttled()) {
+        // The dispatcher is not available - the queued commands are dropped silently
+        // (and counted) instead of writing a log line for every frame.
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        const size_t dropped = m_pending.size();
+        m_pending.clear();
+        m_processed_count.fetch_add(dropped);
+        return;
+    }
     if (m_executor == 0) {
-        initialize();
-        if (m_executor == 0) {
-            log("Console command dispatcher unavailable - dropping queued command: " + command);
-            m_processed_count.fetch_add(1);
-            return;
-        }
+        return;
     }
 
     // This runs on the game's main/render thread, which is the only thread the game's
     // console engine may be called from. Exactly 1 command per frame is executed to
     // prevent flooding the engine.
-    m_processed_count.fetch_add(1);
     execute(command);
 }
 
 bool ConsoleCommand::execute(const std::string& command) {
     if (m_executor == 0) {
-        initialize();
+        try_init_throttled();
     }
     if (m_executor == 0) return false;
 

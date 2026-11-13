@@ -140,6 +140,33 @@ Referans noktaları (string'in kullanıldığı kod):
 Bilinmeyenler: `mp_client_t` örneğinin global adresi, `mp_message_create_t` mesaj
 formatı ve `mp_object_t` yaratma/destroy çağrıları.
 
+## Oyun güncellemesi desenleri bozabilir (2026-11-13 örneği)
+
+ETS2 `eurotrucks2.exe` **13.11.2026 12:21**'de güncellendi. Güncelleme sonrası:
+
+- Konsol dispatcher imzası **hala tekil** (ETS2 RVA `0x1E7F80`, ATS RVA `0x1E7BD0`) —
+  konsol komutları (`g_set_time`, `cheat repair`) çalışmaya devam ediyor.
+- Motor (mp_/remote_vehicle/fizik) desenleri **0 eşleşme** verdi → oyun kodu
+  değişmiş, eski desenler geçersiz hale gelmiş.
+
+Bu, log'daki "Console command dispatcher not found" spam'inin kökeni: başarısız
+tarama **her karede** yeniden deneniyor ve iki satır log yazıyordu.
+
+### Alınan dersler ve kalıcı çözümler
+
+1. **Desenler artık otomatik üretiliyor:** `tools/ets2_re_engine_patterns.py`
+   (mangled isim → xref → maskelenmiş desen → tekillik kontrolü).
+   Güncellemeden sonra: `python tools/ets2_re_engine_patterns.py <binary.exe>`
+   ve çıktıdaki desenleri `client/src/engine_probe.cpp` içine yapıştır.
+2. **Çok desenli + tekil zorunluluğu:** EngineProbe her fonksiyon için ETS2 ve ATS
+   varyantlarını dener; **yalnızca tam olarak 1 kez eşleşen** desen bağlanır.
+   Belirsiz desen asla bağlanmaz (yanlış kod = crash).
+3. **Log spam düzeltmesi** (`client/src/console_command.cpp`): başarısız tarama
+   en fazla **5 saniyede bir**, hata mesajı **dakikada bir** yazılır; komut
+   kuyruğu sessizce temizlenir.
+4. `tools/verify_exec_pattern.cpp` artık sabit RVA beklemez; `.text` bölümünü PE
+   başlığından okur ve **tekil eşleşme** arar (ETS2 + ATS doğrulandı).
+
 ## Oyun verisi `.scs` arşivlerinde (DLC sahipliği gerçeği)
 
 Modern ETS2/ATS'de gevşek `base/` klasörü **yoktur**; tüm veri oyun kökündeki

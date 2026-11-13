@@ -66,12 +66,18 @@ private:
     ~ConsoleCommand() = default;
 
     bool scan_and_bind();
+    /// Binds the dispatcher at most every 5 seconds and reports a failure only
+    /// once per minute (otherwise a failed scan spams the log every frame).
+    bool try_init_throttled();
     void log(const std::string& msg) const;
 
     uintptr_t m_executor = 0;   // game's console command dispatcher (ets2_exec_cmd)
     uintptr_t m_game_base = 0;  // base address of the game image (for pointer validation)
     uintptr_t m_game_end = 0;   // end address of the game image
     std::string m_bind_error;
+    bool m_initialized = false;
+    uint64_t m_last_scan_attempt_tick = 0;
+    uint64_t m_last_fail_log_tick = 0;
 
     mutable std::mutex m_queue_mutex;
     std::deque<std::string> m_pending;
