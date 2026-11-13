@@ -342,14 +342,11 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
         return;
     }
 
-    // 2) The truck has to be standing still inside an active driving session.
+    // 2) The repair may be used at ANY time - also while driving on the road.
+    //    The game applies the zero wear values itself, so a moving truck is not
+    //    a problem. (The old "stop the truck" check also produced false
+    //    positives when the telemetry had not reported the session state yet.)
     VehicleTelemetryData* target = m_active_telemetry;
-    const bool driving = target && target->in_game && !target->game_paused;
-    const float speed_kph = target ? target->speed_kph : 0.0f;
-    if (!driving || speed_kph > 5.0f) {
-        net.add_local_alert_chat("[TruckRoadMP] Tamir için tırı durdurmalısınız.");
-        return;
-    }
 
     // 3) Repair the vehicle.
     //    Primary path: the game ships its own repair routine which is reachable
@@ -358,9 +355,12 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
     //    attached trailer are repaired instantly - no quick load and no F5 needed.
     ConsoleCommand::get().initialize();
     const bool console_ready = ConsoleCommand::get().is_available();
-    if (console_ready && target) {
-        float wear_before = target->wear_engine + target->wear_transmission + target->wear_cabin +
-                            target->wear_chassis + target->wear_wheels + target->wear_trailer;
+    if (console_ready) {
+        float wear_before = 0.0f;
+        if (target) {
+            wear_before = target->wear_engine + target->wear_transmission + target->wear_cabin +
+                          target->wear_chassis + target->wear_wheels + target->wear_trailer;
+        }
 
         ConsoleCommand::get().enqueue("cheat repair");
         ConsoleCommand::get().enqueue("cheat repair trailer");
@@ -410,7 +410,11 @@ void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetry
     const float wear_now = telemetry.wear_engine + telemetry.wear_transmission + telemetry.wear_cabin +
                            telemetry.wear_chassis + telemetry.wear_wheels + telemetry.wear_trailer;
 
-    if (wear_now <= 0.001f) {
+    // The repair counts as confirmed when the damage values dropped to zero.
+    // A truck that had no damage at all is reported as repaired as well.
+    const bool confirmed = (m_repair_wear_before <= 0.001f) ||
+                           (wear_now <= 0.001f && wear_now < m_repair_wear_before);
+    if (confirmed) {
         m_repair_pending_tick = 0;
         net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
         return;

@@ -4,23 +4,14 @@
 
 namespace TruckRoad {
 
-/// One engine entry point with all known byte pattern variants (ETS2 / ATS).
-struct EnginePatternInfo {
-    const char* name;
-    const char* patterns[4];
-};
-
-/// Returns the list of engine patterns used by the probe.
-const EnginePatternInfo* engine_probe_pattern_list(int& out_count);
-
 /// Engine level entry points of ETS2/ATS that the mod needs for real 3D
 /// multiplayer vehicles.
 ///
-/// The addresses are located with unique byte patterns at runtime, so a game
-/// update that moves the functions disables the feature instead of crashing the
-/// game. The probe never CALLS any of the functions - it only resolves and
-/// reports them, which keeps the mod crash free while the remaining call
-/// conventions are being verified.
+/// The addresses are resolved at runtime through the engine's own (stable)
+/// MSVC mangled name strings, so a game update that moves the functions does
+/// not break the feature. The probe never CALLS any of the functions - it only
+/// resolves and reports them, which keeps the mod crash free while the
+/// remaining call conventions are being verified.
 struct EngineBindings {
     /// void mp_world_controller_t::on_player_moved(mp_object_t* const&, position_t* const&, bool)
     uintptr_t mp_world_on_player_moved = 0;
@@ -40,6 +31,16 @@ struct EngineBindings {
     int  total_count = 0;
 };
 
+/// One engine entry point together with the mangled name that identifies it.
+struct EngineTarget {
+    const char* name;
+    const char* mangled_name;
+    uintptr_t EngineBindings::*target;
+};
+
+/// Returns the list of engine targets used by the probe.
+const EngineTarget* engine_probe_target_list(int& out_count);
+
 /// Resolves the engine entry points and writes a report into the client log.
 class EngineProbe {
 public:
@@ -48,7 +49,7 @@ public:
         return instance;
     }
 
-    /// Scans the game image for the engine entry points (safe, idempotent).
+    /// Resolves the engine entry points (safe, idempotent).
     void scan();
 
     const EngineBindings& bindings() const { return m_bindings; }
