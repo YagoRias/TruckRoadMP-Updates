@@ -5,6 +5,7 @@
 #include "actor_injector.hpp"
 #include "road_network.hpp"
 #include "console_command.hpp"
+#include "protocol.hpp"
 #include "vehicle_customization.hpp"
 #include "imgui.h"
 
@@ -558,6 +559,12 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
         render_nametags(net, telemetry);
         render_gps_dots(net, telemetry);
         render_world_map_blips(net, telemetry);
+    }
+
+    // The radio HUD belongs to the whole session: it has to be visible while the
+    // player is in the garage/menu too, otherwise the "who is talking" feedback
+    // would disappear exactly when the player presses the radio key.
+    if (telemetry.in_game && !telemetry.game_paused) {
         render_voice_hud(net, telemetry);
     }
 
@@ -710,6 +717,15 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::Text("|");
         ImGui::SameLine();
         ImGui::Text("%s: %.0f %s", loc("Hiz", "Speed"), telemetry.speed_kph, loc("km/s", "km/h"));
+
+        // The 130 km/h limit is enforced by the game engine itself (the
+        // g_truck_speed_limit configuration variable), this is the visual
+        // feedback for the driver.
+        if (telemetry.speed_kph > TRUCKROAD_SPEED_LIMIT_KPH + 1.0f) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.95f, 0.24f, 0.24f, 1.0f), "! %s !",
+                               loc("HIZ LIMITI", "SPEED LIMIT"));
+        }
 
         // Server-Authoritative Time, Weather & AI Traffic display
         ClientWorldState ws = net.get_world_state();
@@ -2726,6 +2742,10 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                 ImGui::Spacing();
 
                 ImGui::SliderFloat(loc("TAB Menusu Opakligi (Seffaflik)", "TAB Menu Opacity (Transparency)"), &m_tab_opacity, 20.0f, 100.0f, "%.0f%%");
+                ImGui::SliderInt(loc("Baslangic Kabin Kamerasi (0 = kapali, 1-8 = kamera yuvasi)", "Start In Cabin Camera (0 = off, 1-8 = camera slot)"), &m_camera_slot, 0, 8);
+                if (m_camera_slot > 0) {
+                    ImGui::TextDisabled("%s", loc("ETS2 kamera yuvalari: 1-8 tuslari ile secilir. Kabin kamerasi icin deger 3.", "ETS2 camera slots are selected with the number keys 1-8. Use 3 for the cabin camera."));
+                }
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
                 ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
                 ImGui::Checkbox(loc("GPS Route Advisor Ustunde Gercek Yol Agini Ciz (Prism3D)", "Render Real Road Network on GPS Route Advisor (Prism3D)"), &m_show_gps_roads);
@@ -3317,7 +3337,7 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     float item_spacing = 6.0f;
 
     // 1. Local Transmit Badge when holding X (Speaking on CB Radio)
-    if (VoiceEngine::get().is_transmitting()) {
+    if (VoiceEngine::get().is_transmitting() || VoiceEngine::get().is_ptt_active()) {
         char tx_buf[128];
         snprintf(tx_buf, sizeof(tx_buf), "%s: %s", loc("Konusuyor", "Speaking"), m_driver_name);
         ImVec2 text_sz = ImGui::CalcTextSize(tx_buf);

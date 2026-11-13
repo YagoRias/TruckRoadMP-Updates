@@ -678,6 +678,9 @@ void NetworkClient::network_thread_func() {
                             }
                             // Strict 500m isolation: ONLY play voice if sender position is verified and within 500m
                             if (found_pos && dist_m <= 500.0f) {
+                                // The overlay has to know WHO is talking, even when the
+                                // audio itself is attenuated to silence (far away driver).
+                                VoiceEngine::get().notify_speaker_activity(voice->sender_id);
                                 VoiceEngine::get().play_voice(voice->sender_id, voice->audio_payload, safe_len, dist_m);
                             }
                         }

@@ -9,6 +9,14 @@ namespace TruckRoad {
 constexpr uint32_t MAGIC_HEADER = 0x504D5254; // "TRMP"
 constexpr uint16_t PROTOCOL_VERSION = 1;
 
+/// Server-authoritative speed limit in km/h.
+///
+/// The dedicated server uses the same value (SPEED_LIMIT) for its anti-cheat and
+/// the client applies it to the game engine through the `g_truck_speed_limit`
+/// configuration variable, so the limit is enforced by the physics itself and
+/// not only by the network layer.
+constexpr float TRUCKROAD_SPEED_LIMIT_KPH = 130.0f;
+
 // Vehicle & Light Flags
 constexpr uint32_t FLAG_BLINKER_LEFT    = 1 << 0;
 constexpr uint32_t FLAG_BLINKER_RIGHT   = 1 << 1;

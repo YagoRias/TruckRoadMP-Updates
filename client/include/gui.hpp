@@ -190,6 +190,10 @@ public:
     void reset_mouse_look() { m_camera_yaw_offset = 0.0f; }
     float get_camera_yaw_offset() const { return m_camera_yaw_offset; }
 
+    /// Camera slot (1..8) that is selected when a driving session starts.
+    /// 0 = do not switch the camera automatically.
+    int get_camera_slot() const { return m_camera_slot; }
+
     void set_driver_name(const std::string& name);
     void set_server_target(const std::string& host, uint16_t port);
 
@@ -341,6 +345,11 @@ private:
     float m_mic_sensitivity = 70.0f;
 
     float m_camera_yaw_offset = 0.0f;
+
+    // ETS2 binds the camera views to the number keys (cam1 .. cam8) and the
+    // camera cycle to camcycle. The slot that shows the driver's cabin can be
+    // changed here; 3 = interior (cabin) camera.
+    int m_camera_slot = 3;
 
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;

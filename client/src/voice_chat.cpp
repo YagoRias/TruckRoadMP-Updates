@@ -178,6 +178,12 @@ bool VoiceEngine::initialize(NetworkClient* net) {
         m_capture_thread = std::thread(&VoiceEngine::capture_thread_func, this);
     }
 
+    // 3. Push-to-talk watcher.
+    //    The overlay has to show "you are talking" even when no microphone could
+    //    be opened (no device, exclusive access, ...) - therefore the key state is
+    //    tracked by its own thread that never depends on the audio capture path.
+    m_ptt_thread = std::thread(&VoiceEngine::ptt_thread_func, this);
+
     m_initialized.store(true);
     return true;
 }
@@ -264,6 +270,12 @@ void VoiceEngine::shutdown() {
         m_capture_thread.join();
     }
 
+    if (m_ptt_thread.joinable()) {
+        m_ptt_thread.join();
+    }
+    m_is_transmitting.store(false);
+    m_ptt_active.store(false);
+
     {
         std::lock_guard<std::mutex> lock(m_capture_mutex);
         if (m_hWaveIn) {
@@ -336,44 +348,15 @@ bool VoiceEngine::is_player_muted(uint32_t player_id) const {
 }
 
 void VoiceEngine::capture_thread_func() {
-    bool was_transmitting = false;
-
     while (m_running.load()) {
         WaitForSingleObject(m_hWaveInEvent, 30);
         if (!m_running.load()) break;
 
-        // Push-To-Talk: Default key X (or V) (Active ONLY when ETS2 window has foreground focus)
-        bool is_foreground = false;
-        HWND fg = GetForegroundWindow();
-        if (fg) {
-            DWORD fg_pid = 0;
-            GetWindowThreadProcessId(fg, &fg_pid);
-            if (fg_pid == GetCurrentProcessId()) {
-                is_foreground = true;
-            }
-        }
-
-        bool mic_muted = m_mic_muted.load();
-        bool mic_testing = m_mic_test.load();
-        bool x_pressed = is_foreground && (((GetAsyncKeyState('X') & 0x8000) != 0) || ((GetAsyncKeyState('V') & 0x8000) != 0));
-        bool can_speak = x_pressed && !m_typing_in_chat.load() && !mic_muted;
-
-        if (can_speak && !was_transmitting) {
-            was_transmitting = true;
-            m_is_transmitting.store(true);
-            if (m_roger_beep_enabled.load()) {
-                radioBeepEffect(true);
-            }
-        } else if (!can_speak && was_transmitting) {
-            was_transmitting = false;
-            m_is_transmitting.store(false);
-            if (!mic_testing) {
-                m_transmit_level.store(0.0f);
-            }
-            if (m_roger_beep_enabled.load()) {
-                radioBeepEffect(false);
-            }
-        }
+        // Push-To-Talk state is owned by the dedicated PTT thread, so the capture
+        // path only has to consume it. That keeps the overlay working even when
+        // the microphone could not be opened at all.
+        const bool mic_testing = m_mic_test.load();
+        const bool can_speak = m_ptt_active.load();
 
         {
             std::lock_guard<std::mutex> lock(m_capture_mutex);
@@ -428,26 +411,88 @@ void VoiceEngine::capture_thread_func() {
             }
         }
 
+        // NOTE: the speaker bookkeeping (simulated pulse + expiry) lives in the
+        //       PTT thread, because that thread runs even when no microphone
+        //       could be opened.
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Push-to-talk watcher.
+//
+// Runs independently of the audio capture so the overlay always knows whether
+// the radio key is being held:
+//   * foreground check  -> only while the game window has the focus
+//   * X / V key         -> the radio key
+//   * chat input        -> typing in the chat box must not transmit
+//   * microphone mute   -> the user muted the mic in the mod settings
+// ---------------------------------------------------------------------------
+void VoiceEngine::ptt_thread_func() {
+    bool was_transmitting = false;
+
+    while (m_running.load()) {
+        // 16 ms polling -> the badge reacts immediately, the CPU cost is negligible.
+        Sleep(16);
+
+        bool is_foreground = false;
+        HWND fg = GetForegroundWindow();
+        if (fg) {
+            DWORD fg_pid = 0;
+            GetWindowThreadProcessId(fg, &fg_pid);
+            if (fg_pid == GetCurrentProcessId()) {
+                is_foreground = true;
+            }
+        }
+
+        const bool mic_muted = m_mic_muted.load();
+        const bool key_down = (GetAsyncKeyState('X') & 0x8000) != 0 ||
+                              (GetAsyncKeyState('V') & 0x8000) != 0;
+        const bool can_speak = is_foreground && key_down &&
+                               !m_typing_in_chat.load() && !mic_muted;
+
+        m_ptt_active.store(can_speak);
+
+        if (can_speak && !was_transmitting) {
+            was_transmitting = true;
+            m_is_transmitting.store(true);
+            if (m_roger_beep_enabled.load()) {
+                radioBeepEffect(true);
+            }
+        } else if (!can_speak && was_transmitting) {
+            was_transmitting = false;
+            m_is_transmitting.store(false);
+            if (!m_mic_test.load()) {
+                m_transmit_level.store(0.0f);
+            }
+            if (m_roger_beep_enabled.load()) {
+                radioBeepEffect(false);
+            }
+        }
+
+        const uint64_t now_tick = GetTickCount64();
+
         // Handle simulated speaker pulse (e.g. Test Bot CB voice test)
-        uint64_t now_tick = GetTickCount64();
-        uint64_t sim_until = m_simulated_pulse_until.load();
+        const uint64_t sim_until = m_simulated_pulse_until.load();
         if (now_tick < sim_until) {
-            uint32_t sim_id = m_simulated_pulse_id.load();
-            std::lock_guard<std::mutex> lock(m_speakers_mutex);
-            m_speaker_ticks[sim_id] = now_tick;
+            const uint32_t sim_id = m_simulated_pulse_id.load();
+            {
+                std::lock_guard<std::mutex> lock(m_speakers_mutex);
+                m_speaker_ticks[sim_id] = now_tick;
+            }
             m_last_speaker_id.store(sim_id);
             m_last_speaker_tick.store(now_tick);
             m_receive_level.store(0.65f + ((now_tick % 100) / 330.0f));
         }
 
-        // Auto-trigger Roger Beep when remote speaker finishes transmission (silence detected >= 350ms)
-        if (m_roger_beep_enabled.load()) {
-            uint64_t now_tick = GetTickCount64();
+        // Expire the speaker list and play the "over" roger beep.
+        {
             std::lock_guard<std::mutex> lock(m_speakers_mutex);
-            for (auto it = m_speaker_ticks.begin(); it != m_speaker_ticks.end(); ) {
-                uint64_t elapsed = now_tick - it->second;
+            for (auto it = m_speaker_ticks.begin(); it != m_speaker_ticks.end();) {
+                const uint64_t elapsed = now_tick - it->second;
                 if (elapsed >= 350 && elapsed < 700) {
-                    radioBeepEffect(false);
+                    if (m_roger_beep_enabled.load()) {
+                        radioBeepEffect(false);
+                    }
                     it = m_speaker_ticks.erase(it);
                 } else if (elapsed >= 700) {
                     it = m_speaker_ticks.erase(it);
@@ -457,6 +502,20 @@ void VoiceEngine::capture_thread_func() {
             }
         }
     }
+
+    m_is_transmitting.store(false);
+    m_ptt_active.store(false);
+}
+
+void VoiceEngine::notify_speaker_activity(uint32_t player_id) {
+    if (player_id == 0) return;
+    const uint64_t now = GetTickCount64();
+    {
+        std::lock_guard<std::mutex> lock(m_speakers_mutex);
+        m_speaker_ticks[player_id] = now;
+    }
+    m_last_speaker_id.store(player_id);
+    m_last_speaker_tick.store(now);
 }
 
 void VoiceEngine::play_voice(uint32_t sender_id, const uint8_t* audio_data, uint16_t len, float distance_m) {

@@ -61,6 +61,11 @@ public:
     bool is_transmitting() const { return m_is_transmitting.load(); }
     float get_transmit_level() const { return m_transmit_level.load(); }
 
+    /// True while the push-to-talk key is held, independent of the microphone
+    /// state. The overlay uses this so the "you are talking" badge is shown even
+    /// when no microphone could be opened.
+    bool is_ptt_active() const { return m_ptt_active.load(); }
+
     bool is_receiving() const;
     uint32_t get_active_speaker_id() const;
     float get_receive_level() const { return m_receive_level.load(); }
@@ -81,11 +86,17 @@ public:
     /// All players that are currently speaking (voice activity within the last 350 ms).
     std::vector<uint32_t> get_active_speakers() const;
 
+    /// Marks a remote player as "currently talking". Called when a voice packet
+    /// arrives so the overlay shows the speaker even when the audio itself is
+    /// attenuated to silence (distance / muted player).
+    void notify_speaker_activity(uint32_t player_id);
+
 private:
     VoiceEngine();
     ~VoiceEngine();
 
     void capture_thread_func();
+    void ptt_thread_func();
     void play_pcm_raw(const int16_t* samples, size_t count);
     void generate_beeps();
 
@@ -96,6 +107,7 @@ private:
     std::atomic<bool> m_playback_available{false};
     std::atomic<bool> m_typing_in_chat{false};
     std::atomic<bool> m_is_transmitting{false};
+    std::atomic<bool> m_ptt_active{false};
     std::atomic<float> m_transmit_level{0.0f};
     std::atomic<float> m_receive_level{0.0f};
 
@@ -117,6 +129,7 @@ private:
     HWAVEIN m_hWaveIn = nullptr;
     HANDLE m_hWaveInEvent = nullptr;
     std::thread m_capture_thread;
+    std::thread m_ptt_thread;
 
     static constexpr size_t CAPTURE_BUFFERS = 4;
     static constexpr size_t CHUNK_SAMPLES = 480; // 30ms @ 16kHz

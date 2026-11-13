@@ -1,6 +1,7 @@
 #include "sii_injector.hpp"
 #include "sii_repair.hpp"
 #include "console_command.hpp"
+#include "protocol.hpp"
 #include <windows.h>
 #include <fstream>
 #include <sstream>
@@ -15,10 +16,27 @@ namespace TruckRoad {
 // block cleanly on the next sync instead of letting the file grow without bounds.
 static const char* kEnvMarker = "# TruckRoadMP server-authoritative environment sync";
 
+// Every configuration line that belongs to the mod. The game keeps our `uset` lines but
+// strips the marker comment when it rewrites the config, so the block is removed by its
+// content as well - that keeps the file idempotent.
+static const char* const kOwnedConfigLines[] = {
+    "g_set_time ", "g_set_weather ",
+    "uset g_bad_weather_factor ", "uset g_road_events ", "uset g_detours ",
+    "uset g_traffic ", "uset g_truck_speed_limit ", "uset g_use_speed_limiter ",
+    "uset g_hud_speed_limit "
+};
+
 // Removes a previously written TruckRoadMP block and appends the given command lines.
-// Only the block that follows our own marker is removed, so the player's own settings are
+// Only the lines that belong to the mod are dropped, so the player's own settings are
 // never touched.
 static bool WriteEnvBlock(const std::string& cfg_path, const std::string& commands) {
+    auto is_owned_line = [](const std::string& line) {
+        for (const char* prefix : kOwnedConfigLines) {
+            if (line.rfind(prefix, 0) == 0) return true;
+        }
+        return false;
+    };
+
     std::string existing;
     {
         std::ifstream ifs(cfg_path);
@@ -32,24 +50,9 @@ static bool WriteEnvBlock(const std::string& cfg_path, const std::string& comman
     {
         std::istringstream iss(existing);
         std::string line;
-        bool skipping = false;
         while (std::getline(iss, line)) {
-            if (line.rfind(kEnvMarker, 0) == 0) {
-                skipping = true;
-                continue;
-            }
-            if (skipping) {
-                // The block ends at the first line that is not one of our commands.
-                if (line.rfind("g_set_time ", 0) == 0 ||
-                    line.rfind("g_set_weather ", 0) == 0 ||
-                    line.rfind("uset g_bad_weather_factor ", 0) == 0 ||
-                    line.rfind("uset g_road_events ", 0) == 0 ||
-                    line.rfind("uset g_detours ", 0) == 0 ||
-                    line.rfind("uset g_traffic ", 0) == 0) {
-                    continue;
-                }
-                skipping = false;
-            }
+            if (line.rfind(kEnvMarker, 0) == 0) continue;
+            if (is_owned_line(line)) continue;
             updated += line;
             updated.push_back('\n');
         }
@@ -649,9 +652,16 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             // stays ENABLED - otherwise the world would be completely empty.
             // Road events and detours are disabled as well, so every client sees
             // the exact same road situation (no random police/event spawns).
+            //
+            // The speed limit is written into the config as well, so the limiter is
+            // already active in the very first frame of the session - the engine
+            // then physically refuses to accelerate beyond the limit.
             WriteEnvBlock(profile_dir + "\\config.cfg",
                           "uset g_road_events \"0.0\"\n"
-                          "uset g_detours \"0.0\"\n");
+                          "uset g_detours \"0.0\"\n"
+                          "uset g_truck_speed_limit \"" + std::to_string((int)TRUCKROAD_SPEED_LIMIT_KPH) + "\"\n"
+                          "uset g_use_speed_limiter \"1\"\n"
+                          "uset g_hud_speed_limit \"1\"\n");
 
             std::string profile_cfg = FindProfileLocalCfg(profile_dir);
             if (!profile_cfg.empty()) {

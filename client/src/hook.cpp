@@ -1,6 +1,7 @@
 #include "hook.hpp"
 #include "gui.hpp"
 #include "net_client.hpp"
+#include "protocol.hpp"
 #include "telemetry.hpp"
 #include "session_shared.hpp"
 #include "vehicle_manager.hpp"
@@ -1020,6 +1021,14 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     //    Road events and detours are disabled once at startup: they are random
     //    game events and would differ between the clients, which breaks the
     //    "identical world" synchronisation.
+    //
+    //    The server-authoritative speed limit is applied to the ENGINE itself
+    //    through the game's own configuration variables:
+    //      g_truck_speed_limit  -> the limit value in km/h
+    //      g_use_speed_limiter -> 1 = the limiter is active
+    //      g_hud_speed_limit   -> the limit sign is shown in the HUD
+    //    With those the physics refuses to go faster than the limit, so the
+    //    limit is a real restriction and not only a network side rule.
     {
         static bool s_world_cvars_applied = false;
         if (!s_world_cvars_applied) {
@@ -1027,6 +1036,15 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             ConsoleCommand::get().initialize();
             ConsoleCommand::get().enqueue("uset g_road_events 0.0");
             ConsoleCommand::get().enqueue("uset g_detours 0.0");
+
+            char limit_buf[64];
+            snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%.0f\"",
+                     TRUCKROAD_SPEED_LIMIT_KPH);
+            ConsoleCommand::get().enqueue(limit_buf);
+            ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
+            ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
+            HookLog(std::string("Speed limiter applied to the game engine: ") + limit_buf +
+                    " + uset g_use_speed_limiter 1");
         }
     }
     ConsoleCommand::get().process_pending();
@@ -1115,12 +1133,25 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         HookLog("[UI] TAB menu closed: the driving session ended.");
     }
 
-    // Deterministic Auto-switch to Interior Cabin Camera (Camera 1) upon transitioning into active drive mode
+    // ------------------------------------------------------------------
+    // Automatic switch to the cabin (interior) camera when the driving
+    // session starts.
+    //
+    // ETS2 binds the individual camera views to the number keys
+    // (controls.sii: "mix cam1 `keyboard.key1?0`" ... "mix cam8
+    // `keyboard.key8?0`") and the camera cycle to "camcycle". The previous
+    // implementation pressed the key "1" sixteen times, which only selected
+    // camera slot 1 again and again - the camera therefore never changed.
+    //
+    // Now the configured slot (1..8) is pressed exactly once, 1.5 s after the
+    // session started, so the world and the camera system are fully loaded.
+    // The slot can be changed in the mod settings (TAB -> Ayarlar).
+    // ------------------------------------------------------------------
     static bool s_has_entered_session = false;
-    static int s_cam_pulses_remaining = 0;
-    static auto s_last_cam_pulse_time = std::chrono::steady_clock::now();
     static bool s_cam_key_is_down = false;
+    static int  s_cam_slot_pressed = -1;
     static auto s_cam_key_down_time = std::chrono::steady_clock::now();
+    static auto s_session_start_time = std::chrono::steady_clock::now();
     static auto s_ghost_until = std::chrono::steady_clock::now();
 
     bool is_in_game_world = g_telemetry_data.in_game &&
@@ -1128,54 +1159,61 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
     if (!is_in_game_world) {
         s_has_entered_session = false;
+        s_cam_slot_pressed = -1;
     } else if (!g_telemetry_data.game_paused && !s_has_entered_session) {
         s_has_entered_session = true;
-        s_cam_pulses_remaining = 16; // 16 pulses spaced 350ms apart (~5.6 seconds of coverage)
-        s_last_cam_pulse_time = std::chrono::steady_clock::now() - std::chrono::milliseconds(500); // Trigger first pulse immediately!
+        s_session_start_time = std::chrono::steady_clock::now();
+        s_cam_slot_pressed = -1;
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        HookLog("Entered active drive mode: Beginning Camera 1 (Interior Cabin) auto-transition sequence (16 pulses)...");
+        HookLog("Entered active drive mode: cabin camera switch scheduled.");
     }
 
-    // Release held camera key after 75ms so ETS2 DirectInput8 / RawInput register the key press
+    // Release the camera key after 75 ms so ETS2 DirectInput8 / RawInput
+    // registers a complete key press.
     if (s_cam_key_is_down) {
         auto now_cam = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_cam_key_down_time).count() >= 75) {
             s_cam_key_is_down = false;
-            // Send Key Up for Top row '1' (scan 0x02)
-            INPUT input_up = {};
-            input_up.type = INPUT_KEYBOARD;
-            input_up.ki.wVk = '1';
-            input_up.ki.wScan = 0x02;
-            input_up.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
-            SendInput(1, &input_up, sizeof(INPUT));
+            if (s_cam_slot_pressed >= 1 && s_cam_slot_pressed <= 8) {
+                const WORD vk = static_cast<WORD>('0' + s_cam_slot_pressed);
+                const WORD scan = static_cast<WORD>(0x02 + (s_cam_slot_pressed - 1));
+                INPUT input_up = {};
+                input_up.type = INPUT_KEYBOARD;
+                input_up.ki.wVk = vk;
+                input_up.ki.wScan = scan;
+                input_up.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+                SendInput(1, &input_up, sizeof(INPUT));
 
-            if (g_hwnd) {
-                PostMessage(g_hwnd, WM_KEYUP, '1', 0xC0020001);
+                if (g_hwnd) {
+                    PostMessage(g_hwnd, WM_KEYUP, vk, 0xC0020001);
+                }
             }
         }
     }
 
-    // Dispatch next camera pulse if remaining
-    if (s_cam_pulses_remaining > 0 && !s_cam_key_is_down) {
+    // Select the cabin camera slot once, 1.5 s after the session started.
+    if (s_has_entered_session && s_cam_slot_pressed < 0 && !s_cam_key_is_down) {
         auto now_cam = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_last_cam_pulse_time).count() >= 350) {
-            s_last_cam_pulse_time = now_cam;
-            s_cam_pulses_remaining--;
+        const int slot = g_gui.get_camera_slot();
+        if (slot >= 1 && slot <= 8 &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(now_cam - s_session_start_time).count() >= 1500) {
+            s_cam_slot_pressed = slot;
             s_cam_key_is_down = true;
             s_cam_key_down_time = now_cam;
 
-            // Send Key Down for Top row '1' (scan 0x02)
+            const WORD vk = static_cast<WORD>('0' + slot);
+            const WORD scan = static_cast<WORD>(0x02 + (slot - 1));
             INPUT input_down = {};
             input_down.type = INPUT_KEYBOARD;
-            input_down.ki.wVk = '1';
-            input_down.ki.wScan = 0x02;
+            input_down.ki.wVk = vk;
+            input_down.ki.wScan = scan;
             input_down.ki.dwFlags = KEYEVENTF_SCANCODE;
             SendInput(1, &input_down, sizeof(INPUT));
 
             if (g_hwnd) {
-                PostMessage(g_hwnd, WM_KEYDOWN, '1', 0x00020001);
+                PostMessage(g_hwnd, WM_KEYDOWN, vk, 0x00020001);
             }
-            HookLog("Camera 1 pulse sent (remaining: " + std::to_string(s_cam_pulses_remaining) + ")");
+            HookLog("Cabin camera: camera slot " + std::to_string(slot) + " selected.");
         }
     }
 
