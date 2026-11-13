@@ -167,7 +167,63 @@ tarama **her karede** yeniden deneniyor ve iki satır log yazıyordu.
 4. `tools/verify_exec_pattern.cpp` artık sabit RVA beklemez; `.text` bölümünü PE
    başlığından okur ve **tekil eşleşme** arar (ETS2 + ATS doğrulandı).
 
-## YENİ: Oyunun cvar tablosu ve kamera bağlantıları (13.11.2026, 1.62.3.3s)
+## !!! KRİTİK BULGU: Retail ETS2/ATS'te "cheat" KONSOL KOMUTU YOK !!!
+
+Client log'unda doğrulandı (13.11.2026 22:44 oturumu):
+
+```
+[ConsoleCommand] Console command executed: g_set_time 22 36 (rc=-2)          ← çalışıyor
+[ConsoleCommand] Console command executed: uset g_truck_speed_limit "130"    ← çalışıyor
+[ConsoleCommand] Console command rejected by the game (unknown command): cheat repair
+[ConsoleCommand] Console command rejected by the game (unknown command): cheat export_truck
+[ConsoleCommand] Console command rejected by the game (unknown command): cheat export_trailer
+```
+
+**Sonuç:** konsol dispatcher'ı çalışıyor (`g_set_time`, `g_set_weather`, `uset` → rc=-2),
+ama **`cheat` komutu retail oyunda kayıtlı değil** → `cheat repair`, `cheat export_truck`,
+`cheat export_trailer`, `cheat load_truck` komutları "unknown command" dönüyor.
+
+### Neden?
+
+`.data` içinde stride 0x30'lu bir "game data token" tablosu var; bu tabloda
+`cheat` adı **0x1422B6CCC** olarak bulunuyor ve handler'ı **0x1405B3460**.
+Handler şöyle çalışıyor:
+
+```
+1405b3469: leaq 0x1436aa260(%rip), %rcx   ; cheat manager globali
+1405b3470: callq 0x1401d3180              ; manageri olustur/ kontrol et
+1405b3477: jle  → return -2                ; manager yoksa "islenmis ama bir sey yok"
+1405b348d: jmp  0x1405b3070                ; GERCEK alt komut dagiticisi
+```
+
+`0x1405b3070` alt komut tablosunu **stride 0xA8** ile geziyor
+(`imulq $0xa8, 0x10(%r15), %rax`); tablo `0x8(%r15)` adresinde, sayısı `0x10(%r15)`'da.
+Alt komut adları (`repair`, `export_truck`, `load_truck`, `teleport`, `garage`, ...)
+`.rdata`'da 0x1422B6C00-0x1422B7000 aralığında bir havuzda duruyor.
+
+**Yani cheat komutları binary'de VAR ama konsol komut tablosuna kayıtlı değil** —
+SCS'in dahili geliştirici konsoludur, retail oyunda açık değildir.
+
+### Etkileri (bu projeye doğrudan)
+
+| Özellik | Durum |
+|---|---|
+| `/fix` → `cheat repair` | ❌ ÇALIŞMAZ (log ile doğrulandı) |
+| Araç tanımı transferi (0x12) → `cheat export_truck` | ❌ ÇALIŞMAZ |
+| Araç konfigürasyonu (0x10) → `cheat export_truck` çıktısı | ❌ ÇALIŞMAZ |
+| 3B spawn → `cheat load_truck` | ❌ ÇALIŞMAZ |
+
+### Çözüm yolları
+
+1. **/fix**: kayıt dosyasındaki (`game.sii`) hasar değerleri sıfırlanır, oyuncu
+   ESC → "Hızlı Yükleme" (Quick Load) ile o kaydı yükler. Doğrulama yalnızca
+   **oyunun** telemetriye yazdığı hasar değerlerine bakar (mod kendi kopyasını
+   silerek yanlış "tamir edildi" mesajı veriyordu).
+2. **Araç tanımı**: oyunun konsol yerine **kayıt dosyasındaki araç konfigürasyonu**
+   okunmalı (SiiInjector zaten `game.sii` okuyabiliyor).
+3. **3B spawn**: yalnızca `mp_` (Convoy) protokolü üzerinden mümkün.
+
+## Konsol komut tablosu ve cvar tablosu (13.11.2026, 1.62.3.3s)
 
 ### Cvar tablosu bulundu
 

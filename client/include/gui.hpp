@@ -218,7 +218,6 @@ private:
     void render_chat_window(NetworkClient& net);
     void render_settings_window(NetworkClient& net);
     void render_nametags(NetworkClient& net, const VehicleTelemetryData& telemetry);
-    void render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_voice_hud(NetworkClient& net, const VehicleTelemetryData& telemetry);
 
     // TruckersMP-style TAB Modals & Popups
@@ -353,8 +352,6 @@ private:
 
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;
-    bool m_show_gps_player_dots = true;
-    bool m_show_gps_roads = false;
     bool m_f3_nav_visible = true;
     bool m_gps_auto_hide_on_f3 = true;
     bool m_world_map_open = false;

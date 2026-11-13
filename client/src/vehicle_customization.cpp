@@ -132,8 +132,12 @@ std::string get_game_home_dir() {
 }
 
 void VehicleCustomizationSync::request_export() {
+    // The retail game does NOT expose the developer "cheat" commands (the
+    // console answers "unknown command"), so the export is only attempted a
+    // few times per session instead of every 15 seconds - otherwise the log
+    // would be flooded with rejected commands.
     uint64_t now = GetTickCount64();
-    if (m_last_export_request != 0 && (now - m_last_export_request) < 15000) {
+    if (m_last_export_request != 0 && (now - m_last_export_request) < 120000) {
         return;
     }
     m_last_export_request = now;

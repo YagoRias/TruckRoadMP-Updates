@@ -185,10 +185,12 @@ static void TriggerTabToggle() {
         while (ShowCursor(FALSE) >= 0);
         HookLog("[Input] TriggerTabToggle: TAB menu closed.");
     } else {
-        // The TAB overlay is a driving-time UI: it must never open in the main menu, in the
-        // garage, on the loading screen or while the game is paused.
-        if (!g_telemetry_data.in_game || g_telemetry_data.game_paused) {
-            HookLog("[Input] TriggerTabToggle: ignored, no active driving session.");
+        // The TAB overlay belongs to a running game session. It must not open on the
+        // loading screen or in the main menu, but it HAS to work in the garage / while
+        // the game is paused - otherwise the menu is unreachable exactly when the
+        // player wants to configure the mod before starting a job.
+        if (!g_telemetry_data.in_game) {
+            HookLog("[Input] TriggerTabToggle: ignored, the game session is not loaded yet.");
             return;
         }
         g_gui.set_tab_open(true);
@@ -1117,10 +1119,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         }
     }
 
-    // The TAB overlay only belongs to an active driving session. When the game leaves it
-    // (main menu, garage, pause screen, loading) the menu and every mod overlay are closed
-    // so nothing of the mod stays on top of the game.
-    if (g_gui.is_tab_open() && !(g_telemetry_data.in_game && !g_telemetry_data.game_paused)) {
+    // The TAB overlay belongs to a running game session. It is closed again when the
+    // game leaves the world (main menu, loading screen). A paused game (garage, ESC
+    // menu) keeps the menu open - the player needs it there.
+    if (g_gui.is_tab_open() && !g_telemetry_data.in_game) {
         g_gui.set_tab_open(false);
         g_gui.close_all_modals();
         g_gui.set_world_map_open(false);
@@ -1130,7 +1132,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         ImGui::GetIO().WantCaptureMouse = false;
         ClipCursor(nullptr);
         while (ShowCursor(FALSE) >= 0);
-        HookLog("[UI] TAB menu closed: the driving session ended.");
+        HookLog("[UI] TAB menu closed: the game session ended.");
     }
 
     // ------------------------------------------------------------------
@@ -1166,6 +1168,18 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         s_cam_slot_pressed = -1;
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         HookLog("Entered active drive mode: cabin camera switch scheduled.");
+
+        // The engine reads the speed limiter when the truck is created, so the
+        // server-authoritative limit is applied again for every new session.
+        {
+            char limit_buf[64];
+            snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%.0f\"",
+                     TRUCKROAD_SPEED_LIMIT_KPH);
+            ConsoleCommand::get().enqueue(limit_buf);
+            ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
+            ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
+            HookLog(std::string("Speed limiter re-applied for the new session: ") + limit_buf);
+        }
     }
 
     // Release the camera key after 75 ms so ETS2 DirectInput8 / RawInput

@@ -207,9 +207,8 @@ void GuiOverlay::initialize() {
     // Clear freight jobs (dynamic SII job injection is used for authentic contracts)
     m_freight_jobs.clear();
 
-    // Pre-load European Road Network dataset for DirectX 11 Radar projection
-    m_show_gps_roads = false;
-    RoadNetworkManager::get().load();
+    // The mod does not draw its own GPS overlay any more (the game's own route
+    // advisor is used), so the road network dataset is not needed either.
 }
 
 void GuiOverlay::set_driver_name(const std::string& name) {
@@ -344,66 +343,47 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
     }
 
     // 2) The repair may be used at ANY time - also while driving on the road.
-    //    The game applies the zero wear values itself, so a moving truck is not
-    //    a problem. (The old "stop the truck" check also produced false
-    //    positives when the telemetry had not reported the session state yet.)
     VehicleTelemetryData* target = m_active_telemetry;
+    float wear_before = 0.0f;
+    if (target) {
+        wear_before = target->wear_engine + target->wear_transmission + target->wear_cabin +
+                      target->wear_chassis + target->wear_wheels + target->wear_trailer;
+    }
 
-    // 3) Repair the vehicle.
-    //    Primary path: the game ships its own repair routine which is reachable
-    //    through the developer console ("cheat repair" / "cheat repair trailer").
-    //    The command is executed on the game's main thread, so the truck and the
-    //    attached trailer are repaired instantly - no quick load and no F5 needed.
+    // 3) The retail game does NOT expose the developer "cheat" commands - the
+    //    console answers "unknown command" (verified in the client log). The
+    //    attempt is kept because it costs nothing and some builds do expose it.
     ConsoleCommand::get().initialize();
-    const bool console_ready = ConsoleCommand::get().is_available();
-    if (console_ready) {
-        float wear_before = 0.0f;
-        if (target) {
-            wear_before = target->wear_engine + target->wear_transmission + target->wear_cabin +
-                          target->wear_chassis + target->wear_wheels + target->wear_trailer;
-        }
-
+    if (ConsoleCommand::get().is_available()) {
         ConsoleCommand::get().enqueue("cheat repair");
         ConsoleCommand::get().enqueue("cheat repair trailer");
-
-        m_repair_pending_tick = now;
-        m_repair_wear_before = wear_before;
-        m_last_repair_tick = now;
-        return;
     }
 
-    // Fallback (no console dispatcher available): write 0.0f into the damage
-    // values of the local truck and of the attached trailer in game memory.
-    bool repaired = false;
-    bool via_quickload = false;
+    // 4) The real repair: the wear values in the save file are set to zero.
+    //    The player loads that save again (ESC -> "Hizli Yukleme" / Quick Load)
+    //    and the game restores an undamaged truck.
+    const bool save_patched = SiiInjector::get().quickload_repair();
 
-    if (m_telemetry_reader && target) {
-        repaired = m_telemetry_reader->repair_vehicle(*target);
-    }
-
-    // Last resort: refresh the vehicle with a quick save whose wear values are
-    // all 0 and let the player quickload it in game.
-    if (!repaired) {
-        repaired = SiiInjector::get().quickload_repair();
-        via_quickload = repaired;
-    }
-
-    if (!repaired) {
-        net.add_local_alert_chat("[TruckRoadMP] Tamir yapılamadı, lütfen tekrar deneyin.");
-        return;
-    }
-
+    m_repair_pending_tick = now;
+    m_repair_wear_before = wear_before;
     m_last_repair_tick = now;
 
-    net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
-    if (via_quickload) {
-        net.add_local_system_chat("[TruckRoadMP] Değişikliğin uygulanması için oyunda F5 (hızlı yükleme) tuşuna basın.");
+    if (save_patched) {
+        net.add_local_system_chat("[TruckRoadMP] Kayit dosyasindaki hasar degerleri sifirlandi.");
+        net.add_local_system_chat("[TruckRoadMP] Degisikligin uygulanmasi icin ESC menusunden "
+                                  "'Hizli Yukleme' (Quick Load) secenegini kullanin.");
+    } else {
+        net.add_local_alert_chat("[TruckRoadMP] Oyun kaydi bulunamadi - hasar kayit dosyasinda "
+                                  "temizlenemedi.");
+        net.add_local_alert_chat("[TruckRoadMP] Aracı bir serviste (garaj) tamir ettirin.");
     }
 }
 
-/// Verifies a pending in-game repair and reports the result. The repair itself is
-/// executed by the game ("cheat repair"), the telemetry is only used to confirm
-/// that the damage values really dropped to zero.
+/// Verifies a pending repair. The check reads the wear values that the GAME
+/// writes into the telemetry (the mod never writes them itself), so the
+/// "repaired" message is only shown when the game really reports an undamaged
+/// truck - the old implementation cleared its own copy of the telemetry and
+/// therefore always reported a success.
 void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (m_repair_pending_tick == 0) return;
 
@@ -411,41 +391,20 @@ void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetry
     const float wear_now = telemetry.wear_engine + telemetry.wear_transmission + telemetry.wear_cabin +
                            telemetry.wear_chassis + telemetry.wear_wheels + telemetry.wear_trailer;
 
-    // The repair counts as confirmed when the damage values dropped to zero.
-    // A truck that had no damage at all is reported as repaired as well.
-    const bool confirmed = (m_repair_wear_before <= 0.001f) ||
-                           (wear_now <= 0.001f && wear_now < m_repair_wear_before);
-    if (confirmed) {
+    if (wear_now <= 0.001f) {
         m_repair_pending_tick = 0;
         net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
         return;
     }
 
-    if ((now - m_repair_pending_tick) < 4000) {
-        return; // The game still processes the command.
+    // The player still has to load the patched save (ESC -> Quick Load).
+    if ((now - m_repair_pending_tick) < 120000) {
+        return;
     }
 
-    // The command did not change anything - fall back to the save file repair.
     m_repair_pending_tick = 0;
-    bool repaired = false;
-    bool via_quickload = false;
-    if (m_telemetry_reader) {
-        VehicleTelemetryData local = telemetry;
-        repaired = m_telemetry_reader->repair_vehicle(local);
-    }
-    if (!repaired) {
-        repaired = SiiInjector::get().quickload_repair();
-        via_quickload = repaired;
-    }
-
-    if (repaired) {
-        net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
-        if (via_quickload) {
-            net.add_local_system_chat("[TruckRoadMP] Değişikliğin uygulanması için oyunda F5 (hızlı yükleme) tuşuna basın.");
-        }
-    } else {
-        net.add_local_alert_chat("[TruckRoadMP] Tamir yapılamadı, lütfen tekrar deneyin.");
-    }
+    net.add_local_alert_chat("[TruckRoadMP] Tamir uygulanmadi: ESC menusunden 'Hizli Yukleme' "
+                              "(Quick Load) ile tekrar deneyin.");
 }
 
 uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
@@ -557,14 +516,13 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     // Render 3D in-world elements ONLY when actively in game and driving (not paused or in menu)
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
         render_nametags(net, telemetry);
-        render_gps_dots(net, telemetry);
         render_world_map_blips(net, telemetry);
     }
 
     // The radio HUD belongs to the whole session: it has to be visible while the
     // player is in the garage/menu too, otherwise the "who is talking" feedback
     // would disappear exactly when the player presses the radio key.
-    if (telemetry.in_game && !telemetry.game_paused) {
+    if (telemetry.in_game) {
         render_voice_hud(net, telemetry);
     }
 
@@ -725,6 +683,15 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(0.95f, 0.24f, 0.24f, 1.0f), "! %s !",
                                loc("HIZ LIMITI", "SPEED LIMIT"));
+
+            // The driver is warned in the chat as well - the server kicks a
+            // player that stays above the limit.
+            static auto s_last_limit_warning = std::chrono::steady_clock::now();
+            auto now_warn = std::chrono::steady_clock::now();
+            if (std::chrono::duration_cast<std::chrono::seconds>(now_warn - s_last_limit_warning).count() >= 15) {
+                s_last_limit_warning = now_warn;
+                net.add_local_alert_chat("[TruckRoadMP] Hız limiti aşıldı (130 km/h). Sunucu hız ihlalini tespit ederse geri çeker.");
+            }
         }
 
         // Server-Authoritative Time, Weather & AI Traffic display
@@ -2747,12 +2714,7 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                     ImGui::TextDisabled("%s", loc("ETS2 kamera yuvalari: 1-8 tuslari ile secilir. Kabin kamerasi icin deger 3.", "ETS2 camera slots are selected with the number keys 1-8. Use 3 for the cabin camera."));
                 }
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
-                ImGui::Checkbox(loc("GPS Navigasyonunda Diger Oyunculari Goster (TruckersMP Stili)", "Show Other Players on GPS Navigation (TruckersMP Style)"), &m_show_gps_player_dots);
-                ImGui::Checkbox(loc("GPS Route Advisor Ustunde Gercek Yol Agini Ciz (Prism3D)", "Render Real Road Network on GPS Route Advisor (Prism3D)"), &m_show_gps_roads);
-                if (m_show_gps_player_dots || m_show_gps_roads) {
-                    ImGui::Checkbox(loc("F3 Route Advisor Kapaliyken Noktalari Otomatik Gizle", "Auto-Hide Overlays When F3 Route Advisor Is Hidden"), &m_gps_auto_hide_on_f3);
-                    ImGui::SliderFloat(loc("GPS Tarama ve Gorunum Menzili", "GPS Scanning & View Range"), &m_gps_range_m, 100.0f, 1000.0f, "%.0f m");
-                    ImGui::SliderFloat(loc("GPS Harita Zoom Olcegi (Hassas Kalibrasyon)", "GPS Map Zoom Scale (Precision Calibration)"), &m_gps_zoom_scale, 0.5f, 2.0f, "%.2fx");
+                ImGui::TextDisabled("%s", loc("F3 GPS ekrani kullanilmaz - oyunun kendi haritasi gosterilir. Oyuncular M ile acilan tam ekran haritada gorunur.", "The F3 GPS overlay is not used - the game shows its own map. Players appear on the full screen map (M key)."));
                 ImGui::Checkbox(loc("Tam Ekran Dunya Haritasinda Oyunculari Goster (M tusu)", "Show Other Players on the Full Screen World Map (M key)"), &m_show_world_map_dots);
                 ImGui::SliderFloat(loc("Dunya Haritasi Zoom Olcegi", "World Map Zoom Scale"), &m_world_map_zoom_scale, 0.2f, 3.0f, "%.2fx");
                     ImGui::Text("%s: %s", loc("F3 Route Advisor Durumu", "F3 Route Advisor Status"), m_f3_nav_visible ? loc("Acik (Mini Harita Aktif)", "Active (Mini-Map Active)") : loc("Kapali / Gizli", "Closed / Hidden"));
@@ -2760,7 +2722,6 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                     if (ImGui::SmallButton(loc("F3 Durumunu Degistir", "Toggle F3 Status"))) {
                         m_f3_nav_visible = !m_f3_nav_visible;
                     }
-                }
 
                 ImGui::EndTabItem();
             }
@@ -3046,187 +3007,6 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
             draw->AddText(ImVec2(edge_x - esz.x * 0.5f, edge_y - esz.y * 0.5f), IM_COL32(254, 240, 138, 240), edge_buf);
         }
     }
-}
-
-void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData& telemetry) {
-    if (!m_show_gps_player_dots) return;
-    if (m_gps_auto_hide_on_f3 && !m_f3_nav_visible) return;
-
-    const auto& players = m_cached_snapshot;
-    const auto& ai_vehicles = m_cached_ai_snapshot;
-    if (players.empty() && ai_vehicles.empty()) return;
-
-    ImGuiIO& io = ImGui::GetIO();
-    float screen_w = io.DisplaySize.x;
-    float screen_h = io.DisplaySize.y;
-    if (screen_w < 300.0f || screen_h < 300.0f) return;
-
-    // Standard ETS2 Route Advisor (F3 Mini Map) rectangle positioning:
-    // Virtual 1920x1080 baseline scaling for responsiveness across any display resolution
-    float scale_x = screen_w / 1920.0f;
-    float scale_y = screen_h / 1080.0f;
-
-    // ETS2 Route Advisor map window geometry (bottom right)
-    float map_w = 286.0f * scale_x;
-    float map_h = 205.0f * scale_y;
-    float right_pad = 22.0f * scale_x;
-    float bottom_pad = 32.0f * scale_y;
-
-    ImVec2 gps_min(screen_w - map_w - right_pad, screen_h - map_h - bottom_pad);
-    ImVec2 gps_max(screen_w - right_pad, screen_h - bottom_pad);
-
-    // In ETS2 GPS navigation, local truck position is centered horizontally,
-    // and located around 60% vertically (allowing more view ahead than behind)
-    ImVec2 gps_center(gps_min.x + map_w * 0.5f, gps_min.y + map_h * 0.60f);
-
-    float max_range = (m_gps_range_m > 50.0f) ? (std::min)(m_gps_range_m, 1000.0f) : 500.0f;
-    // Map scaling: meters to pixels (multiplied by user calibrated zoom scale)
-    float zoom_scale = (m_gps_zoom_scale > 0.1f) ? m_gps_zoom_scale : 1.0f;
-    float pixels_per_meter = ((map_w * 0.46f) / max_range) * zoom_scale;
-
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-
-    // STRICT CLIPPING: Ensure player and AI dots only appear inside the GPS Route Advisor window!
-    draw->PushClipRect(gps_min, gps_max, true);
-
-    // Local truck heading in radians for Head-Up rotation (-Z North, +X East)
-    float heading_rad = telemetry.heading * 3.14159265358979323846f / 180.0f;
-    float cos_h = std::cos(heading_rad);
-    float sin_h = std::sin(heading_rad);
-
-    auto now = std::chrono::steady_clock::now();
-    ImVec2 mouse_pos = io.MousePos;
-    bool has_cursor = m_cursor_mode || m_show_tab || m_show_chat;
-
-    // 1. LOCAL PLAYER GPS ICON (ETS2 Convoy Reference Center Marker)
-    {
-        // Concentric transmission pulse rings if local player is speaking on CB Radio
-        if (VoiceEngine::get().is_transmitting()) {
-            float loc_pulse = 1.0f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.0f);
-            draw->AddCircle(gps_center, 9.5f * loc_pulse, IM_COL32(34, 197, 94, 230), 16, 2.0f);
-            draw->AddCircle(gps_center, 13.5f * loc_pulse, IM_COL32(34, 197, 94, 130), 16, 1.2f);
-        }
-
-        // Drop shadow disc
-        draw->AddCircleFilled(gps_center, 6.5f, IM_COL32(11, 19, 36, 220), 16);
-        // White avatar disc with deep blue border
-        draw->AddCircleFilled(gps_center, 5.0f, IM_COL32(248, 250, 252, 255), 16);
-        draw->AddCircle(gps_center, 5.0f, IM_COL32(37, 99, 235, 255), 16, 1.6f);
-
-        // Directional heading indicator (upward arrow in Head-Up orientation)
-        ImVec2 tip(gps_center.x, gps_center.y - 8.5f);
-        ImVec2 b1(gps_center.x - 4.0f, gps_center.y - 1.5f);
-        ImVec2 b2(gps_center.x + 4.0f, gps_center.y - 1.5f);
-        draw->AddTriangleFilled(tip, b1, b2, IM_COL32(37, 99, 235, 255));
-        draw->AddCircleFilled(gps_center, 2.0f, IM_COL32(30, 58, 138, 255), 12);
-    }
-
-    // The AI traffic belongs to the game itself, therefore the map overlay only
-    // shows the real multiplayer players - no placeholder dots for simulated
-    // traffic that has no vehicle in the world.
-
-    // 2. REMOTE MULTIPLAYER TRUCKS (ETS2 Convoy Circular Player Blips / "Yuvarlak Adam")
-    for (const auto& p : players) {
-        if (p.distance_m > max_range) continue;
-
-        // Dead reckoning extrapolation for ultra-smooth 60/144/240 FPS
-        float dt_sec = std::chrono::duration<float>(now - p.last_updated).count();
-        if (dt_sec < 0.0f) dt_sec = 0.0f;
-        if (dt_sec > 1.2f) dt_sec = 1.2f;
-
-        float speed_mps = (p.last_sync.speed_kph / 3.6f);
-        float p_heading_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
-
-        double ext_x = p.last_sync.pos_x + std::sin(p_heading_rad) * speed_mps * dt_sec;
-        double ext_z = p.last_sync.pos_z - std::cos(p_heading_rad) * speed_mps * dt_sec;
-
-        double dx = ext_x - telemetry.pos_x;
-        double dz = ext_z - telemetry.pos_z;
-
-        float rel_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
-        float rel_right = static_cast<float>(dx * cos_h + dz * sin_h);
-
-        ImVec2 dot_pos(gps_center.x + rel_right * pixels_per_meter,
-                       gps_center.y - rel_fwd * pixels_per_meter);
-
-        if (dot_pos.x < gps_min.x - 8.0f || dot_pos.x > gps_max.x + 8.0f ||
-            dot_pos.y < gps_min.y - 8.0f || dot_pos.y > gps_max.y + 8.0f) {
-            continue;
-        }
-
-        bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
-
-        // Voice chat pulse rings when player is talking on CB Radio
-        if (is_talking) {
-            float pulse = 1.0f + 0.38f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.5f);
-            draw->AddCircle(dot_pos, 10.5f * pulse, IM_COL32(34, 197, 94, 230), 20, 2.0f);
-            draw->AddCircle(dot_pos, 14.5f * pulse, IM_COL32(34, 197, 94, 130), 20, 1.2f);
-        }
-
-        // Color coding (TruckersMP signature cyan by default, green if talking, amber/red if close)
-        ImU32 dot_col = is_talking ? IM_COL32(34, 197, 94, 255)
-                      : (p.distance_m < 20.0f) ? IM_COL32(239, 68, 68, 255)
-                      : (p.distance_m < 60.0f) ? IM_COL32(245, 158, 11, 255)
-                      : IM_COL32(56, 189, 248, 255);
-
-        // 3.1 Dark outer drop-shadow disc for high contrast against any road / terrain texture
-        draw->AddCircleFilled(dot_pos, 8.5f, IM_COL32(11, 19, 36, 230), 20);
-
-        // 3.2 Filled dark-slate circular avatar backing
-        draw->AddCircleFilled(dot_pos, 6.8f, IM_COL32(15, 23, 42, 240), 20);
-
-        // 3.3 Distinctive colored outer ring
-        draw->AddCircle(dot_pos, 6.8f, dot_col, 20, 1.8f);
-
-        // 3.4 ETS2 Convoy Person Silhouette ("Yuvarlak Adam") inside the circular disc
-        // Head circle
-        draw->AddCircleFilled(ImVec2(dot_pos.x, dot_pos.y - 2.0f), 2.2f, dot_col, 12);
-        // Body / shoulders arc
-        ImVec2 s_tip(dot_pos.x, dot_pos.y);
-        ImVec2 s_l(dot_pos.x - 3.4f, dot_pos.y + 4.2f);
-        ImVec2 s_r(dot_pos.x + 3.4f, dot_pos.y + 4.2f);
-        draw->AddTriangleFilled(s_tip, s_l, s_r, dot_col);
-
-        // 3.5 Directional Heading Chevron / Arrow on the perimeter of the circle
-        float rel_heading = p_heading_rad - heading_rad;
-        float s_h = std::sin(rel_heading);
-        float c_h = std::cos(rel_heading);
-        ImVec2 tip(dot_pos.x + s_h * 11.2f, dot_pos.y - c_h * 11.2f);
-        float b_ang = 0.48f;
-        ImVec2 b1(dot_pos.x + std::sin(rel_heading - b_ang) * 6.8f, dot_pos.y - std::cos(rel_heading - b_ang) * 6.8f);
-        ImVec2 b2(dot_pos.x + std::sin(rel_heading + b_ang) * 6.8f, dot_pos.y - std::cos(rel_heading + b_ang) * 6.8f);
-        draw->AddTriangleFilled(tip, b1, b2, dot_col);
-
-        // 3.6 Player ID tag badge pill above the circular blip
-        char id_buf[16];
-        snprintf(id_buf, sizeof(id_buf), "[%u]", p.id);
-        ImVec2 id_sz = ImGui::CalcTextSize(id_buf);
-        ImVec2 id_pos(dot_pos.x - id_sz.x * 0.5f, dot_pos.y - 17.0f);
-        draw->AddRectFilled(ImVec2(id_pos.x - 2.0f, id_pos.y - 1.0f),
-                            ImVec2(id_pos.x + id_sz.x + 2.0f, id_pos.y + id_sz.y + 1.0f),
-                            IM_COL32(11, 19, 36, 210), 3.0f);
-        draw->AddText(id_pos, IM_COL32(241, 245, 249, 240), id_buf);
-
-        // 3.7 Interactive Hover Tooltip if mouse cursor is over dot
-        if (has_cursor) {
-            float mouse_dist = std::hypot(mouse_pos.x - dot_pos.x, mouse_pos.y - dot_pos.y);
-            if (mouse_dist <= 10.0f) {
-                char tip_buf[160];
-                snprintf(tip_buf, sizeof(tip_buf), "%s (#%u)\n%.0f %s | %.0f m%s",
-                         p.name.c_str(), p.id, p.last_sync.speed_kph, loc("km/s", "km/h"), p.distance_m,
-                         is_talking ? loc("\n[CB Telsiz: Yayinda]", "\n[CB Radio: Transmitting]") : "");
-                ImVec2 tsz = ImGui::CalcTextSize(tip_buf);
-                ImVec2 tb_min(dot_pos.x + 12.0f, dot_pos.y - tsz.y * 0.5f - 4.0f);
-                ImVec2 tb_max(tb_min.x + tsz.x + 10.0f, tb_min.y + tsz.y + 8.0f);
-
-                draw->AddRectFilled(tb_min, tb_max, IM_COL32(15, 23, 42, 245), 5.0f);
-                draw->AddRect(tb_min, tb_max, dot_col, 5.0f, 0, 1.4f);
-                draw->AddText(ImVec2(tb_min.x + 5.0f, tb_min.y + 4.0f), IM_COL32(248, 250, 252, 255), tip_buf);
-            }
-        }
-    }
-
-    draw->PopClipRect();
 }
 
 void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemetryData& telemetry) {
