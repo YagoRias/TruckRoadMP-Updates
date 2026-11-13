@@ -23,6 +23,10 @@ node_modules/
 .cache/
 compile_commands.json
 
+# Python (RE araçları)
+__pycache__/
+*.pyc
+
 # IDE
 .vscode/
 .idea/
