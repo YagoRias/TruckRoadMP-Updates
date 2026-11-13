@@ -327,6 +327,24 @@ void SiiInjector::clear_job() {
             CloseHandle(hMap);
         }
     }
+
+    // The job files have to be removed as well. Otherwise get_active_job() picks
+    // the stale job up again on the next call (the launcher JSON is the fallback
+    // source) and the finished job reappears in the session.
+    char app_data[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", app_data, sizeof(app_data)) > 0) {
+        std::error_code ec;
+        std::filesystem::remove(std::string(app_data) + "\\truckroad-launcher\\active_job.json", ec);
+    }
+
+    char user_profile[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) > 0) {
+        const char* candidates[] = { "\\Documents\\Euro Truck Simulator 2", "\\Documents\\American Truck Simulator" };
+        for (const char* rel : candidates) {
+            std::error_code ec;
+            std::filesystem::remove(std::string(user_profile) + rel + "\\truckroad_job.sii", ec);
+        }
+    }
 }
 
 bool SiiInjector::write_shared_memory(const JobContract& job) {
