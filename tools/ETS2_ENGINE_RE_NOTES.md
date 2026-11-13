@@ -167,8 +167,75 @@ tarama **her karede** yeniden deneniyor ve iki satır log yazıyordu.
 4. `tools/verify_exec_pattern.cpp` artık sabit RVA beklemez; `.text` bölümünü PE
    başlığından okur ve **tekil eşleşme** arar (ETS2 + ATS doğrulandı).
 
-## Oyun verisi `.scs` arşivlerinde (DLC sahipliği gerçeği)
+## YENİ: Oyunun cvar tablosu ve kamera bağlantıları (13.11.2026, 1.62.3.3s)
 
+### Cvar tablosu bulundu
+
+`.data` içinde **stride 0x30**'luk bir cvar kayıt tablosu var. Düğüm yapısı:
+
+| Offset | İçerik |
+|---|---|
+| +0x00 | tip (0x5 = float, 0x9 = ?, 0x27 = int) |
+| +0x08 | 0 |
+| +0x10 | cvar adının VA'sı (**`g_` ön eki YOK**, config.cfg'de `uset g_<ad>`) |
+| +0x18 | tip tanımı VA'sı (.rdata) |
+
+Tabloyu dökmek için: `tools/ets2_re_cmds.py <exe> [filtre]` (671 cvar).
+Tablo başlangıcı, `g_set_weather` adının işaretçisi bulunarak tespit edilir.
+
+### Hız sınırlayıcı (YENİ, doğrulandı)
+
+| Cvar | Tip | Anlam |
+|---|---|---|
+| `g_truck_speed_limit` | float | Tırın hız sınırı (km/h) |
+| `g_use_speed_limiter` | int | Sınırlayıcı açık/kapalı (`0` = kapalı) |
+| `g_hud_speed_limit` | int | HUD'da sınır levhasının gösterimi |
+
+`g_use_speed_limiter` oyuncunun **kendi config.cfg**'sinde bulunuyor (oyunun kendi
+ayarı), `g_hud_speed_limit` de aynı şekilde. Uygulama: sunucu limiti 130 km/h
+olduğu için istemci `uset g_truck_speed_limit "130"` + `uset g_use_speed_limiter "1"`
+komutlarını oyunun konsol dispatcher'ı üzerinden çalıştırır **ve** aynı satırları
+`config.cfg` içine yazar (limit ilk kareden itibaren fiziksel olarak aktif olur).
+
+### Kamera bağlantıları (controls.sii'den doğrulandı)
+
+```
+mix cam1     `keyboard.key1?0 | semantical.cam1?0`
+mix cam2..8  `keyboard.key2..8?0`
+mix camcycle `keyboard.key9?0 | semantical.camcycle?0`
+mix camreset `semantical.camreset?0`
+```
+
+Yani **1-8 rakam tuşları doğrudan kamera yuvası seçer**, `camcycle` (9) döngü yapar.
+ESKİ UYGULAMA "1" tuşuna 16 kez basıyordu → sadece 1. yuvayı tekrar tekrar seçtiği
+için kamera hiç değişmiyordu. Yeni uygulama: oturum başladıktan **1,5 sn sonra**
+tek seferde istenen yuva tuşuna basılır (yuva TAB → Ayarlar'dan seçilebilir).
+
+`g_stored_camera_mode` (int) cvar'ı da mevcut; kamera modu 0..14 aralığında geçerli
+(`0x14050D51B` civarındaki "Unknown camera mode %d" kontrolü).
+
+## YENİ: mp_ (Convoy) API'sinde yeni isimler
+
+`tools/` altındaki araçla bulunan ek sınıflar:
+
+| Mangled ad | Anlam |
+|---|---|
+| `?check_create_group@mp_server_t@prism@@...` | "nesne oluştur" mesajı (bilinen) |
+| `mp_objects_factory_t` | **mp nesnelerini üreten fabrika** (`create_function_wrapper_t` dizisi) |
+| `mp_generic_object_base_t` | Uzak oyuncu nesnesinin taban sınıfı |
+| `mp_player_info_t` | Oyuncu bilgisi |
+| `mp_rpc_base_t::serialize_single<T>` | **Genel RPC serileştirme**: `placement_t`, `string_dyn_t`, `mp_traffic_item_t`, `mp_ai_tasks_recreate_data_t` |
+| `mp_traffic_item_t`, `mp_traffic_t`, `client_traffic_info_t` | Trafik senkronizasyonu |
+| `?$single_track_state_t@Ump_id_t@prism@@` | Yol şeridi (single track) durumu |
+
+`remote_vehicle_base_u` sınıfı **trafik araçlarının** taban sınıfıdır
+(`get_traffic_model`, `get_vehicle_unit` içerir) — yani Convoy'daki uzak araçlar da
+bu sınıftan türeyen "uzak trafik" nesneleridir.
+
+**Açık kalan**: `mp_objects_factory_t` örneği (global mi?), `create_function_wrapper_t`
+tablosundaki "uzak oyuncu araçları" girdisi ve `mp_client_t` oturum nesnesinin adresi.
+
+## Oyun verisi `.scs` arşivlerinde (DLC sahipliği gerçeği)
 Modern ETS2/ATS'de gevşek `base/` klasörü **yoktur**; tüm veri oyun kökündeki
 `.scs` arşivlerindedir:
 

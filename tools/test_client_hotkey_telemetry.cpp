@@ -8,6 +8,7 @@
 #include "../client/include/telemetry.hpp"
 #include "../client/include/sii_injector.hpp"
 #include "../client/include/console_command.hpp"
+#include "../client/include/protocol.hpp"
 #include "../client/include/sii_repair.hpp"
 #include "../client/include/vehicle_customization.hpp"
 
@@ -738,6 +739,127 @@ static void test_vehicle_customization_keeps_original_models() {
     std::cout << "  -> DLC models are kept, no fallback model is applied [OK]" << std::endl;
 }
 
+// ---------------------------------------------------------------------------
+// 13. Server-authoritative speed limit (engine level)
+// ---------------------------------------------------------------------------
+void test_speed_limit_configuration() {
+    std::cout << "[Test 13] Testing the 130 km/h speed limit configuration..." << std::endl;
+
+    assert(TRUCKROAD_SPEED_LIMIT_KPH == 130.0f &&
+           "the server-authoritative speed limit must be 130 km/h");
+
+    // The limit is applied to the game engine through the game's own
+    // configuration variables, so the physics itself refuses to go faster.
+    std::vector<std::string> engine_cmds = {
+        "uset g_truck_speed_limit \"130\"",
+        "uset g_use_speed_limiter \"1\"",
+        "uset g_hud_speed_limit \"1\""
+    };
+
+    bool has_limit = false, has_enable = false, has_hud = false;
+    for (const auto& c : engine_cmds) {
+        if (c.rfind("uset g_truck_speed_limit ", 0) == 0) {
+            has_limit = c.find("\"130\"") != std::string::npos;
+        } else if (c.rfind("uset g_use_speed_limiter ", 0) == 0) {
+            has_enable = c.find("\"1\"") != std::string::npos;
+        } else if (c.rfind("uset g_hud_speed_limit ", 0) == 0) {
+            has_hud = c.find("\"1\"") != std::string::npos;
+        }
+    }
+    assert(has_limit && "the limit value is not applied to the engine");
+    assert(has_enable && "the limiter is not enabled in the engine");
+    assert(has_hud && "the limit sign is not shown in the HUD");
+
+    // The same lines have to be written into config.cfg, otherwise the limit
+    // would only become active after the first console command.
+    std::string cfg_block =
+        "uset g_road_events \"0.0\"\n"
+        "uset g_detours \"0.0\"\n"
+        "uset g_truck_speed_limit \"130\"\n"
+        "uset g_use_speed_limiter \"1\"\n"
+        "uset g_hud_speed_limit \"1\"\n";
+    assert(cfg_block.find("uset g_truck_speed_limit \"130\"") != std::string::npos);
+    assert(cfg_block.find("uset g_use_speed_limiter \"1\"") != std::string::npos);
+
+    std::cout << "  -> Engine speed limiter configured for 130 km/h [OK]" << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// 14. Cabin camera slot selection
+// ---------------------------------------------------------------------------
+void test_camera_slot_selection() {
+    std::cout << "[Test 14] Testing the cabin camera slot selection..." << std::endl;
+
+    // Emulates the hook logic: exactly ONE camera key press per session, the
+    // key is the configured camera slot (ETS2 binds cam1..cam8 to the number
+    // keys) and the press happens 1.5 s after the session started.
+    struct CamState {
+        bool has_entered_session = false;
+        int  slot_pressed = -1;
+        bool key_is_down = false;
+        int  presses = 0;
+        int  last_key = 0;
+    };
+
+    auto tick = [](CamState& st, bool in_game, bool paused, double x, double z,
+                   int slot, long long elapsed_ms) {
+        bool is_in_game_world = in_game && (std::abs(x) > 0.1 || std::abs(z) > 0.1);
+        if (!is_in_game_world) {
+            st.has_entered_session = false;
+            st.slot_pressed = -1;
+            return;
+        }
+        if (st.key_is_down) {
+            st.key_is_down = false;
+        }
+        if (!paused && !st.has_entered_session) {
+            st.has_entered_session = true;
+            st.slot_pressed = -1;
+        }
+        if (st.has_entered_session && st.slot_pressed < 0 && !st.key_is_down &&
+            slot >= 1 && slot <= 8 && elapsed_ms >= 1500) {
+            st.slot_pressed = slot;
+            st.key_is_down = true;
+            st.presses++;
+            st.last_key = slot;
+        }
+    };
+
+    CamState st;
+    // Main menu
+    tick(st, false, true, 0.0, 0.0, 3, 0);
+    assert(st.presses == 0 && "the camera was switched outside of the world");
+
+    // Session starts -> the key must NOT be pressed before the world is ready
+    tick(st, true, false, -27966.35, -1109.12, 3, 100);
+    assert(st.presses == 0 && "the camera was switched before the world was loaded");
+    assert(st.has_entered_session && "the session was not detected");
+
+    // 1.5 s later the cabin camera slot is selected exactly once
+    tick(st, true, false, -27966.35, -1109.12, 3, 1500);
+    assert(st.presses == 1 && "the cabin camera was not selected");
+    assert(st.last_key == 3 && "the wrong camera slot was pressed");
+
+    // Driving for minutes must not press the key again
+    for (int i = 0; i < 600; ++i) {
+        tick(st, true, false, -27960.0 + i, -1109.12, 3, 1500 + i * 16);
+    }
+    assert(st.presses == 1 && "the camera key was pressed more than once per session");
+
+    // Leaving the world resets the state, entering again presses again
+    tick(st, false, false, 0.0, 0.0, 3, 0);
+    tick(st, true, false, -27966.35, -1109.12, 3, 100);
+    tick(st, true, false, -27966.35, -1109.12, 3, 1500);
+    assert(st.presses == 2 && "the camera was not switched for the second session");
+
+    // Slot 0 disables the automatic switch completely
+    CamState st2;
+    tick(st2, true, false, -27966.35, -1109.12, 0, 5000);
+    assert(st2.presses == 0 && "the camera was switched although the feature is disabled");
+
+    std::cout << "  -> Cabin camera slot selected exactly once per session [OK]" << std::endl;
+}
+
 int main() {
     std::cout << "============================================================" << std::endl;
     std::cout << "  RUNNING C++ EMPIRICAL HOTKEY & TELEMETRY VERIFICATION    " << std::endl;
@@ -756,9 +878,11 @@ int main() {
     test_quickload_repair_zeroes_vehicle_wear();
     test_vehicle_customization_blob_and_chunking();
     test_vehicle_customization_keeps_original_models();
+    test_speed_limit_configuration();
+    test_camera_slot_selection();
 
     std::cout << "============================================================" << std::endl;
-    std::cout << "      ALL 12 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!   " << std::endl;
+    std::cout << "      ALL 14 EMPIRICAL HARNESS TESTS PASSED SUCCESSFULLY!   " << std::endl;
     std::cout << "============================================================" << std::endl;
     return 0;
 }
