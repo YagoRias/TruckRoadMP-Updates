@@ -2879,51 +2879,11 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     auto now = std::chrono::steady_clock::now();
     float max_lod = (std::min)(m_lod_distance, 500.0f);
 
-    // 1. Render Synchronized Server AI Traffic Vehicles (3D Bounding Wireframe + AI Tag)
-    for (const auto& ai : ai_vehicles) {
-        if (ai.distance_m > max_lod) continue;
+    // The AI traffic is rendered by the game itself (native traffic), so the mod
+    // does not draw any placeholder labels for it - they would only be empty
+    // boxes floating in the world.
 
-        float dt_sec = std::chrono::duration<float>(now - ai.last_updated).count();
-        dt_sec = std::clamp(dt_sec, 0.0f, 0.5f);
-        float speed_mps = ai.speed_kph / 3.6f;
-        float ai_rad = ai.heading * 3.14159265358979323846f / 180.0f;
-
-        double ext_x = ai.pos_x + std::sin(ai_rad) * speed_mps * dt_sec;
-        double ext_y = ai.pos_y;
-        double ext_z = ai.pos_z - std::cos(ai_rad) * speed_mps * dt_sec;
-
-        double dx = ext_x - telemetry.pos_x;
-        double dy = ext_y - telemetry.pos_y;
-        double dz = ext_z - telemetry.pos_z;
-
-        float local_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
-        float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
-        float local_up = static_cast<float>(dy) + 2.2f;
-
-        if (local_fwd > 1.2f && ai.distance_m <= 280.0f) {
-            if (ai.distance_m <= 160.0f) {
-                float proj_x = center_x + (local_right / local_fwd) * fov_scale;
-                float proj_y = center_y - (local_up / local_fwd) * fov_scale;
-                if (proj_x >= 30.0f && proj_x <= screen_w - 30.0f &&
-                    proj_y >= 25.0f && proj_y <= screen_h - 30.0f) {
-                    const char* vtype = (ai.vehicle_type == 1) ? "AI TIR"
-                                      : (ai.vehicle_type == 2) ? "AI OTOBUS"
-                                      : (ai.vehicle_type == 3) ? "AI PANELVAN" : "AI ARAC";
-                    char ai_buf[96];
-                    snprintf(ai_buf, sizeof(ai_buf), "[%s #%u] %.0fm | %.0f km/h",
-                             vtype, ai.ai_id % 1000, ai.distance_m, ai.speed_kph);
-                    ImVec2 sz = ImGui::CalcTextSize(ai_buf);
-                    ImVec2 b_min(proj_x - sz.x * 0.5f - 5.0f, proj_y - sz.y * 0.5f - 4.0f);
-                    ImVec2 b_max(proj_x + sz.x * 0.5f + 5.0f, proj_y + sz.y * 0.5f + 4.0f);
-                    draw->AddRectFilled(b_min, b_max, IM_COL32(6, 40, 30, 200), 4.0f);
-                    draw->AddRect(b_min, b_max, IM_COL32(52, 211, 153, 190), 4.0f, 0, 1.2f);
-                    draw->AddText(ImVec2(proj_x - sz.x * 0.5f, proj_y - sz.y * 0.5f), IM_COL32(209, 250, 229, 245), ai_buf);
-                }
-            }
-        }
-    }
-
-    // 2. Render Remote Players (3D Truck/Trailer Bounding Box + Nametag + Proximity Radar Arrow)
+    // 1. Render Remote Players (Nametag + Proximity Radar Arrow)
     for (const auto& p : players) {
         if (p.distance_m > max_lod) continue;
 
@@ -3141,43 +3101,11 @@ void GuiOverlay::render_gps_dots(NetworkClient& net, const VehicleTelemetryData&
         draw->AddCircleFilled(gps_center, 2.0f, IM_COL32(30, 58, 138, 255), 12);
     }
 
-    // 2. AI TRAFFIC DOTS (Emerald green circles with high-contrast outline & heading needle)
-    for (const auto& ai : ai_vehicles) {
-        if (ai.distance_m > max_range) continue;
+    // The AI traffic belongs to the game itself, therefore the map overlay only
+    // shows the real multiplayer players - no placeholder dots for simulated
+    // traffic that has no vehicle in the world.
 
-        float dt_sec = std::chrono::duration<float>(now - ai.last_updated).count();
-        dt_sec = std::clamp(dt_sec, 0.0f, 0.8f);
-        float speed_mps = ai.speed_kph / 3.6f;
-        float ai_rad = ai.heading * 3.14159265358979323846f / 180.0f;
-
-        double ext_x = ai.pos_x + std::sin(ai_rad) * speed_mps * dt_sec;
-        double ext_z = ai.pos_z - std::cos(ai_rad) * speed_mps * dt_sec;
-
-        double dx = ext_x - telemetry.pos_x;
-        double dz = ext_z - telemetry.pos_z;
-
-        float rel_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
-        float rel_right = static_cast<float>(dx * cos_h + dz * sin_h);
-
-        ImVec2 dot_pos(gps_center.x + rel_right * pixels_per_meter,
-                       gps_center.y - rel_fwd * pixels_per_meter);
-
-        if (dot_pos.x < gps_min.x - 4.0f || dot_pos.x > gps_max.x + 4.0f ||
-            dot_pos.y < gps_min.y - 4.0f || dot_pos.y > gps_max.y + 4.0f) {
-            continue;
-        }
-
-        draw->AddCircleFilled(dot_pos, 4.5f, IM_COL32(11, 19, 36, 230), 12);
-        draw->AddCircleFilled(dot_pos, 3.2f, IM_COL32(16, 185, 129, 255), 12);
-        draw->AddCircle(dot_pos, 3.2f, IM_COL32(255, 255, 255, 220), 12, 1.0f);
-
-        float ai_rel_heading = ai_rad - heading_rad;
-        ImVec2 ai_needle(dot_pos.x + std::sin(ai_rel_heading) * 6.5f,
-                         dot_pos.y - std::cos(ai_rel_heading) * 6.5f);
-        draw->AddLine(dot_pos, ai_needle, IM_COL32(255, 255, 255, 240), 1.5f);
-    }
-
-    // 3. REMOTE MULTIPLAYER TRUCKS (ETS2 Convoy Circular Player Blips / "Yuvarlak Adam")
+    // 2. REMOTE MULTIPLAYER TRUCKS (ETS2 Convoy Circular Player Blips / "Yuvarlak Adam")
     for (const auto& p : players) {
         if (p.distance_m > max_range) continue;
 

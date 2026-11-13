@@ -608,7 +608,7 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             wdata->ai_traffic_enabled = ai_traffic_enabled ? 1 : 0;
 
             snprintf(wdata->cvar_commands, sizeof(wdata->cvar_commands),
-                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_traffic \"0.0\"; uset g_road_events \"0.0\"; uset g_detours \"0.0\";",
+                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_road_events \"0.0\"; uset g_detours \"0.0\";",
                      hours, mins, prism_weather, bad_weather_factor);
             UnmapViewOfFile(wdata);
         }
@@ -645,11 +645,11 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             std::string profile_dir = std::string(user_profile) + rel;
             if (!std::filesystem::exists(profile_dir)) continue;
 
-            // The server renders its own authoritative AI traffic, so native traffic is off.
-            // Road events and detours are disabled as well, so every client sees the
-            // exact same road situation (no random police/random event spawns).
+            // The AI traffic is rendered by the game itself, so the native traffic
+            // stays ENABLED - otherwise the world would be completely empty.
+            // Road events and detours are disabled as well, so every client sees
+            // the exact same road situation (no random police/event spawns).
             WriteEnvBlock(profile_dir + "\\config.cfg",
-                          "uset g_traffic \"0.0\"\n"
                           "uset g_road_events \"0.0\"\n"
                           "uset g_detours \"0.0\"\n");
 
