@@ -436,5 +436,79 @@ cozuldu**. Ayri olarak: oyun her arsivi kok mount ile yukler, `def/...` ->
 `/def/...`, `vehicle/...` -> `/vehicle/...`.
 
 Uygulama: `tools/scs_hashfs.py` (Python, dogrulanmis) ve
-`launcher-rust/src/scs.rs` + `cityhash.rs` (Rust, 171 test yesil).
+`launcher-rust/src/scs.rs` + `cityhash.rs` (Rust, 172 test yesil).
+
+## 16.11.2026 — MOTOR-NATIVE AKTOR: ESKI YOL KAPALI, YENI YOL
+
+### Bullet/PhysX arka ucu BU BUILD'DE YOK
+
+RTTI ad tablosu (`.rdata`) sinif adlarini liste halinde tutuyor:
+
+```
+AVphysics_actor_t@prism@@        AVphysics_actor_soft_t@prism@@
+AVphysics_actor_dynamic_t@prism@@ AVphysics_actor_static_t@prism@@
+AVphysics_scene_t@prism@@        AVphysics_shape_t@prism@@
+AVphysics_joint_t@prism@@        AVgame_trailer_actor_u@prism@@
+AVtraffic_item_actor_t@prism@@    AVtraffic_semaphore_actor_t@prism@@
+```
+
+**`physics_soft_actor_bullet_t` ve `physics_soft_actor_physx_t` YOK.**
+Bunlar eski build'lerden kalan birer "assert stub"i — yani modern fizik
+aktörü artik `physics_actor_t` / `physics_actor_soft_t` /
+`physics_actor_dynamic_t` hiyerarsisi. `game_trailer_actor_u` ise dorse
+aktörünün sinifi.
+
+> Bu, "60 Hz `_set_placement`" planini **ortadan kaldiriyor**: hedeflenen
+> fonksiyon bu build'de implement edilmemis, yani cagrilacak bir kod yok.
+
+### Vtable(slot) analizi nasil yapilir (arac hazir)
+
+`tools/vtable_find_impl.py <exe> <stub_va>`:
+
+1. Stub adresi `.rdata`da bir vtable girdisi olarak bulunur.
+   (`_set_placement` stub'i 0x14164BD70 -> vtable slotu 0x14249B5F8)
+2. Vtable basligi, geriye dogru ilk "kod olmayan" gostergeden sonraki yerdir
+   (onceki gosterge COL'dur). Burasi 0x14249B4E8, **slot indeksi k = 34**.
+3. Butun `.rdata` taranir: ayni indekste **stub OLMAYAN** kod tutan vtable'lar
+   aranir -> iste bunlar turetilmis sinifin gercek uygulamalaridir.
+
+Sonuc: k=34 icin **gercek uygulama bulunamadi** — yani modern fizik sinifi
+bu slotu **inherit** ediyor, override etmiyor; yerlesim baska bir yoldan
+(orn. `physics_actor_dynamic_t` ya da bir "set pose" turunden) yaziliyor.
+
+**Sonraki adim:** `game_trailer_actor_u` ve `physics_actor_dynamic_t`
+siniflarinin vtable'ini bulmak. RTTI **yok** (release build'de MSVC RTTI
+kapali, SCS kendi ad tablosunu kullaniyor) -> vtable bulmak icin ya
+**constructor**'i (vtable isaretini `[this]`e yazan kod) ya da isim tablosundaki
+komsu kayitlar aranacak.
+
+### Cheat komut ailesi: iki yol da kapali (olculdu)
+
+| yol | sonuc |
+|---|---|
+| handler'a dogrudan `std::string` | **CRASH** (RVA 0x5B333F) - holder duzeni yanlis |
+| konsol dispatcher, `"cheat export_truck"` | **-3** ("cheat" konsol tablosunda degil) |
+
+Konsol dispatcher'in tutmasi gereken holder duzeni (handler govdesinden):
+
+```
++0x10  argv dizisi        (argv[i] = token nesnesi, string +0x48/+0x68)
++0x18  argv tabani
++0x20  argc
+```
+
+`cheat` ailesine ulasmanin **tek** yolu bu holder'i dogru kurmak:
+- **O runtime'da ogrren**: konsol dispatcher'in normal bir komut icin kurdugu
+  holder'i yakala (orn. "uset g_road_events 0.0"), duzenini cikar, sonra ayni
+  duzende "cheat export_truck" holder'i kur.
+- ya da dispatcher'in **komut arama** fonksiyonunu hook'la: "cheat" icin bizim
+  buldugumuz dugumu dondur (dugum runtime'da zaten tekil olarak bulunuyor).
+
+### Oyun ici / komut on ekleri
+
+`cheat` ailesi icin komut **"cheat export_truck"** bicimiyle yazilmalidir
+(dispatcher ilk kelimeye bakar). Duz "export_truck" bilinmeyen komuttur.
+`cheat_bridge` artik komutu **konsol dispatcher'i uzerinden** kosturur -
+boylece crash olmaz; komut kayitli degilse `-3` doner.
+
 
