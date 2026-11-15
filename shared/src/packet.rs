@@ -20,6 +20,10 @@ pub const FLAG_AIR_HORN: u32         = 1 << 11;
 pub const FLAG_WIPERS: u32           = 1 << 12;
 pub const FLAG_IN_NCZ: u32           = 1 << 13; // Oyuncu NCZ (Çarpışmasız Bölge: Servis/Şirket/Liman) içinde
 pub const FLAG_GHOST_MODE: u32       = 1 << 14; // Doğuş / Işınlanma sonrası 15 saniyelik hayalet koruması
+// The player allows the other players to collide with his vehicle. The native
+// (engine) path uses it - the same per player switch that TruckersMP offers.
+// Like every client side flag it never influences a server side decision.
+pub const FLAG_COLLISION_ALLOWED: u32 = 1 << 15;
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +46,10 @@ pub enum PacketType {
     VehicleCustomization = 0x10,
     ServerNotice      = 0x11,
     VehicleDefinition = 0x12,
+    /// Ticket request (client -> server): the client asks the server to sign
+    /// a session ticket. The server verifies the account identity proof
+    /// BEFORE signing, so the client never needs a signing key.
+    TicketRequest     = 0x13,
     Unknown           = 0xFF,
 }
 
@@ -63,6 +71,14 @@ impl From<u8> for PacketType {
             0x0D => PacketType::AiTrafficSync,
             0x0E => PacketType::PlayerTuning,
             0x0F => PacketType::WorldStateQuery,
+            // 0x10-0x12 EKSİKTİ! Sunucu gelen paketleri `PacketType::from()`
+            // ile dağıtır; bu eşlemeler olmadan VehicleCustomization ve
+            // VehicleDefinition paketleri sessizce `_ => {}` kovasına düşer ve
+            // hiçbir zaman relay edilmez.
+            0x10 => PacketType::VehicleCustomization,
+            0x11 => PacketType::ServerNotice,
+            0x12 => PacketType::VehicleDefinition,
+            0x13 => PacketType::TicketRequest,
             _ => PacketType::Unknown,
         }
     }
@@ -235,7 +251,39 @@ pub struct PlayerSyncPacket {
     pub steer_angle: f32,       // Steering angle (-1.0 .. 1.0)
     pub flags: u32,             // Bitflags (lights, blinkers, horn, trailer)
     pub truck_model_id: [u8; 16], // e.g. "scania_s", "volvo_fh16"
+    // ── Extended visual state (exact remote replication) ──────────────────
+    pub wheel_rotation: f32,    // Accumulated wheel spin angle (radians)
+    pub trailer_yaw: f32,       // Trailer articulation vs truck heading (degrees)
+    pub trailer_pitch: f32,     // Trailer pitch/roll (degrees)
+    pub trailer_pos_x: f64,     // Trailer pivot position (world space)
+    pub trailer_pos_y: f64,
+    pub trailer_pos_z: f64,
+    pub light_state: u32,       // LSTATE_* extended light bits
 }
+
+// Extended light state (LSTATE_*). The classic FLAG_* bitmask is kept unchanged
+// for backwards compatibility; these bits carry the additional lamp states
+// needed to reproduce a remote truck exactly.
+pub const LSTATE_BEACON_ON: u32         = 1 << 0;
+pub const LSTATE_BRAKE_LIGHT: u32       = 1 << 1;
+pub const LSTATE_REVERSE: u32           = 1 << 2;
+pub const LSTATE_BLINKER_LEFT_TRL: u32  = 1 << 3;
+pub const LSTATE_BLINKER_RIGHT_TRL: u32 = 1 << 4;
+pub const LSTATE_HEADLIGHT_LOW: u32     = 1 << 5;
+pub const LSTATE_HEADLIGHT_HIGH: u32    = 1 << 6;
+pub const LSTATE_PARKING: u32           = 1 << 7;
+pub const LSTATE_HAZARD: u32            = 1 << 8;
+pub const LSTATE_WIPERS: u32            = 1 << 9;
+pub const LSTATE_HORN: u32              = 1 << 10;
+pub const LSTATE_ENGINE_ON: u32         = 1 << 11;
+
+// Compile-time guard: the C++ side (client/include/protocol.hpp) MUST declare
+// the exact same layout. A mismatch is a wire-format break, so it fails the
+// build here instead of silently corrupting the stream.
+const _: () = assert!(
+    std::mem::size_of::<PlayerSyncPacket>() == 121,
+    "PlayerSyncPacket layout must match client/include/protocol.hpp"
+);
 
 impl PlayerSyncPacket {
     pub const SIZE: usize = std::mem::size_of::<Self>();

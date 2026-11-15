@@ -20,6 +20,10 @@
 
 namespace TruckRoad {
 
+/// Yol verisi yuklenemedigi durumda kullanilan yedek dunya yaricapi (metre).
+/// Gercek yol agi ~96 km yaricapindedir; bu deger ayni buyukluk mertebesindedir.
+static const double kFallbackMapExtentRadiusM = 96000.0;
+
 static bool CopyTextToWindowsClipboard(const std::string& text) {
     if (!OpenClipboard(NULL)) return false;
     EmptyClipboard();
@@ -134,6 +138,115 @@ static ParsedDriverName ParseDriverTagAndName(const std::string& full_name) {
     return res;
 }
 
+// ---------------------------------------------------------------------------
+// Launcher ayar dosyasi (JSON)
+// ---------------------------------------------------------------------------
+// Harita kalibrasyonu, dil ayari ile AYNI dosyaya ve AYNI mekanizmayla
+// yazilir: dosya tam metin olarak okunur, ilgili degerin yerine yeni deger
+// yazilir ve dosya tekrar kaydedilir.
+//
+// Not: launcher (Electron / Rust) yapilandirmayi kendi beyaz listesiyle
+// yeniden yazdigi icin bilinmeyen anahtarlar silinebilir. Kalibrasyon
+// degerleri bu yuzden ayni klasordeki yedek dosyaya da yazilir; dosya
+// silinirse degerler oradan geri yuklenir.
+
+static std::string GetLauncherConfigDir() {
+    char appData[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) == 0) return std::string();
+    return std::string(appData) + "\\truckroad-launcher\\";
+}
+
+static bool ReadTextFile(const std::string& path, std::string& out_content) {
+    std::ifstream ifs(path);
+    if (!ifs.is_open()) return false;
+    out_content.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+    return true;
+}
+
+static bool WriteTextFile(const std::string& path, const std::string& content) {
+    std::ofstream ofs(path, std::ios::trunc);
+    if (!ofs.is_open()) return false;
+    ofs << content;
+    return true;
+}
+
+/// JSON icinde "anahtar" degerinin yerini bulur (degerin basindan sonuna).
+static bool FindJsonValueSpan(const std::string& content, const std::string& key,
+                              size_t& value_begin, size_t& value_end) {
+    const std::string needle = "\"" + key + "\"";
+    size_t pos = content.find(needle);
+    if (pos == std::string::npos) return false;
+
+    size_t colon = content.find(':', pos + needle.size());
+    if (colon == std::string::npos) return false;
+
+    size_t begin = colon + 1;
+    while (begin < content.size() &&
+           (content[begin] == ' ' || content[begin] == '\t' || content[begin] == '\r' || content[begin] == '\n')) {
+        ++begin;
+    }
+
+    size_t end = begin;
+    while (end < content.size() && content[end] != ',' && content[end] != '}' &&
+           content[end] != '\r' && content[end] != '\n') {
+        ++end;
+    }
+
+    value_begin = begin;
+    value_end = end;
+    return true;
+}
+
+/// JSON dosyasindan sayisal bir deger okur.
+static bool ReadConfigNumber(const std::string& path, const char* key, double& out_value) {
+    std::string content;
+    if (!ReadTextFile(path, content)) return false;
+
+    size_t begin = 0;
+    size_t end = 0;
+    if (!FindJsonValueSpan(content, key, begin, end)) return false;
+
+    const std::string number = content.substr(begin, end - begin);
+    if (number.empty()) return false;
+
+    try {
+        size_t idx = 0;
+        out_value = std::stod(number, &idx);
+    } catch (...) {
+        return false;
+    }
+    return true;
+}
+
+/// JSON dosyasina sayisal bir deger yazar (anahtar yoksa eklenir).
+static bool ApplyConfigNumber(std::string& content, const char* key, double value) {
+    char buffer[64] = { 0 };
+    snprintf(buffer, sizeof(buffer), "%.6g", value);
+
+    size_t begin = 0;
+    size_t end = 0;
+    if (FindJsonValueSpan(content, key, begin, end)) {
+        content.replace(begin, end - begin, buffer);
+        return true;
+    }
+
+    size_t close = content.rfind('}');
+    if (close == std::string::npos) return false;
+
+    // Son degerden sonra virgul eklenir (virgul eski satirin sonunda kalir).
+    size_t last = content.find_last_not_of(" \t\r\n", close - 1);
+    if (last == std::string::npos) return false;
+
+    std::string entry;
+    if (content[last] == ',') {
+        entry = std::string("\n    \"") + key + "\": " + buffer;
+    } else {
+        entry = std::string(",\n    \"") + key + "\": " + buffer;
+    }
+    content.insert(last + 1, entry);
+    return true;
+}
+
 GuiOverlay::GuiOverlay() = default;
 GuiOverlay::~GuiOverlay() = default;
 
@@ -208,7 +321,9 @@ void GuiOverlay::initialize() {
     m_freight_jobs.clear();
 
     // The mod does not draw its own GPS overlay any more (the game's own route
-    // advisor is used), so the road network dataset is not needed either.
+    // advisor is used). The road network dataset is only needed for the world
+    // map projection (the visible world radius and the alignment helper).
+    load_map_calibration();
 }
 
 void GuiOverlay::set_driver_name(const std::string& name) {
@@ -425,7 +540,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (m_streamer_mode) {
         uint64_t cur_tick = GetTickCount64();
         if (cur_tick < m_streamer_toast_until_tick) {
-            ImDrawList* draw = ImGui::GetBackgroundDrawList();
+            ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
             ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
             ImVec2 tsz = ImGui::CalcTextSize(m_streamer_toast_text.c_str());
             ImVec2 b_min((screen_sz.x - tsz.x) * 0.5f - 18.0f, screen_sz.y - 75.0f);
@@ -443,7 +558,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (show_disconnect_toast) {
         std::string alert_msg = m_disconnect_alert_text;
 
-        ImDrawList* draw = ImGui::GetBackgroundDrawList();
+        ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
         ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
         ImVec2 tsz = ImGui::CalcTextSize(alert_msg.c_str());
         ImVec2 b_min((screen_sz.x - tsz.x) * 0.5f - 22.0f, 65.0f);
@@ -754,7 +869,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
 
     // Top-Right Live Status Pill Badge (TruckersMP Style)
     {
-        ImDrawList* draw = ImGui::GetBackgroundDrawList();
+        ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
         ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
         float cur_time = static_cast<float>(ImGui::GetTime());
 
@@ -2714,9 +2829,55 @@ void GuiOverlay::render_settings_window(NetworkClient& net) {
                     ImGui::TextDisabled("%s", loc("ETS2 kamera yuvalari: 1-8 tuslari ile secilir. Kabin kamerasi icin deger 3.", "ETS2 camera slots are selected with the number keys 1-8. Use 3 for the cabin camera."));
                 }
                 ImGui::Checkbox(loc("Oyuncu Pingi (ms) ve Surat (km/s) Bilgisini Goster", "Show Player Ping (ms) and Speed (km/h)"), &m_show_ping_speed);
+                bool collision_enabled = net.is_collision_enabled();
+                if (ImGui::Checkbox(loc("Diger Oyuncularla Carpisma", "Collisions With Other Players"), &collision_enabled)) {
+                    net.set_collision_enabled(collision_enabled);
+                }
+                ImGui::TextDisabled("%s", loc("Kapaliyken uzaktaki araclarinla carpisma olmaz (yerel fizik motoru etkinse).",
+                                              "When off, the remote vehicles do not collide with you (if the local physics engine is enabled)."));
+                ImGui::Checkbox(loc("Eksik DLC Parcalarini Notr Renkte Goster", "Show Missing DLC Parts In Neutral Colour"), &m_show_missing_dlc_neutral);
+                ImGui::TextDisabled("%s", loc("Kapaliyken uzak araclarin eksik DLC parcalari orijinali gibi gorunur; herkes araci tam gorur.",
+                                              "When off, the missing DLC parts of the remote trucks look like the original ones - everybody sees the complete vehicle."));
                 ImGui::TextDisabled("%s", loc("F3 GPS ekrani kullanilmaz - oyunun kendi haritasi gosterilir. Oyuncular M ile acilan tam ekran haritada gorunur.", "The F3 GPS overlay is not used - the game shows its own map. Players appear on the full screen map (M key)."));
                 ImGui::Checkbox(loc("Tam Ekran Dunya Haritasinda Oyunculari Goster (M tusu)", "Show Other Players on the Full Screen World Map (M key)"), &m_show_world_map_dots);
-                ImGui::SliderFloat(loc("Dunya Haritasi Zoom Olcegi", "World Map Zoom Scale"), &m_world_map_zoom_scale, 0.2f, 3.0f, "%.2fx");
+                ImGui::SliderFloat(loc("Dunya Haritasi Zoom Olcegi", "World Map Zoom Scale"), &m_map_cal.zoom_scale, mapproj::kMinZoomScale, mapproj::kMaxZoomScale, "%.2fx");
+
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", loc("Dunya Haritasi Hizalamasi", "World Map Alignment"));
+                ImGui::TextDisabled("%s", loc("Oyun, haritanin yakinlastirma/kaydirma durumunu vermez. Noktalarin yolun ustunde durmasi icin asagidaki ayarlari kullanin.",
+                                              "The game does not expose the map zoom / pan state. Use the settings below to make the blips sit on the roads."));
+                if (ImGui::SliderFloat(loc("Harita Olcek Carpani", "Map Scale Multiplier"), &m_map_cal.scale_multiplier, mapproj::kMinScaleMultiplier, mapproj::kMaxScaleMultiplier, "%.2fx")) {
+                    save_map_calibration();
+                }
+                if (ImGui::SliderFloat(loc("Harita X Kaymasi (m)", "Map X Offset (m)"), &m_map_cal.offset_x_m, mapproj::kMinOffsetM, mapproj::kMaxOffsetM, "%.0f m")) {
+                    save_map_calibration();
+                }
+                if (ImGui::SliderFloat(loc("Harita Y Kaymasi (m)", "Map Y Offset (m)"), &m_map_cal.offset_z_m, mapproj::kMinOffsetM, mapproj::kMaxOffsetM, "%.0f m")) {
+                    save_map_calibration();
+                }
+
+                ImGui::TextDisabled("%s", loc("Hizalama: once oyun haritasini acin, sonra noktalar yolun ustunde degilse asagidaki dugmeye basin. Dugme, elle ayarlanan kaymayi yol agindan olculen degerle degistirir.",
+                                              "Alignment: open the game map first, then press the button below if the blips are not on the roads. The button replaces the manual offset with the value measured from the road network."));
+                if (ImGui::Button(loc("Oyun Haritasiyla Hizala", "Align With Game Map"), ImVec2(200.0f, 0.0f))) {
+                    // Yerel aracin konumu ayarlar ekraninda hazir degil, en
+                    // guncel telemetri kullanilir.
+                    const VehicleTelemetryData local = m_active_telemetry ? *m_active_telemetry : VehicleTelemetryData();
+                    auto_align_map_with_roads(net, local);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(loc("Hizalamayi Sifirla", "Reset Alignment"), ImVec2(170.0f, 0.0f))) {
+                    m_map_cal.offset_x_m = 0.0f;
+                    m_map_cal.offset_z_m = 0.0f;
+                    m_map_cal.scale_multiplier = 1.0f;
+                    save_map_calibration(true);
+                    m_map_align_status = loc("Hizalama sifirlandi.", "Alignment reset.");
+                }
+                if (!m_map_align_status.empty()) {
+                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", m_map_align_status.c_str());
+                }
+                ImGui::Checkbox(loc("Harita Yol Agini Goster (hizalama yardimi)", "Show Road Network On The Map (alignment helper)"), &m_show_map_roads);
+
+                ImGui::Spacing();
                     ImGui::Text("%s: %s", loc("F3 Route Advisor Durumu", "F3 Route Advisor Status"), m_f3_nav_visible ? loc("Acik (Mini Harita Aktif)", "Active (Mini-Map Active)") : loc("Kapali / Gizli", "Closed / Hidden"));
                     ImGui::SameLine();
                     if (ImGui::SmallButton(loc("F3 Durumunu Degistir", "Toggle F3 Status"))) {
@@ -2856,7 +3017,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     float cos_h = std::cos(heading_rad);
     float sin_h = std::sin(heading_rad);
 
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
     auto now = std::chrono::steady_clock::now();
     float max_lod = (std::min)(m_lod_distance, 500.0f);
 
@@ -2884,7 +3045,10 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
         // Transform into local player's right-handed camera space (-Z is North, +X is East)
         float local_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
         float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
-        float local_up = static_cast<float>(dy) + 2.6f; // Elevated above truck roof
+        // The tag follows the height of the model (a topline cab with a roof
+        // bar is higher than a normal cab).
+        const float tag_height = RemoteVehicleManager::get().get_nametag_height(p.id);
+        float local_up = static_cast<float>(dy) + tag_height;
 
         // The remote truck itself is rendered by the game engine as a real 3D
         // vehicle (see EngineVehicleManager). Only a clean name tag is drawn here.
@@ -3009,6 +3173,164 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
     }
 }
 
+bool GuiOverlay::build_world_map_projection(const VehicleTelemetryData& telemetry,
+                                            float screen_w, float screen_h,
+                                            MapProjection& out_projection) const {
+    out_projection = MapProjection();
+    if (screen_w < 1.0f || screen_h < 1.0f) return false;
+
+    // GORUNUR DUNYA YARICAPI VERIDEN TURETILIR.
+    // Yol agi oyunun haritasinin gosterebilecegi dunya bolgesini tanimlar
+    // (roads.bin = ETS2 harita verisinden uretilmis yol segmentleri), bu
+    // yuzden haritanin gosterdigi alan bu bolgenin bir kesri olmak zorundadir.
+    double extent_radius_m = RoadNetworkManager::get().world_extent_radius();
+    if (!(extent_radius_m > 1.0)) {
+        // Yol verisi yoksa varsayilan yaricap kullanilir (noktalar yine de
+        // cizilir, sadece olcek tahmini yapilir).
+        extent_radius_m = kFallbackMapExtentRadiusM;
+    }
+    const double view_radius_m = mapproj::view_radius_from_extent(extent_radius_m, m_map_cal.zoom_scale);
+    if (!(view_radius_m > 1.0)) return false;
+
+    // HARITA MERKEZI = YEREL ARAC.
+    // ETS2 tam ekran haritasi aracin ortasinda acar ve oyuncu haritayi
+    // kaydirmadikca merkezde kalir. Oyun kaydirma durumunu vermedigi icin
+    // merkez yerel aracin konumu olarak alinir; kalan sapma kalibrasyon
+    // kaymasi ile duzeltilir.
+    out_projection = mapproj::build_projection(telemetry.pos_x, telemetry.pos_z,
+                                                view_radius_m,
+                                                static_cast<double>(screen_w),
+                                                m_map_cal,
+                                                0.0 /* kuzey yukari */);
+    return out_projection.valid;
+}
+
+bool GuiOverlay::auto_align_map_with_roads(NetworkClient& net, const VehicleTelemetryData& telemetry) {
+    // HIZALAMA: suruculerin konumlari yol agi ile karsilastirilir.
+    // Yol agi oyunun haritasinin cizdigi yollarin dunya koordinatlaridir;
+    // bir aracin yol ustundeki gercek konumu ile bildirilen konumu
+    // arasindaki fark, overlay'in haritaya gore sistematik kaymasidir.
+    // Birden fazla arac varsa medyan alinir (tek arac yanlislik yapabilir).
+    const double kMaxSnapDistanceM = 25.0;   // yol disi / veri seti disi
+    const double kSearchRadiusM = 200.0;
+
+    std::vector<double> offsets_x;
+    std::vector<double> offsets_z;
+    int snapped = 0;
+
+    auto snap_one = [&](double wx, double wz) {
+        mapproj::NearestRoad road;
+        if (!RoadNetworkManager::get().find_nearest_road(wx, wz, kSearchRadiusM, road)) return;
+
+        const mapproj::RoadAlignment align =
+            mapproj::alignment_from_nearest(road, wx, wz, kMaxSnapDistanceM);
+        if (!align.valid) return;
+
+        offsets_x.push_back(align.offset_x);
+        offsets_z.push_back(align.offset_z);
+        ++snapped;
+    };
+
+    snap_one(telemetry.pos_x, telemetry.pos_z);
+    for (const auto& p : m_cached_snapshot) {
+        if (p.distance_m > 3000.0f) continue;
+        snap_one(p.last_sync.pos_x, p.last_sync.pos_z);
+    }
+
+    if (snapped == 0) {
+        m_map_align_status = loc("Hizalama yapilamadi: yakinlarda yol bulunamadi.",
+                                 "Alignment failed: no road found nearby.");
+        return false;
+    }
+
+    const double dx = mapproj::median_of(offsets_x);
+    const double dz = mapproj::median_of(offsets_z);
+
+    m_map_cal.offset_x_m = static_cast<float>(dx);
+    m_map_cal.offset_z_m = static_cast<float>(dz);
+    save_map_calibration(true);
+
+    char buf[192];
+    snprintf(buf, sizeof(buf), loc("Hizalandi: %d arac, kayma X %.1f m / Y %.1f m.",
+                                    "Aligned: %d drivers, offset X %.1f m / Y %.1f m."),
+             snapped, dx, dz);
+    m_map_align_status = buf;
+    return true;
+}
+
+void GuiOverlay::load_map_calibration() {
+    m_map_cal = MapCalibration();
+
+    const std::string dir = GetLauncherConfigDir();
+    if (dir.empty()) return;
+
+    const std::string cfg = dir + "truckroad_config.json";
+    const std::string backup = dir + "map_calibration.json";
+
+    // Ana dosyada (launcher ayarlari) degerler aranir; launcher bilinmeyen
+    // anahtarlari sildigi icin yedek dosya kullanilir.
+    auto read_from = [&](const std::string& path, bool& found_all) {
+        double scale = 0.0, ox = 0.0, oz = 0.0, zoom = 0.0;
+        const bool has_scale = ReadConfigNumber(path, "mapCalScale", scale);
+        const bool has_ox = ReadConfigNumber(path, "mapCalOffsetX", ox);
+        const bool has_oz = ReadConfigNumber(path, "mapCalOffsetZ", oz);
+        const bool has_zoom = ReadConfigNumber(path, "mapCalZoom", zoom);
+        found_all = has_scale && has_ox && has_oz && has_zoom;
+        if (!found_all) return;
+        m_map_cal.scale_multiplier = static_cast<float>(scale);
+        m_map_cal.offset_x_m = static_cast<float>(ox);
+        m_map_cal.offset_z_m = static_cast<float>(oz);
+        m_map_cal.zoom_scale = static_cast<float>(zoom);
+    };
+
+    bool found_all = false;
+    read_from(cfg, found_all);
+    if (!found_all) {
+        read_from(backup, found_all);
+    }
+
+    m_map_cal = mapproj::clamp_calibration(m_map_cal);
+}
+
+void GuiOverlay::save_map_calibration(bool force) const {
+    const MapCalibration cal = mapproj::clamp_calibration(m_map_cal);
+
+    // Slider suruklenirken her karede cagrildigi icin yazma islemi kisitlanir
+    // (yalnizca degisiklik oldugunda ve en fazla saniyada birkac kez).
+    const uint64_t now = GetTickCount64();
+    if (!force && m_map_cal_last_save_tick != 0 &&
+        (now - m_map_cal_last_save_tick) < 400) {
+        return;
+    }
+    m_map_cal_last_save_tick = now;
+
+    // Launcher klasoru yoksa (APPDATA tanimli degil) hicbir dosyaya yazilmaz.
+    const std::string dir = GetLauncherConfigDir();
+    if (dir.empty()) return;
+
+    // Ana dosya: launcher ayarlari (dil ile ayni dosya ve ayni mekanizma).
+    const std::string cfg = dir + "truckroad_config.json";
+    std::string content;
+    if (ReadTextFile(cfg, content)) {
+        ApplyConfigNumber(content, "mapCalScale", cal.scale_multiplier);
+        ApplyConfigNumber(content, "mapCalOffsetX", cal.offset_x_m);
+        ApplyConfigNumber(content, "mapCalOffsetZ", cal.offset_z_m);
+        ApplyConfigNumber(content, "mapCalZoom", cal.zoom_scale);
+        WriteTextFile(cfg, content);
+    }
+
+    // Yedek: launcher bilinmeyen anahtarlari silerse degerler kaybolmasin.
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+             "{\n    \"mapCalScale\": %.6g,\n    \"mapCalOffsetX\": %.6g,\n"
+             "    \"mapCalOffsetZ\": %.6g,\n    \"mapCalZoom\": %.6g\n}",
+             static_cast<double>(cal.scale_multiplier),
+             static_cast<double>(cal.offset_x_m),
+             static_cast<double>(cal.offset_z_m),
+             static_cast<double>(cal.zoom_scale));
+    WriteTextFile(dir + "map_calibration.json", buf);
+}
+
 void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (!m_world_map_open || !m_show_world_map_dots) return;
 
@@ -3020,20 +3342,47 @@ void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemet
     float screen_h = io.DisplaySize.y;
     if (screen_w < 300.0f || screen_h < 300.0f) return;
 
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
-    // The full screen world map is centred on the local truck and is oriented
-    // north-up (-Z is north, +X is east). The visible radius is configurable
-    // because the in-game zoom level of the world map can be changed by the player.
-    const float view_radius_m = (m_gps_range_m > 50.0f ? m_gps_range_m : 500.0f) *
-                                6.0f * (m_world_map_zoom_scale > 0.1f ? m_world_map_zoom_scale : 1.0f);
-    const float pixels_per_meter = (screen_w * 0.46f) / view_radius_m;
-    const ImVec2 center(screen_w * 0.5f, screen_h * 0.5f);
+    // HARITA PROJEKSIYONU (ayarlar ekranindan kalibre edilir, detay:
+    // client/include/map_projection.hpp).
+    MapProjection proj;
+    if (!build_world_map_projection(telemetry, screen_w, screen_h, proj)) return;
 
-    auto now = std::chrono::steady_clock::now();
+    const double pixels_per_m = mapproj::pixels_per_meter(proj);
+    if (!(pixels_per_m > 0.0)) return;
+
+    // Haritada gorunen dunya yaricapi (mesafe filtresi ve yol cizimi icin).
+    const double view_radius_m = proj.meters_per_pixel > 0.0
+        ? (screen_w * 0.5 * mapproj::kScreenRadiusFraction) * proj.meters_per_pixel
+        : 0.0;
+
+    const double center_x = screen_w * 0.5;
+    const double center_y = screen_h * 0.5;
+
+    // Hizalama yardimi: yol agi ayni projeksiyonla harita ekranina cizilir.
+    // Boylece overlay'in yollarla cakisip cakismadigi gorulebilir.
+    if (m_show_map_roads) {
+        std::vector<RoadSegment> road_segments;
+        RoadNetworkManager::get().query_segments(telemetry.pos_x, telemetry.pos_z,
+                                                 static_cast<float>(view_radius_m),
+                                                 road_segments);
+        const size_t max_segments = 4000;
+        if (road_segments.size() > max_segments) road_segments.resize(max_segments);
+
+        for (const auto& seg : road_segments) {
+            double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+            mapproj::project_to_pixel(proj, seg.x1, seg.z1, center_x, center_y, x1, y1);
+            mapproj::project_to_pixel(proj, seg.x2, seg.z2, center_x, center_y, x2, y2);
+            draw->AddLine(ImVec2(static_cast<float>(x1), static_cast<float>(y1)),
+                          ImVec2(static_cast<float>(x2), static_cast<float>(y2)),
+                          IM_COL32(56, 189, 248, 110), 1.0f);
+        }
+    }
 
     // Local truck marker (the game draws its own one, this is the multiplayer
     // reference point for the remote blips).
+    const ImVec2 center(static_cast<float>(center_x), static_cast<float>(center_y));
     draw->AddCircleFilled(center, 7.0f, IM_COL32(11, 19, 36, 220), 16);
     draw->AddCircleFilled(center, 5.0f, IM_COL32(248, 250, 252, 255), 16);
     draw->AddCircle(center, 5.0f, IM_COL32(37, 99, 235, 255), 16, 1.6f);
@@ -3043,23 +3392,24 @@ void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemet
                             IM_COL32(37, 99, 235, 255));
 
     for (const auto& p : players) {
+        // Mesafe filtresi: haritada gorunmeyen suruciler cizilmez.
         if (p.distance_m > view_radius_m) continue;
 
-        // Dead reckoning so the blips stay smooth on high refresh rates.
-        float dt_sec = std::chrono::duration<float>(now - p.last_updated).count();
-        dt_sec = std::clamp(dt_sec, 0.0f, 0.5f);
-        float speed_mps = p.last_sync.speed_kph / 3.6f;
-        float p_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
+        // KONUM INTERPOLATED (network katmani).
+        // p.last_sync zaten ag tarafindan 100 ms geriye interpolate edilmis
+        // konumu icerir (bkz. net_client.cpp / get_players_snapshot), bu
+        // yuzden burada OLU TAHMINI (dead reckoning) YAPILMAZ: koselerde
+        // biriken hata ve sonra gelen "geri sicrama" kaybolur.
+        double blip_x = p.last_sync.pos_x;
+        double blip_z = p.last_sync.pos_z;
 
-        double ext_x = p.last_sync.pos_x + std::sin(p_rad) * speed_mps * dt_sec;
-        double ext_z = p.last_sync.pos_z - std::cos(p_rad) * speed_mps * dt_sec;
-
-        double dx = ext_x - telemetry.pos_x;
-        double dz = ext_z - telemetry.pos_z;
-
-        // North-up projection on the world map.
-        ImVec2 dot_pos(center.x + static_cast<float>(dx) * pixels_per_meter,
-                       center.y + static_cast<float>(dz) * pixels_per_meter);
+        // Kuzey yukari projeksiyon: +X (dogu) -> sag, -Z (kuzey) -> yukari.
+        // Kalibrasyon kaymasi projeksiyonun merkezine zaten uygulanmis
+        // (bkz. build_world_map_projection).
+        double dot_x = 0.0;
+        double dot_y = 0.0;
+        mapproj::project_to_pixel(proj, blip_x, blip_z, center_x, center_y, dot_x, dot_y);
+        ImVec2 dot_pos(static_cast<float>(dot_x), static_cast<float>(dot_y));
 
         if (dot_pos.x < -20.0f || dot_pos.x > screen_w + 20.0f ||
             dot_pos.y < -20.0f || dot_pos.y > screen_h + 20.0f) {
@@ -3075,6 +3425,7 @@ void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemet
 
         // Heading needle (the world map is north-up, so the needle points to the
         // absolute heading of the remote truck).
+        float p_rad = p.last_sync.heading * 3.14159265358979323846f / 180.0f;
         ImVec2 needle(dot_pos.x + std::sin(p_rad) * 9.0f,
                       dot_pos.y - std::cos(p_rad) * 9.0f);
         draw->AddLine(dot_pos, needle, IM_COL32(255, 255, 255, 245), 1.8f);
@@ -3103,7 +3454,7 @@ void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData
     float screen_h = io.DisplaySize.y;
     if (screen_w < 100.0f || screen_h < 100.0f) return;
 
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
     float cur_time = static_cast<float>(ImGui::GetTime());
 
     // Radio panel anchor: TOP-LEFT corner (TruckersMP style voice indicator).

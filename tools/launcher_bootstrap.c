@@ -69,14 +69,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         const wchar_t* desc;
     } Candidate;
 
+    // GÜVENLİK: Electron GUI Launcher kalıcı olarak kaldırıldı. Artık YALNIZCA
+    // native Rust launcher (wry + WebView2) ve native GameHelper kullanılır.
+    // Electron yolu, gömülü imzalama anahtarı ve düz metin loglama gibi
+    // güvenlik açıklarını içeriyordu.
     Candidate candidates[] = {
-        { L"launcher-dist\\TruckRoadMP.exe",     L"launcher-dist", L"Found Electron GUI Launcher (launcher-dist)" },
-        { L"..\\launcher-dist\\TruckRoadMP.exe", L"..\\launcher-dist", L"Found Electron GUI Launcher (relative launcher-dist)" },
-        { L"TruckRoadMP.exe",                    L".", L"Found Standalone Electron GUI Launcher" },
-        { L"bin\\gamehelper.exe",                L"bin", L"Found Native GameHelper (bin\\gamehelper.exe)" },
-        { L"gamehelper.exe",                     L".", L"Found Native GameHelper (gamehelper.exe)" },
-        { L"bin\\truckroad-launcher.exe",         L"bin", L"Found Native Launcher (bin\\truckroad-launcher.exe)" },
-        { L"truckroad-launcher.exe",             L".", L"Found Standalone Native Launcher (truckroad-launcher.exe)" },
+        { L"bin\\TruckRoadLauncher.exe",     L"bin", L"Found Native Rust Launcher (bin\\TruckRoadLauncher.exe)" },
+        { L"TruckRoadLauncher.exe",           L".",   L"Found Standalone Native Rust Launcher (TruckRoadLauncher.exe)" },
+        { L"bin\\truckroad-launcher.exe",     L"bin", L"Found Native Rust Launcher (bin\\truckroad-launcher.exe)" },
+        { L"truckroad-launcher.exe",          L".",   L"Found Standalone Native Rust Launcher (truckroad-launcher.exe)" },
+        { L"bin\\gamehelper.exe",             L"bin", L"Found Native GameHelper (bin\\gamehelper.exe)" },
+        { L"gamehelper.exe",                  L".",   L"Found Native GameHelper (gamehelper.exe)" },
     };
 
     for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); ++i) {
@@ -101,8 +104,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         wchar_t errMsg[1024];
         wsprintfW(errMsg,
             L"TruckRoadMP Başlatıcısı bulunamadı!\n\n"
-            L"Kontrol edilen konum:\n%s\\launcher-dist\\TruckRoadMP.exe\n\n"
-            L"Lütfen 'TruckRoadMP-Client-v0.3.5.zip' dosyasını sağ tıklayıp 'Tümünü Ayıkla' diyerek bir klasöre çıkartın.",
+            L"Kontrol edilen konum:\n%s\\bin\\TruckRoadLauncher.exe\n\n"
+            L"Lütfen 'TruckRoadMP-Client-v0.3.6.zip' dosyasını sağ tıklayıp 'Tümünü Ayıkla' diyerek bir klasöre çıkartın.",
             rootPath
         );
         BootLog(rootPath, L"[Error] No executable found in any candidate directory.");

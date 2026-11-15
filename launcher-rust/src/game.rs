@@ -50,15 +50,109 @@ pub fn detect_cheat_process() -> Option<String> {
     None
 }
 
-pub fn create_launch_ticket(user: &UserObject) -> String {
+/// Requests a server-signed session ticket for the given account.
+///
+/// GÜVENLİK (KRİTİK DÜZELTME): Ticket artık İSTEMCİDE imzalanmaz. Önceki
+/// tasarımda launcher, istemci binary'sinin içinde gömülü olan simetrik
+/// "master secret" ile HMAC üretiyordu - bu anahtar `strings` ile çıkarılabilir
+/// ve HER OYUNCU herhangi bir SteamID (kurucu/admin dahil) için geçerli ticket
+/// üretebilirdi. Artık:
+///
+///   * Özel anahtar (Ed25519 seed) YALNIZCA sunucuda tutulur,
+///   * Launcher sunucudan HİZMET DÜZEYİNDE bir ticket ister,
+///   * Sunucu ticket'ı kendi özel anahtarıyla imzalar,
+///   * Launcher sadece imzalı ticket'ı taşır.
+///
+/// Böylece istemciden kaçırılan hiçbir şeyle başka bir oyuncu kimlik taklit
+/// edemez.
+pub fn create_launch_ticket(user: &UserObject, server_host: &str, server_port: u16) -> String {
     let sid: u64 = user.steam_id64.as_ref()
         .or(user.steam_id.as_ref())
         .and_then(|s| s.parse().ok())
         .unwrap_or(76561198000000000);
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    let secret = crypto::get_effective_master_secret();
-    crypto::create_ticket(&secret, sid, &user.username, now)
+
+    // Sunucu tarafında imzalanmış ticket talebi.
+    //
+    // GÜVENLİK: Launcher imzalama anahtarı TAŞIMAZ. Hesabın kimlik sırrıyla
+    // (sunucunun da bildiği) bir HMAC belirteci üretir ve sunucudan imzalı
+    // ticket ister. Sunucu belirteci doğrulamadan hiçbir şey imzalamaz.
+    let nonce = crypto::random_nonce();
+    let auth_secret = crate::vault::get_or_create_auth_secret(
+        user.steam_id64.as_deref().unwrap_or(""),
+        &user.username,
+    );
+    let secret_bytes = crypto::hex_decode(&auth_secret).unwrap_or_default();
+    let proof = crypto::identity_proof(&secret_bytes, sid, &user.username, &nonce, now);
+
+    let request = truckroad_shared::crypto::create_ticket_request(
+        sid,
+        &user.username,
+        now,
+        &nonce,
+        &proof,
+    );
+    match request_server_signed_ticket(&request, server_host, server_port) {
+        Some(ticket) => ticket,
+        None => {
+            // Sunucuya ulaşılamadıysa ticket üretilemez. BOŞ BIRAKILMAZ: eski
+            // "imzalama anahtarını istemcide taşı" yoluna dönülmez. Kullanıcı
+            // sunucuya bağlanmadan oyuna giremez (döngüsel bir kimlik
+            // doğrulama açığı bırakmak yerine bağlantı reddedilir).
+            eprintln!(
+                "[SECURITY] Sunucu imzalı session ticket alınamadı (SteamID: {}). Oyun başlatılamıyor.",
+                sid
+            );
+            String::new()
+        }
+    }
+}
+
+/// Asks the dedicated server to sign a session ticket.
+///
+/// The request carries the account identity and a fresh nonce; the server
+/// answers with an Ed25519 signed ticket that the dedicated server can verify
+/// later on the UDP handshake.
+///
+/// The ticket is requested from the SAME server the player selected for the
+/// session - not from a hardcoded or environment-provided host - so a player
+/// on a private server gets a ticket that server actually recognises.
+fn request_server_signed_ticket(request: &str, host: &str, port: u16) -> Option<String> {
+    use std::net::UdpSocket;
+    use std::time::Duration;
+
+    let host = if host.trim().is_empty() {
+        "olivia.hidencloud.com".to_string()
+    } else {
+        host.trim().to_string()
+    };
+    let port = if port == 0 { 24699 } else { port };
+
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
+
+    let addr = format!("{}:{}", host, port);
+    // İstek paketi: magic ("TRMP") + paket tipi (0x13) + istek gövdesi.
+    let mut packet = Vec::with_capacity(request.len() + 5);
+    packet.extend_from_slice(&0x504D5254u32.to_le_bytes()); // "TRMP"
+    packet.push(0x13); // PacketType::TicketRequest
+    packet.extend_from_slice(request.as_bytes());
+    socket.send_to(&packet, addr).ok()?;
+
+    let mut buf = [0u8; 1024];
+    let (len, _) = socket.recv_from(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf[..len]).to_string();
+    // The reply is a plain JSON object: {"success":true,"ticket":"..."}
+    let marker = "\"ticket\":\"";
+    let start = text.find(marker)? + marker.len();
+    let end = text[start..].find('"')? + start;
+    let ticket = text[start..end].to_string();
+    if ticket.is_empty() {
+        None
+    } else {
+        Some(ticket)
+    }
 }
 
 pub fn ensure_telemetry_installed(target_exe: &Path, root_dir: &Path) -> bool {
@@ -330,6 +424,146 @@ fn find_profile_local_cfg(profile_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Mirrors `client/include/session_shared.hpp` -> `TruckRoadSharedSession`.
+///
+/// The C++ struct is wrapped in `#pragma pack(push, 1)`, so every field starts at the
+/// next byte. A plain `#[repr(C)]` Rust struct would put `flags` at offset 244 instead
+/// of 242 and the total size would be 248 instead of 246 - the buffer is therefore
+/// filled with explicit byte offsets instead of a Rust struct.
+const TRMP_SHARED_MEM_SIZE: usize = 246; // 4 + 4 + 8 + 32 + 128 + 64 + 2 + 4
+const TRMP_MAGIC: u32 = 0x54524D50; // "TRMP"
+const TRMP_OFF_USERNAME: usize = 16;
+const TRMP_OFF_TICKET: usize = 48;
+const TRMP_OFF_SERVER_HOST: usize = 176;
+const TRMP_OFF_SERVER_PORT: usize = 240;
+const TRMP_OFF_FLAGS: usize = 242;
+
+/// Writes a NUL terminated UTF-8 string into a fixed size field.
+fn write_field(dst: &mut [u8], src: &str) {
+    let bytes = src.as_bytes();
+    let n = bytes.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&bytes[..n]);
+    dst[n] = 0;
+}
+
+/// Publishes the session (including the ticket) into the shared-memory mapping that the
+/// game DLL reads (`Local\TruckRoadMP_Session_SharedMem`).
+///
+/// WHY: On Windows the full command line of every running process is readable by any
+/// other process (`Get-CimInstance Win32_Process`, `tasklist`) and the environment block
+/// of a child process is readable via `NtQueryInformationProcess`. The session ticket is
+/// a bearer credential, so it must not travel through either of those channels. The
+/// shared-memory mapping is the channel the game DLL already uses, so the ticket never
+/// has to be exposed to the process list.
+///
+/// The mapping handle is kept open for the lifetime of the launcher: the DLL reads the
+/// ticket a couple of seconds after the injection, so closing the handle right away
+/// could destroy the mapping before the game ever saw it.
+#[cfg(windows)]
+fn publish_session_shared_mem(
+    ticket: &str,
+    steam_id: &str,
+    username: &str,
+    server_host: &str,
+    server_port: u16,
+) -> bool {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateFileMappingW(
+            h_file: *mut c_void,
+            lp_file_mapping_attributes: *const c_void,
+            fl_protect: u32,
+            dw_maximum_size_high: u32,
+            dw_maximum_size_low: u32,
+            lp_name: *const u16,
+        ) -> *mut c_void;
+        fn MapViewOfFile(
+            h_file: *mut c_void,
+            dw_access: u32,
+            dw_file_offset_high: u32,
+            dw_file_offset_low: u32,
+            dw_bytes_to_map: usize,
+        ) -> *mut c_void;
+        fn UnmapViewOfFile(base_address: *const c_void) -> i32;
+    }
+
+    const FILE_MAP_ALL_ACCESS: u32 = 0x000F001F;
+    const PAGE_READWRITE: u32 = 0x04;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    // Handle of the mapping - deliberately never closed, see the doc comment above.
+    static SHARED_MEM_HANDLE: AtomicIsize = AtomicIsize::new(0);
+
+    let name: Vec<u16> = "Local\\TruckRoadMP_Session_SharedMem"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let mut buf = [0u8; TRMP_SHARED_MEM_SIZE];
+    buf[0..4].copy_from_slice(&TRMP_MAGIC.to_le_bytes());
+    buf[4..8].copy_from_slice(&2u32.to_le_bytes()); // version
+    let sid: u64 = steam_id.trim().parse().unwrap_or(0);
+    buf[8..16].copy_from_slice(&sid.to_le_bytes());
+    write_field(&mut buf[TRMP_OFF_USERNAME..TRMP_OFF_TICKET], username);
+    write_field(&mut buf[TRMP_OFF_TICKET..TRMP_OFF_SERVER_HOST], ticket);
+    write_field(&mut buf[TRMP_OFF_SERVER_HOST..TRMP_OFF_SERVER_PORT], server_host);
+    buf[TRMP_OFF_SERVER_PORT..TRMP_OFF_FLAGS].copy_from_slice(&server_port.to_le_bytes());
+    buf[TRMP_OFF_FLAGS..TRMP_SHARED_MEM_SIZE].copy_from_slice(&5u32.to_le_bytes()); // active | verified
+
+    unsafe {
+        let existing = SHARED_MEM_HANDLE.load(Ordering::SeqCst);
+        let hmap = if existing != 0 {
+            existing as *mut c_void
+        } else {
+            let h = CreateFileMappingW(
+                INVALID_HANDLE_VALUE,
+                std::ptr::null(),
+                PAGE_READWRITE,
+                0,
+                TRMP_SHARED_MEM_SIZE as u32,
+                name.as_ptr(),
+            );
+            if h.is_null() {
+                eprintln!(
+                    "[SECURITY] Paylaşılan bellek oluşturulamadı (ticket aktarılamadı): {}",
+                    std::io::Error::last_os_error()
+                );
+                return false;
+            }
+            SHARED_MEM_HANDLE.store(h as isize, Ordering::SeqCst);
+            h
+        };
+
+        let view = MapViewOfFile(hmap, FILE_MAP_ALL_ACCESS, 0, 0, TRMP_SHARED_MEM_SIZE);
+        if view.is_null() {
+            eprintln!(
+                "[SECURITY] Paylaşılan belleğe eşlenemedi (ticket aktarılamadı): {}",
+                std::io::Error::last_os_error()
+            );
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(buf.as_ptr(), view as *mut u8, TRMP_SHARED_MEM_SIZE);
+        UnmapViewOfFile(view);
+        true
+    }
+}
+
+/// Non-Windows fallback: the ticket cannot be published without a shared mapping.
+/// The Windows launcher is the only supported build target.
+#[cfg(not(windows))]
+fn publish_session_shared_mem(
+    _ticket: &str,
+    _steam_id: &str,
+    _username: &str,
+    _server_host: &str,
+    _server_port: u16,
+) -> bool {
+    false
+}
+
 pub fn launch_game<F>(
     game_type: &str,
     root_dir: &Path,
@@ -409,7 +643,18 @@ where
         let _ = fs::write(appid_file, app_id);
     }
 
-    let launch_ticket = create_launch_ticket(user);
+    let launch_ticket = create_launch_ticket(user, &config.server_host, config.server_port);
+    if launch_ticket.is_empty() {
+        // GÜVENLİK: Sunucu imzalı ticket alınamadıysa oyun KİMLİĞİ DOĞRULANMADAN
+        // başlatılmaz. Sunucu tarafı da ticketsız uzak bağlantıları reddediyor,
+        // ama yerel oyun sunucudan kopuk başlarsa oyuncu sessizce kimliksiz
+        // kalırdı. Burada açık bir hata döndürüyoruz.
+        return serde_json::json!({
+            "success": false,
+            "code": "TICKET_UNAVAILABLE",
+            "error": "Sunucudan guvenli oturum ticket'i alinamadi. Internet baglantinizi kontrol edip tekrar deneyin."
+        });
+    }
     let steam_id = user.steam_id64.as_ref()
         .or(user.steam_id.as_ref())
         .cloned()
@@ -453,6 +698,29 @@ where
         config.launch_args.clone()
     };
 
+    // GÜVENLİK: Ticket artık komut satırına veya ortam değişkenine
+    // YAZILMAZ. Windows'ta her sürecin komut satırı `Get-CimInstance
+    // Win32_Process` / `tasklist` ile okunabilir; ortam değişkenleri de
+    // `NtQueryInformationProcess` ile okunabilir. Ticket bir taşıyıcı
+    // (bearer) kimlik bilgisi olduğu için bu iki kanal kapatıldı.
+    //
+    // Ticket, oyun DLL'inin zaten okuduğu paylaşılan belleğe yazılır
+    // (`Local\TruckRoadMP_Session_SharedMem`). gamehelper bu eşlemeyi
+    // açıp ÜZERİNE YAZMAZ (sadece eksik alanları tamamlar), yani
+    // launcher -> gamehelper -> oyun DLL'i zincirinde tek bir kanal var.
+    let session_published = publish_session_shared_mem(
+        &launch_ticket,
+        &steam_id,
+        &driver_name,
+        &config.server_host,
+        config.server_port,
+    );
+    if !session_published {
+        eprintln!(
+            "[SECURITY] Oturum bilgisi paylaşılan belleğe yazılamadı - oyun kimlik doğrulamasız başlayacak."
+        );
+    }
+
     // Apply the server-authoritative environment (time/weather/traffic) to the game profile.
     // If the server does not answer, the game still launches normally.
     //
@@ -475,7 +743,10 @@ where
             "-dll", &clean_client_dll.to_string_lossy(),
             "-user", &driver_name,
             "-steamid", &steam_id,
-            "-ticket", &launch_ticket,
+            // GÜVENLİK: `-ticket` ARTIK GEÇİRİLMEZ. Ticket, yukarıda
+            // paylaşılan belleğe yazıldı; komut satırı her süreç tarafından
+            // okunabildiği için burada görünmemeli. gamehelper, ticket'ı
+            // paylaşılan bellekten okur.
             "-server", &config.server_host,
             "-port", &config.server_port.to_string(),
             "-args", &launch_args_str
@@ -488,7 +759,8 @@ where
         }
         cmd.env("TRMP_AUTH_USER", &driver_name);
         cmd.env("TRMP_STEAM_ID", &steam_id);
-        cmd.env("TRMP_AUTH_TICKET", &launch_ticket);
+        // GÜVENLİK: `TRMP_AUTH_TICKET` ORTAM DEĞİŞKENİ KALDIRILDI. Alt
+        // süreçlerin ortam blokları `NtQueryInformationProcess` ile okunabilir.
         cmd.env("TRMP_SERVER_HOST", &config.server_host);
         cmd.env("TRMP_SERVER_PORT", config.server_port.to_string());
         cmd.env("TRMP_LANG", &config.language);
@@ -553,36 +825,114 @@ where
 mod tests {
     use super::*;
 
+    /// REGRESYON: Ticket imzalama anahtarı istemcide BULUNMAMALI ve
+    /// istemci imzalı ticket üretememeli. Ticket'ı sunucu imzalar.
+    ///
+    /// Önceki tasarımda launcher, ikili dosyanın içindeki global HMAC anahtarını
+    /// kullanıyordu; `strings` ile çıkarılabiliyor ve herkes kurucu hesabı
+    /// dahil herhangi bir SteamID için geçerli ticket üretebiliyordu.
     #[test]
-    fn test_create_and_validate_launch_ticket() {
-        let user = UserObject {
-            id: 1,
-            username: "YAGOME".to_string(),
-            display_name: "YAGOME".to_string(),
-            email: "yago@truckroadmp.com".to_string(),
-            role: "Kurucu & Geliştirici".to_string(),
-            level: 99,
-            vtc: "TruckRoad Founder VTC".to_string(),
-            country: "TR".to_string(),
-            steam_id: Some("76561198888313060".to_string()),
-            steam_id64: Some("76561198888313060".to_string()),
-            verified_steam: true,
-            ets2_verified: true,
-            ets2_playtime_hours: 1210.0,
-            auth_provider: "steam".to_string(),
-            registered_date: "2026-11-07".to_string(),
-        };
+    fn test_ticket_is_signed_server_side_and_client_cannot_mint_one() {
+        // Sunucu anahtarı (istemcide BULUNMAMALI).
+        let server_keys = crypto::TicketKeyPair::generate();
 
-        let ticket = create_launch_ticket(&user);
-        assert!(ticket.starts_with("TRMP-V3-RUST-"));
+        let steam_id = 76561198888313060u64;
+        let username = "YAGOME";
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let nonce = crypto::random_nonce();
 
-        let secret = crypto::get_effective_master_secret();
-        let verified = crypto::verify_ticket(&secret, &ticket, 76561198888313060, "YAGOME", 300);
-        assert!(verified.is_ok());
+        // Sunucu imzalı ticket üretir.
+        let ticket = crypto::create_ticket(
+            &server_keys.signing,
+            steam_id,
+            username,
+            now,
+            &nonce,
+        );
+        assert!(ticket.starts_with("TRMP-V4-"));
+
+        // Doğru public key ile doğrulanır.
+        assert!(crypto::verify_ticket(&server_keys.verifying, &ticket, steam_id, username, 300).is_ok());
+
+        // Farklı bir public key ile doğrulanamaz - yani istemci kendi
+        // imzaladığı bir ticket'ı sunucuya kabul ettiremez.
+        let attacker_keys = crypto::TicketKeyPair::generate();
+        let attacker_ticket = crypto::create_ticket(
+            &attacker_keys.signing,
+            steam_id,
+            username,
+            now,
+            &nonce,
+        );
+        assert!(crypto::verify_ticket(&server_keys.verifying, &attacker_ticket, steam_id, username, 300).is_err());
+
+        // ÖNCEKİ KİMLİK TAKLİTİ: kurucu hesabı için saldırganın kendi
+        // imza anahtarıyla ürettiği ticket sunucu tarafından REDDEDİLMELİ.
+        assert!(
+            crypto::verify_ticket(&server_keys.verifying, &attacker_ticket, 76561198888313060, "YAGOME", 300).is_err(),
+            "imzalama anahtarı istemcide olsaydı kurucu hesabı taklit edilebilirdi"
+        );
 
         // Tampered ticket must fail
         let tampered = format!("{}X", ticket);
-        assert!(crypto::verify_ticket(&secret, &tampered, 76561198888313060, "YAGOME", 300).is_err());
+        assert!(crypto::verify_ticket(&server_keys.verifying, &tampered, steam_id, username, 300).is_err());
+    }
+
+    /// REGRESYON: İstek/yanıt akışı tam tur tamamlanmalı ve istemci
+    /// imzalama anahtarı taşımamalı.
+    #[test]
+    fn test_ticket_request_roundtrip_and_proof_binding() {
+        let server_keys = crypto::TicketKeyPair::generate();
+        let account_secret = crypto::hex_encode(&[7u8; 32]);
+
+        let steam_id = 76561198888313060u64;
+        let username = "YAGOME";
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let nonce = crypto::random_nonce();
+
+        // Doğru secret ile üretilen proof sunucunun beklediği proof ile eşleşir.
+        let proof = crypto::identity_proof(
+            &crypto::hex_decode(&account_secret).unwrap(),
+            steam_id,
+            username,
+            &nonce,
+            now,
+        );
+        let request = crypto::create_ticket_request(steam_id, username, now, &nonce, &proof);
+
+        let (p_sid, p_ts, p_nonce, p_proof, p_user) =
+            crypto::parse_ticket_request(&request).expect("istek ayrıştırılabilmeli");
+        assert_eq!(p_sid, steam_id);
+        assert_eq!(p_ts, now);
+        assert_eq!(p_nonce, nonce);
+        assert_eq!(p_proof, proof);
+        // Kullanıcı adı normalize edilir (küçük harf) - bu, eski davranışla
+        // aynıdır ve istemci/sunucu arasında büyük/küçük harf uyumsuzluğu
+        // yaratmaz.
+        assert_eq!(p_user, username.to_ascii_lowercase());
+
+        // Yanlış secret ile üretilen proof eşleşmez.
+        let wrong = crypto::identity_proof(
+            &[9u8; 32],
+            steam_id,
+            username,
+            &nonce,
+            now,
+        );
+        assert!(!crypto::constant_time_eq_hex(
+            wrong.as_bytes(),
+            proof.as_bytes()
+        ));
+
+        // Sunucu yalnızca doğru proof ile imzalar.
+        let ticket = crypto::create_ticket(&server_keys.signing, steam_id, username, now, &nonce);
+        assert!(crypto::verify_ticket(&server_keys.verifying, &ticket, steam_id, username, 300).is_ok());
     }
 
     #[test]

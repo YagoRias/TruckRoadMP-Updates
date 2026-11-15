@@ -1,0 +1,117 @@
+{
+  "_comment": [
+    "TruckRoadMP - the stand-in catalogue.",
+    "",
+    "A player who does not own a DLC must still see the other drivers' vehicles",
+    "in full. The launcher installs the stand-in of every DLC that is missing",
+    "locally - automatically, before the game starts, without asking.",
+    "",
+    "The DLC ownership is decided by the game folder: a DLC the player owns is",
+    "there as an archive (dlc_krone.scs). The stand-in is a free package that",
+    "takes its place.",
+    "",
+    "Fields:",
+    "  id            the stand-in id",
+    "  dlc           the DLC family it stands in for (the archive name without",
+    "                the 'dlc_' prefix)",
+    "  title         the name that is shown in the launcher",
+    "  filename      the file in the game's mod folder",
+    "  downloadUrl   the direct address of the package (empty = the player has",
+    "                to take it from the Workshop)",
+    "  workshopUrl   the free alternative in the Steam Workshop",
+    "  author        the author of the stand-in"
+  ],
+  "version": 1,
+  "standins": [
+    {
+      "id": "krone",
+      "dlc": "krone",
+      "title": "Krone perde dorsesi yedegi",
+      "filename": "trump_standin_krone.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/krone.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Krone%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "schwarzmuller",
+      "dlc": "schwarzmuller",
+      "title": "Schwarzmuller perde dorsesi yedegi",
+      "filename": "trump_standin_schwarzmuller.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/schwarzmuller.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Schwarzmuller%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "kassbohrer",
+      "dlc": "kassbohrer",
+      "title": "Kassbohrer perde dorsesi yedegi",
+      "filename": "trump_standin_kassbohrer.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/kassbohrer.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Kassbohrer%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "kogel",
+      "dlc": "kogel",
+      "title": "Kogel perde dorsesi yedegi",
+      "filename": "trump_standin_kogel.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/kogel.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Kogel%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "schmitz",
+      "dlc": "schmitz",
+      "title": "Schmitz Cargobull dorsesi yedegi",
+      "filename": "trump_standin_schmitz.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/schmitz.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Schmitz%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "wielton",
+      "dlc": "wielton",
+      "title": "Wielton dorsesi yedegi",
+      "filename": "trump_standin_wielton.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/wielton.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Wielton%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "tirsan",
+      "dlc": "tirsan",
+      "title": "TIRSAN dorsesi yedegi",
+      "filename": "trump_standin_tirsan.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/tirsan.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Tirsan%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "feldbinder",
+      "dlc": "feldbinder",
+      "title": "Feldbinder tanker dorsesi yedegi",
+      "filename": "trump_standin_feldbinder.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/feldbinder.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=Feldbinder%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "hs_schoch",
+      "dlc": "hs_schoch",
+      "title": "HS-Schoch dorsesi yedegi",
+      "filename": "trump_standin_hs_schoch.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/hs_schoch.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=HS-Schoch%20trailer",
+      "author": "TruckRoadMP"
+    },
+    {
+      "id": "trailers",
+      "dlc": "trailers",
+      "title": "Cok markali dorse paketi yedegi",
+      "filename": "trump_standin_trailers.zip",
+      "downloadUrl": "https://api.truckroadmp.com/standins/trailers.zip",
+      "workshopUrl": "https://steamcommunity.com/workshop/browse/?appid=227300&searchtext=trailer%20pack",
+      "author": "TruckRoadMP"
+    }
+  ]
+}

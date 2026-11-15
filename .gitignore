@@ -44,6 +44,11 @@ Desktop.ini
 *.pem
 *.key
 *credential*
+# Sunucu imzalama anahtarı ve public key (asla depoya girmez)
+trump_server.key
+trump_server.pub
+**/trump_server.key
+**/trump_server.pub
 discord_bot/config.json
 accounts.json
 bin/accounts.json
@@ -53,3 +58,9 @@ server_status.json
 backups/
 **/backups/
 .agents/
+# RE araclarinin gecici ciktilari (arsiv indeksleri, test exe'leri)
+tools/.scs_cache/
+tools/_defs_dump.txt
+tools/_tmp_spawn.txt
+tools/*.exe
+launcher-dist/resources/*.asar

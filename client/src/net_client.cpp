@@ -109,6 +109,10 @@ bool NetworkClient::start(const std::string& host, uint16_t port, const std::str
     }
 
     m_running.store(true);
+    // The first periodic PlayerSync is sent one tick after the connection was
+    // established (the deadline is maintained by the network thread).
+    m_sync_sender.arm(std::chrono::steady_clock::now(),
+                       std::chrono::microseconds(get_sync_interval_us()));
     m_worker_thread = std::thread(&NetworkClient::network_thread_func, this);
 
     send_handshake();
@@ -125,8 +129,7 @@ void NetworkClient::stop() {
         uint8_t dc_pkt[5];
         memcpy(dc_pkt, &MAGIC_HEADER, 4);
         dc_pkt[4] = static_cast<uint8_t>(PacketType::Disconnect);
-        sendto(m_socket, reinterpret_cast<const char*>(dc_pkt), 5, 0,
-               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        send_packet_with_session_token(dc_pkt, 5);
     }
 
     m_running.store(false);
@@ -152,12 +155,7 @@ void NetworkClient::send_handshake() {
     strncpy(pkt.session_ticket, m_session_ticket.c_str(), sizeof(pkt.session_ticket) - 1);
 
     NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) + " as '" + m_player_name + "' (SteamID: " + std::to_string(m_steam_id) + ", Ticket: " + (m_session_ticket.empty() ? "NONE" : "SIGNED_RUST_TICKET") + ")");
-    std::lock_guard<std::mutex> lock(m_send_mutex);
-    int res = sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
-    if (res == SOCKET_ERROR) {
-        NetLog("[Error] send_handshake failed! Error: " + std::to_string(WSAGetLastError()));
-    }
+    send_packet_with_session_token(&pkt, sizeof(pkt));
 }
 
 static uint32_t g_sync_count = 0;
@@ -173,17 +171,71 @@ void NetworkClient::send_ping() {
     );
 
     m_last_ping_sent = std::chrono::steady_clock::now();
-    std::lock_guard<std::mutex> lock(m_send_mutex);
-    sendto(m_socket, reinterpret_cast<const char*>(&ping), sizeof(ping), 0,
+    send_packet_with_session_token(&ping, sizeof(ping));
+}
+
+void NetworkClient::publish_local_telemetry(const VehicleTelemetryData& data) {
+    std::lock_guard<std::mutex> lock(m_local_telemetry_mutex);
+    m_local_telemetry = data;
+    m_local_telemetry_stamp = std::chrono::steady_clock::now();
+}
+
+bool NetworkClient::send_packet_with_session_token_locked(const void* payload, size_t len) {
+    // NOT: `m_send_mutex` ZATEN alınmış olmalıdır.
+    if (!m_has_session_token.load()) {
+        sendto(m_socket, reinterpret_cast<const char*>(payload), static_cast<int>(len), 0,
+               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        return true;
+    }
+    // Oturum tokenı yankısı: paketin SONUNA 21 bayt eklenir (magic + version +
+    // token). Paylaşılan paket yapısı değişmez.
+    std::vector<uint8_t> frame(len + SESSION_TOKEN_ECHO_LEN);
+    memcpy(frame.data(), payload, len);
+    uint32_t tok_magic = SESSION_TOKEN_MAGIC;
+    memcpy(frame.data() + len, &tok_magic, 4);
+    frame[len + 4] = SESSION_TOKEN_VERSION;
+    memcpy(frame.data() + len + 5, m_session_token.data(), SESSION_TOKEN_LEN);
+    sendto(m_socket, reinterpret_cast<const char*>(frame.data()),
+           static_cast<int>(frame.size()), 0,
            reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    return true;
+}
+
+bool NetworkClient::send_packet_with_session_token(const void* payload, size_t len) {
+    std::lock_guard<std::mutex> lock(m_send_mutex);
+    return send_packet_with_session_token_locked(payload, len);
 }
 
 void NetworkClient::send_sync(const VehicleTelemetryData& data) {
+    // The render thread only PUBLISHES the telemetry. The packet itself is
+    // sent by the network thread (send_sync_periodic) so that the send
+    // cadence does not depend on the render frame rate any more.
+    publish_local_telemetry(data);
+
+    if (m_periodic_sync_enabled.load()) {
+        // The network thread owns the cadence - sending here as well would
+        // double the packet rate and tie it to the frame rate again.
+        return;
+    }
+    send_sync_now(data);
+}
+
+void NetworkClient::send_sync_now(const VehicleTelemetryData& data) {
     if (!m_connected.load() || m_socket == INVALID_SOCKET) {
         return;
     }
     // Do not broadcast driving position packets while sitting in the ETS2 Main Menu / Loading Screen
     if (!data.in_game) {
+        return;
+    }
+    // A paused game must not keep broadcasting its position (the render
+    // thread used to filter this out, the periodic sender has to do it
+    // itself now).
+    if (data.game_paused) {
+        return;
+    }
+    // No valid world position yet (fresh game / main menu).
+    if (std::fabs(data.pos_x) <= 0.001 && std::fabs(data.pos_z) <= 0.001) {
         return;
     }
 
@@ -210,15 +262,60 @@ void NetworkClient::send_sync(const VehicleTelemetryData& data) {
     pkt.speed_kph = data.speed_kph;
     pkt.steer_angle = data.steer_angle;
     pkt.flags = data.flags;
+    // The collision switch: the other players may (or may not) collide with
+    // this vehicle. The native (engine) path reads it - the same per player
+    // switch that TruckersMP offers.
+    if (m_collision_enabled.load()) {
+        pkt.flags |= FLAG_COLLISION_ALLOWED;
+    }
     strncpy(pkt.truck_model_id, data.truck_model[0] ? data.truck_model : "default", sizeof(pkt.truck_model_id) - 1);
+
+    // Extended visual state: wheel rotation, trailer articulation and the
+    // detailed lamp states. These let the receiving client reproduce the
+    // remote truck exactly instead of only its position.
+    pkt.wheel_rotation = data.wheel_rotation;
+    pkt.trailer_yaw = data.trailer_yaw;
+    pkt.trailer_pitch = data.trailer_pitch;
+    pkt.trailer_pos_x = data.trailer_pos_x;
+    pkt.trailer_pos_y = data.trailer_pos_y;
+    pkt.trailer_pos_z = data.trailer_pos_z;
+    pkt.light_state = data.light_state;
 
     {
         std::lock_guard<std::mutex> lock(m_send_mutex);
-        sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        // Oturum tokenı yankısı: paketin SONUNA 21 bayt eklenir. Böylece
+        // paylaşılan paket yapısı değişmez ve sunucu token'ı doğrulayabilir.
+        send_packet_with_session_token_locked(&pkt, sizeof(pkt));
     }
 
     g_sync_count++;
+}
+
+void NetworkClient::send_sync_periodic() {
+    // Called from the NETWORK thread. The cadence is driven by the monotonic
+    // deadline m_next_sync_send - it is completely independent of the render
+    // frame rate (the old implementation checked the timer once per rendered
+    // frame, so the real period was ceil(frame_time / interval) * frame_time:
+    // 144 FPS -> 48 Hz, 30 FPS -> 30 Hz, 60 FPS -> 30<->60 Hz jitter).
+    VehicleTelemetryData data{};
+    std::chrono::steady_clock::time_point stamp{};
+    {
+        std::lock_guard<std::mutex> lock(m_local_telemetry_mutex);
+        data = m_local_telemetry;
+        stamp = m_local_telemetry_stamp;
+    }
+
+    if (stamp == std::chrono::steady_clock::time_point{}) {
+        return; // nothing published yet
+    }
+    const auto age = std::chrono::steady_clock::now() - stamp;
+    if (age > std::chrono::milliseconds(kLocalTelemetryMaxAgeMs)) {
+        // The render thread stopped publishing (game paused / not in game):
+        // do not keep sending a stale position.
+        return;
+    }
+
+    send_sync_now(data);
 }
 
 void NetworkClient::send_chat(uint8_t channel, const std::string& message) {
@@ -260,9 +357,7 @@ void NetworkClient::send_chat(uint8_t channel, const std::string& message) {
     strncpy(pkt.sender_name, m_player_name.c_str(), sizeof(pkt.sender_name) - 1);
     strncpy(pkt.message, message.c_str(), sizeof(pkt.message) - 1);
 
-    std::lock_guard<std::mutex> lock(m_send_mutex);
-    sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    send_packet_with_session_token(&pkt, sizeof(pkt));
 }
 
 void NetworkClient::send_voice(const uint8_t* audio_payload, uint16_t length) {
@@ -278,10 +373,8 @@ void NetworkClient::send_voice(const uint8_t* audio_payload, uint16_t length) {
     pkt.data_len = (std::min)(length, static_cast<uint16_t>(sizeof(pkt.audio_payload)));
     memcpy(pkt.audio_payload, audio_payload, pkt.data_len);
 
-    std::lock_guard<std::mutex> lock(m_send_mutex);
     size_t send_len = sizeof(VoicePacket);
-    sendto(m_socket, reinterpret_cast<const char*>(&pkt), static_cast<int>(send_len), 0,
-           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    send_packet_with_session_token(&pkt, send_len);
 }
 
 void NetworkClient::send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason) {
@@ -299,9 +392,7 @@ void NetworkClient::send_admin_command(uint8_t action, uint64_t target_steam_id,
     pkt.duration_seconds = duration_sec;
     strncpy_s(pkt.reason, reason.c_str(), sizeof(pkt.reason) - 1);
 
-    std::lock_guard<std::mutex> lock(m_send_mutex);
-    sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    send_packet_with_session_token(&pkt, sizeof(pkt));
 }
 
 void NetworkClient::send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_t r, uint8_t g, uint8_t b,
@@ -325,9 +416,7 @@ void NetworkClient::send_tuning(uint8_t chassis_type, uint8_t cabin_type, uint8_
     }
     strncpy_s(pkt.truck_brand, brand.c_str(), sizeof(pkt.truck_brand) - 1);
 
-    std::lock_guard<std::mutex> lock(m_send_mutex);
-    sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-           reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+    send_packet_with_session_token(&pkt, sizeof(pkt));
 }
 
 void NetworkClient::send_vehicle_customization(const std::vector<VehicleCustomizationPacket>& chunks) {
@@ -336,8 +425,7 @@ void NetworkClient::send_vehicle_customization(const std::vector<VehicleCustomiz
 
     std::lock_guard<std::mutex> lock(m_send_mutex);
     for (const auto& pkt : chunks) {
-        sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        send_packet_with_session_token_locked(&pkt, sizeof(pkt));
     }
 }
 
@@ -347,8 +435,7 @@ void NetworkClient::send_vehicle_definition(const std::vector<VehicleDefinitionP
 
     std::lock_guard<std::mutex> lock(m_send_mutex);
     for (const auto& pkt : chunks) {
-        sendto(m_socket, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-               reinterpret_cast<const sockaddr*>(&m_server_addr), sizeof(m_server_addr));
+        send_packet_with_session_token_locked(&pkt, sizeof(pkt));
     }
 }
 
@@ -366,6 +453,27 @@ void NetworkClient::network_thread_func() {
         while ((bytes = recvfrom(m_socket, buffer, sizeof(buffer), 0,
                                  reinterpret_cast<sockaddr*>(&from), &from_len)) >= 5) {
             uint32_t magic = *reinterpret_cast<const uint32_t*>(buffer);
+
+            // ── OTURUM TOKENI ÖDÜLÜ ("TRMS") ──────────────────────────────
+            // Sunucu, handshake cevabından SONRA ayrı bir datagram olarak
+            // oturum tokenını gönderir. Bu kanal paylaşılan paket yapısını
+            // değiştirmez, eski sunucular bu datagramı yok sayar.
+            //
+            // Format (26 bayt): magic(4) | version(1) | kind(1) | player_id(4) | token(16)
+            if (magic == SESSION_TOKEN_MAGIC && bytes >= 26) {
+                if (buffer[4] == SESSION_TOKEN_VERSION && buffer[5] == 0x01) {
+                    uint32_t granted_for = 0;
+                    memcpy(&granted_for, buffer + 6, 4);
+                    // Token yalnızca kendi oturumumuzun tokenıysa kabul edilir.
+                    if (granted_for == m_local_player_id.load()) {
+                        memcpy(m_session_token.data(), buffer + 10, SESSION_TOKEN_LEN);
+                        m_has_session_token.store(true);
+                        NetLog("Session token received from server.");
+                    }
+                }
+                continue;
+            }
+
             if (magic == MAGIC_HEADER) {
                 // Any valid server packet confirms the server is alive and responding
                 m_last_pong_time = std::chrono::steady_clock::now();
@@ -386,6 +494,9 @@ void NetworkClient::network_thread_func() {
                         m_reconnect_attempt.store(0);
                         m_connection_state.store(ConnectionState::Connected);
                         m_last_pong_time = std::chrono::steady_clock::now();
+                        // Restart the periodic sync cadence with the new tick
+                        // rate (the first packet goes out immediately).
+                        m_sync_sender.rearm_now(std::chrono::steady_clock::now());
                         NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
                     } else if (resp->status == 1) {
                         std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
@@ -485,54 +596,27 @@ void NetworkClient::network_thread_func() {
                             m_has_pending_rollback.store(true);
                         }
                     } else {
-                        bool within_500m = true;
-                        if (m_has_local_pos.load()) {
-                            double dx = sync->pos_x - m_local_pos_x.load();
-                            double dy = sync->pos_y - m_local_pos_y.load();
-                            double dz = sync->pos_z - m_local_pos_z.load();
-                            double dist_sq = dx * dx + dy * dy + dz * dz;
-                            if (dist_sq > (500.0 * 500.0)) {
-                                within_500m = false;
-                            }
-                        }
-
-                        if (!within_500m) {
-                            // Enforce strict 500m isolation: immediately despawn any vehicle beyond 500m
-                            {
-                                std::lock_guard<std::mutex> lock(m_players_mutex);
-                                m_players.erase(sync->player_id);
-                            }
-                            RemoteVehicleManager::get().despawn_vehicle(sync->player_id);
-                        } else {
-                            {
-                                std::lock_guard<std::mutex> lock(m_players_mutex);
-                                auto& remote = m_players[sync->player_id];
-                                remote.id = sync->player_id;
-                                remote.last_sync = *sync;
-                                remote.last_updated = std::chrono::steady_clock::now();
-                                if (remote.name.empty()) {
-                                    remote.name = "Driver #" + std::to_string(sync->player_id);
-                                }
-                            }
-                            // Replicate vehicle actor in Prism3D world
-                            RemoteVehicleManager::get().update_vehicle_sync(*sync);
-                        }
+                        handle_player_sync(*sync);
                     }
                 } else if (type == static_cast<uint8_t>(PacketType::PlayerSpawn) && bytes >= static_cast<int>(sizeof(PlayerSpawnPacket))) {
                     const auto* spawn = reinterpret_cast<const PlayerSpawnPacket*>(buffer);
                     if (spawn->player_id != m_local_player_id.load()) {
-                        bool within_500m = true;
+                        // The isolation radius is measured on the GROUND PLANE
+                        // (see kIsolationRadiusM): a truck 300 m below on an
+                        // overpass must not blink out of the world.
+                        bool within_range = true;
                         if (m_has_local_pos.load()) {
                             double dx = spawn->initial_pos_x - m_local_pos_x.load();
-                            double dy = spawn->initial_pos_y - m_local_pos_y.load();
                             double dz = spawn->initial_pos_z - m_local_pos_z.load();
-                            double dist_sq = dx * dx + dy * dy + dz * dz;
-                            if (dist_sq > (500.0 * 500.0)) {
-                                within_500m = false;
+                            double dy = spawn->initial_pos_y - m_local_pos_y.load();
+                            double horiz_sq = dx * dx + dz * dz;
+                            if (horiz_sq > (kIsolationRadiusM * kIsolationRadiusM) ||
+                                std::fabs(dy) > kIsolationVerticalToleranceM) {
+                                within_range = false;
                             }
                         }
 
-                        if (within_500m) {
+                        if (within_range) {
                             char nameBuf[33] = {0};
                             memcpy(nameBuf, spawn->player_name, 32);
                             std::string pName = nameBuf;
@@ -554,6 +638,17 @@ void NetworkClient::network_thread_func() {
                                 remote.last_sync.pos_y = spawn->initial_pos_y;
                                 remote.last_sync.pos_z = spawn->initial_pos_z;
                                 remote.last_sync.heading = spawn->initial_heading;
+
+                                // Seed the interpolation history with the spawn
+                                // state so that the HUD has a valid sample
+                                // before the first sync packet arrives.
+                                interp::Sample sample;
+                                sample.pos_x = spawn->initial_pos_x;
+                                sample.pos_y = spawn->initial_pos_y;
+                                sample.pos_z = spawn->initial_pos_z;
+                                sample.heading = spawn->initial_heading;
+                                sample.stamp = remote.last_updated;
+                                m_player_histories[spawn->player_id].push(sample);
                             }
 
                             RemoteVehicleManager::get().spawn_vehicle(
@@ -567,6 +662,7 @@ void NetworkClient::network_thread_func() {
                     {
                         std::lock_guard<std::mutex> lock(m_players_mutex);
                         m_players.erase(despawn->player_id);
+                        m_player_histories.erase(despawn->player_id);
                     }
                     RemoteVehicleManager::get().despawn_vehicle(despawn->player_id);
                 } else if (type == static_cast<uint8_t>(PacketType::WorldStateSync) && bytes >= static_cast<int>(sizeof(WorldStateSyncPacket))) {
@@ -696,9 +792,13 @@ void NetworkClient::network_thread_func() {
                         if (VehicleCustomizationSync::get().accumulate(customization->player_id, *customization, blob)) {
                             VehicleCustomizationInfo info;
                             if (VehicleCustomizationSync::parse_blob(blob, info)) {
-                                // Safe guard: skip only the parts that are not part of the
-                                // local game archives, keep everything else untouched.
-                                info = VehicleCustomizationSync::filter_unavailable_parts(info);
+                                // The parts are NOT filtered here. A part whose DLC
+                                // is not installed locally is still drawn - as a
+                                // stand-in in a neutral colour (the stand-in mask
+                                // is built in apply_vehicle_configuration). The
+                                // engine path (the .sii definition) is a separate
+                                // packet: the game itself skips the parts it
+                                // cannot load, so the vehicle still loads.
 
                                 {
                                     std::lock_guard<std::mutex> lock(m_players_mutex);
@@ -820,6 +920,7 @@ void NetworkClient::network_thread_func() {
                     auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->second.last_updated).count();
                     if (elapsed_ms > 2000) {
                         pruned_ids.push_back(it->first);
+                        m_player_histories.erase(it->first);
                         it = m_players.erase(it);
                     } else {
                         ++it;
@@ -831,8 +932,102 @@ void NetworkClient::network_thread_func() {
             }
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        // 4. Frame rate independent PlayerSync emission.
+        //    The periodic PlayerSync packets are emitted HERE (network thread)
+        //    and not from the render thread: the cadence follows a monotonic
+        //    deadline and is therefore independent of the render frame rate.
+        if (m_connected.load()) {
+            const auto interval = std::chrono::microseconds(get_sync_interval_us());
+            if (m_sync_sender.due(now, interval)) {
+                send_sync_periodic();
+            }
+        }
+
+        // Sleep until the next deadline. The sync deadline shortens the sleep
+        // so that the send cadence stays accurate (the poll interval is 3 ms,
+        // the sync interval is 16.6 ms at 60 Hz).
+        const auto sleep_now = std::chrono::steady_clock::now();
+        auto wake = sleep_now + std::chrono::milliseconds(3);
+        const auto until_sync = m_sync_sender.until(sleep_now);
+        if (until_sync > std::chrono::steady_clock::duration::zero() &&
+            until_sync < std::chrono::milliseconds(3)) {
+            wake = sleep_now + until_sync;
+        }
+        if (wake <= sleep_now) {
+            wake = sleep_now + std::chrono::milliseconds(1);
+        }
+        std::this_thread::sleep_until(wake);
     }
+}
+
+void NetworkClient::handle_player_sync(const PlayerSyncPacket& sync) {
+    const auto now = std::chrono::steady_clock::now();
+
+    // --- Isolation check ------------------------------------------------
+    // The radius is measured on the GROUND PLANE. A driver 400 m ahead and
+    // 300 m below (motorway overpass) is NOT too far away - the old 3D
+    // Euclidean check dropped it and the truck blinked out of the world.
+    bool within_range = true;
+    if (m_has_local_pos.load()) {
+        const double dx = sync.pos_x - m_local_pos_x.load();
+        const double dz = sync.pos_z - m_local_pos_z.load();
+        const double dy = sync.pos_y - m_local_pos_y.load();
+        const double horiz_sq = dx * dx + dz * dz;
+        if (horiz_sq > (kIsolationRadiusM * kIsolationRadiusM) ||
+            std::fabs(dy) > kIsolationVerticalToleranceM) {
+            within_range = false;
+        }
+    }
+
+    if (!within_range) {
+        // The driver left the bubble: despawn it immediately.
+        {
+            std::lock_guard<std::mutex> lock(m_players_mutex);
+            m_players.erase(sync.player_id);
+            m_player_histories.erase(sync.player_id);
+        }
+        RemoteVehicleManager::get().despawn_vehicle(sync.player_id);
+        return;
+    }
+
+    // --- Sequence check + state update ----------------------------------
+    {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        auto& remote = m_players[sync.player_id];
+        if (remote.has_sequence && sync.sequence <= remote.last_sequence) {
+            // Out of order / duplicated packet: the server sends monotonic
+            // sequences, so this state is older than the one we already have
+            // and must not overwrite it.
+            return;
+        }
+        remote.has_sequence = true;
+        remote.last_sequence = sync.sequence;
+
+        remote.id = sync.player_id;
+        remote.last_sync = sync;
+        remote.last_updated = now;
+        if (remote.name.empty()) {
+            remote.name = "Driver #" + std::to_string(sync.player_id);
+        }
+
+        // Interpolation history: the last N received states together with
+        // their LOCAL receive timestamp.
+        interp::Sample sample;
+        sample.pos_x = sync.pos_x;
+        sample.pos_y = sync.pos_y;
+        sample.pos_z = sync.pos_z;
+        sample.heading = sync.heading;
+        sample.pitch = sync.pitch;
+        sample.roll = sync.roll;
+        sample.speed_kph = sync.speed_kph;
+        sample.steer_angle = sync.steer_angle;
+        sample.flags = sync.flags;
+        sample.stamp = now;
+        m_player_histories[sync.player_id].push(sample);
+    }
+
+    // Replicate vehicle actor in Prism3D world
+    RemoteVehicleManager::get().update_vehicle_sync(sync);
 }
 
 void NetworkClient::set_player_muted(uint32_t player_id, bool muted) {
@@ -866,6 +1061,15 @@ void NetworkClient::disconnect_permanently() {
 bool NetworkClient::is_player_muted(uint32_t player_id) {
     std::lock_guard<std::mutex> lock(m_muted_mutex);
     return m_muted_players.find(player_id) != m_muted_players.end();
+}
+
+bool NetworkClient::can_collide_with(uint32_t player_id) const {
+    // The local player has to allow the collision AND the remote one too.
+    if (!m_collision_enabled.load()) return false;
+    std::lock_guard<std::mutex> lock(m_players_mutex);
+    auto it = m_players.find(player_id);
+    if (it == m_players.end()) return false;
+    return (it->second.last_sync.flags & FLAG_COLLISION_ALLOWED) != 0;
 }
 
 void NetworkClient::set_test_bot_enabled(bool enabled) {
@@ -940,12 +1144,48 @@ void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double 
         out.reserve((std::max)(needed, static_cast<size_t>(128)));
     }
 
+    // The remote players are rendered 100 ms in the past, so that the state
+    // that is shown can be interpolated between two neighbouring packets.
+    const auto now = std::chrono::steady_clock::now();
+    const auto render_time = now - std::chrono::milliseconds(interp::kInterpolationDelayMs);
+
     for (const auto& pair : m_players) {
         RemotePlayer p = pair.second;
+
+        // The INTERPOLATED state is the single source of truth for the HUD.
+        // Without it the nametags / radar blips step at exactly the server
+        // broadcast rate (the new packet was simply drawn on top of the old
+        // one).
+        auto hit = m_player_histories.find(pair.first);
+        if (hit != m_player_histories.end()) {
+            interp::Sample sample;
+            if (hit->second.sample_at(render_time, sample)) {
+                p.last_sync.pos_x = sample.pos_x;
+                p.last_sync.pos_y = sample.pos_y;
+                p.last_sync.pos_z = sample.pos_z;
+                p.last_sync.heading = sample.heading;
+                p.last_sync.pitch = sample.pitch;
+                p.last_sync.roll = sample.roll;
+                p.last_sync.speed_kph = sample.speed_kph;
+                p.last_sync.steer_angle = sample.steer_angle;
+                p.last_sync.flags = sample.flags;
+
+                // The GUI still applies a small dead reckoning extrapolation
+                // from `last_updated`. Pointing it at the exact render time
+                // of the interpolation bounds its residual by the
+                // interpolation delay (100 ms) instead of the previous 500 ms:
+                // the HUD now extrapolates only the tiny remainder that the
+                // interpolation cannot cover, and a driver that stops sending
+                // does not drift away any more.
+                p.last_updated = render_time;
+            }
+        }
+
+        // The distance is measured on the ground plane: a driver on an
+        // overpass below is not "500 m away" (see kIsolationRadiusM).
         double dx = p.last_sync.pos_x - local_x;
-        double dy = p.last_sync.pos_y - local_y;
         double dz = p.last_sync.pos_z - local_z;
-        p.distance_m = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
+        p.distance_m = static_cast<float>(std::sqrt(dx * dx + dz * dz));
         p.is_muted = (m_muted_players.find(p.id) != m_muted_players.end());
         out.push_back(p);
     }
@@ -1000,6 +1240,10 @@ void NetworkClient::get_players_snapshot(std::vector<RemotePlayer>& out, double 
         bot.is_muted = (m_muted_players.find(bot.id) != m_muted_players.end());
         bot.last_updated = std::chrono::steady_clock::now();
 
+        // The simulated driver needs a monotonic sequence as well - the remote
+        // vehicle manager ignores duplicated / out of order states.
+        static uint32_t bot_sequence = 0;
+        bot.last_sync.sequence = ++bot_sequence;
         bot.last_sync.player_id = bot.id;
         bot.last_sync.pos_x = bot_x;
         bot.last_sync.pos_y = bot_y;

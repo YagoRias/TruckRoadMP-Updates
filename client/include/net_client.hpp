@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol.hpp"
+#include "interp_math.hpp"
 #include "telemetry.hpp"
 #include "vehicle_customization.hpp"
 
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <unordered_map>
 #include <unordered_set>
+#include <array>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -37,6 +39,12 @@ struct RemotePlayer {
     uint32_t ping_ms = 45;
     bool is_muted = false;
     std::chrono::steady_clock::time_point last_updated;
+
+    /// Last accepted sequence number of this player. The server sends
+    /// monotonic sequences, so a packet with sequence <= last_sequence is a
+    /// duplicated / out of order packet and is ignored.
+    uint32_t last_sequence = 0;
+    bool has_sequence = false;
 
     /// Complete vehicle configuration of the remote player (paint, parts, trailer).
     VehicleCustomizationInfo customization;
@@ -84,6 +92,55 @@ struct RemoteAiVehicle {
     float    speed_kph = 0.0f;
     float    distance_m = 0.0f;
     std::chrono::steady_clock::time_point last_updated;
+};
+
+/// Monotonic deadline helper for the frame rate independent PlayerSync
+/// emission.
+///
+/// The old implementation checked the send timer once per RENDERED FRAME, so
+/// the real period was ceil(frame_time / interval) * frame_time (144 FPS ->
+/// 48 Hz, 30 FPS -> 30 Hz, 60 FPS -> 30<->60 Hz jitter). This helper keeps a
+/// deadline that is advanced by exactly one interval, so the cadence only
+/// depends on the wall clock and never on the frame rate.
+struct PeriodicSender {
+    std::chrono::steady_clock::time_point next_send{};
+    bool armed = false;
+
+    /// Restarts the cadence (the next send happens after one interval).
+    void arm(std::chrono::steady_clock::time_point now, std::chrono::microseconds interval) {
+        next_send = now + interval;
+        armed = true;
+    }
+
+    /// Restarts the cadence - the next send happens immediately.
+    void rearm_now(std::chrono::steady_clock::time_point now) {
+        next_send = now;
+        armed = true;
+    }
+
+    /// Returns true when the deadline was reached. The deadline is advanced by
+    /// exactly one interval, so the average rate is exactly 1 / interval.
+    /// When the caller was blocked for longer than one interval the deadline
+    /// is resynchronised (no burst of catch up packets).
+    bool due(std::chrono::steady_clock::time_point now, std::chrono::microseconds interval) {
+        if (!armed) {
+            arm(now, interval);
+            return false;
+        }
+        if (now < next_send) {
+            return false;
+        }
+        next_send += interval;
+        if (next_send <= now) {
+            next_send = now + interval;
+        }
+        return true;
+    }
+
+    /// Time until the next send (negative when the deadline is overdue).
+    std::chrono::steady_clock::duration until(std::chrono::steady_clock::time_point now) const {
+        return next_send - now;
+    }
 };
 
 class NetworkClient {
@@ -138,8 +195,32 @@ public:
         return 100000 + m_local_player_id.load();
     }
 
+    /// Oturum tokenı (128 bit) - sunucu handshake'ten sonra "TRMS" paketiyle
+    /// gönderir. İstemci her paketin SONUNA ekleyerek sunucuya geri yankılar.
+    ///
+    /// GÜVENLİK: UDP kaynak adresi taklit edilebilir. Token, oturumun gerçek
+    /// sahipliğini kanıtlar; token olmadan gelen paketler (muafiyet penceresi
+    /// dışında) reddedilir.
+    ///
+    /// Protokolün paylaşılan paket yapısı DEĞİŞMEZ: yankı, paketin sonuna
+    /// eklenen 21 baytlık ayrı bir "TRMS" imzasıdır.
+    static constexpr size_t SESSION_TOKEN_LEN = 16;
+    static constexpr uint32_t SESSION_TOKEN_MAGIC = 0x54524D53; // "TRMS"
+    static constexpr uint8_t SESSION_TOKEN_VERSION = 0x01;
+    static constexpr size_t SESSION_TOKEN_ECHO_LEN = 21; // magic(4)+ver(1)+token(16)
+
     void set_player_muted(uint32_t player_id, bool muted);
     bool is_player_muted(uint32_t player_id);
+
+    /// True when the other players may collide with this vehicle.
+    bool is_collision_enabled() const { return m_collision_enabled.load(); }
+
+    /// Turns the collision with the other players on or off. The switch is
+    /// sent with every sync packet, so the other clients know it.
+    void set_collision_enabled(bool enabled) { m_collision_enabled.store(enabled); }
+
+    /// True when the given remote player allows a collision with him.
+    bool can_collide_with(uint32_t player_id) const;
 
     /// Immediately starts a new connection attempt (used by the "Şimdi Bağlan" button).
     void force_reconnect();
@@ -147,7 +228,28 @@ public:
     /// Stops the multiplayer connection completely (used by the "Oyundan Çık" button).
     void disconnect_permanently();
 
+    /// Publishes the latest local telemetry.
+    ///
+    /// The PlayerSync packets are NOT sent by the render thread any more: the
+    /// render thread only publishes the telemetry here and the NETWORK thread
+    /// emits the packets on its own monotonic schedule. The send cadence is
+    /// therefore independent of the render frame rate (it used to be
+    /// quantised to whole frames: 144 FPS -> 48 Hz, 30 FPS -> 30 Hz,
+    /// 60 FPS -> 30<->60 Hz jitter).
+    void publish_local_telemetry(const VehicleTelemetryData& data);
+
+    /// Sends the local state immediately (legacy API).
+    ///
+    /// While the periodic sender is enabled (default) the call only publishes
+    /// the telemetry - the network thread sends it with the next tick (max.
+    /// one tick interval later). Disable the periodic sender to get the old
+    /// "send right now" behaviour back.
     void send_sync(const VehicleTelemetryData& data);
+
+    /// Enables / disables the network thread driven periodic PlayerSync.
+    void set_periodic_sync_enabled(bool enabled) { m_periodic_sync_enabled.store(enabled); }
+    bool is_periodic_sync_enabled() const { return m_periodic_sync_enabled.load(); }
+
     void send_chat(uint8_t channel, const std::string& message);
     void send_voice(const uint8_t* audio_payload, uint16_t length);
     void send_admin_command(uint8_t action, uint64_t target_steam_id, uint32_t target_player_id, uint32_t duration_sec, const std::string& reason);
@@ -181,7 +283,33 @@ private:
     void send_handshake();
     void send_ping();
 
+    /// Sends a packet, appending the session-token echo when the server has
+    /// granted one. Takes `m_send_mutex` itself.
+    bool send_packet_with_session_token(const void* payload, size_t len);
+
+    /// Same as above but the caller already holds `m_send_mutex`.
+    bool send_packet_with_session_token_locked(const void* payload, size_t len);
+
+    /// Builds and sends a PlayerSync packet right now.
+    void send_sync_now(const VehicleTelemetryData& data);
+    /// Network thread tick: sends the local state when the periodic deadline
+    /// is reached (frame rate independent).
+    void send_sync_periodic();
+    /// Handles an incoming PlayerSync packet of a remote player.
+    void handle_player_sync(const PlayerSyncPacket& sync);
+
     static constexpr uint32_t MAX_RECONNECT_ATTEMPTS = 10;
+
+    /// The isolation radius is measured on the GROUND PLANE: a truck that
+    /// drives 300 m below on a motorway overpass is not "too far away" and
+    /// must not blink out of the world.
+    static constexpr double kIsolationRadiusM = 500.0;
+    /// Generous vertical tolerance of the isolation check (multi level
+    /// interchanges are ~40 m apart, 400 m covers every map).
+    static constexpr double kIsolationVerticalToleranceM = 400.0;
+    /// A published local telemetry sample older than this is ignored (the
+    /// render thread stopped publishing -> the game is paused / not in game).
+    static constexpr int kLocalTelemetryMaxAgeMs = 250;
 
     std::string m_host;
     uint16_t m_port = 7777;
@@ -202,12 +330,30 @@ private:
     std::string m_last_disconnect_reason{"Sunucu baglantisi bekleniyor..."};
     std::atomic<uint32_t> m_local_player_id{0};
     std::atomic<uint32_t> m_ping_ms{0};
+    /// True when the other players may collide with this vehicle. The flag is
+    /// sent with every sync packet (FLAG_COLLISION_ALLOWED) and the native
+    /// (engine) path uses it.
+    std::atomic<bool> m_collision_enabled{true};
+
+    /// Sunucudan alınan oturum tokenı (128 bit). `m_has_session_token` true
+    /// olduğunda her gönderilen paketin sonuna yankı olarak eklenir.
+    std::array<uint8_t, SESSION_TOKEN_LEN> m_session_token{};
+    std::atomic<bool> m_has_session_token{false};
     std::atomic<uint8_t> m_tick_rate{60};
     std::atomic<double> m_local_pos_x{0.0};
     std::atomic<double> m_local_pos_y{0.0};
     std::atomic<double> m_local_pos_z{0.0};
     std::atomic<bool> m_has_local_pos{false};
-    uint32_t m_sequence = 0;
+    std::atomic<uint32_t> m_sequence{0};
+
+    /// Latest local telemetry published by the render thread. The network
+    /// thread sends it on its own schedule.
+    std::mutex m_local_telemetry_mutex;
+    VehicleTelemetryData m_local_telemetry{};
+    std::chrono::steady_clock::time_point m_local_telemetry_stamp{};
+    std::atomic<bool> m_periodic_sync_enabled{true};
+    /// Deadline of the next periodic PlayerSync (network thread only).
+    PeriodicSender m_sync_sender;
 
     SOCKET m_socket = INVALID_SOCKET;
     sockaddr_in m_server_addr{};
@@ -216,6 +362,10 @@ private:
     std::thread m_worker_thread;
     mutable std::mutex m_players_mutex;
     std::unordered_map<uint32_t, RemotePlayer> m_players;
+    /// Interpolation history of the remote players (guarded by
+    /// m_players_mutex): the last N received states with their local receive
+    /// timestamp.
+    std::unordered_map<uint32_t, interp::History> m_player_histories;
 
     std::mutex m_ai_mutex;
     std::vector<RemoteAiVehicle> m_ai_vehicles;

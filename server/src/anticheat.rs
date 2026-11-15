@@ -11,6 +11,10 @@
 //! * Güvenilir zaman SADECE sunucunun `Instant` saatidir. İstemci `timestamp_ms` değeri yalnızca
 //!   "saat sapması" (fake-lag) analizinde ve ivme penceresinde kullanılır; hız/mesafe kararı
 //!   istemci saatine güvenmez.
+//! * İstemciden gelen HİÇBİR bayrak (ör. `FLAG_GHOST_MODE`) anti-cheat kararına girdi olmaz.
+//!   "Hayalet modu", "yeniden doğuş" ve "ışınlanma" gibi durumların tamamı SUNUCU tarafından
+//!   (`authorize_respawn` / `authorize_teleport`) yetkilendirilir; istemci kendi bayrağını
+//!   ayarlayarak hız/konum kontrolünden kaçamaz.
 //!
 //! Neden "hız = mesafe / dt" yerine hareket bütçesi (movement budget)?
 //! -------------------------------------------------------------------
@@ -34,6 +38,19 @@ const PACKET_TYPE_PLAYER_SYNC: u8 = 0x05;
 const SHARDS: usize = 16;
 const BURST_RING: usize = 32;
 const KPH_TO_MPS: f64 = 1.0 / 3.6;
+
+/// Resume (ağ takılması sonrası) rebaseline'ında kabul edilecek sıçramanın "fiziksel tutarlılık"
+/// çarpanı: sıçrama `vmax * dt_gap * RESUME_SPEED_MARGIN` ile sınırlanır.
+/// 1.0 = tam olarak sunucu hız limiti. 1.5, ağ gecikmesinin AZALDIĞI durumlarda (paket
+/// kuyruğu boşalırken) meşru oyuncunun haksız yere cezalandırılmaması için küçük bir pay
+/// bırakır. Bu pay "dur-paussla-ışınlan" hile desenini en fazla 1.5x hız limitine çeker;
+/// sınırsız (500 m) bir sıçrama bu çarpan olmadan ~1200 km/s'lik bir hile açığıdır.
+const RESUME_SPEED_MARGIN: f64 = 1.5;
+
+/// Sunucu grace penceresinde "yeniden konumlandırma" paketi olarak sayılacak asgari
+/// sıçrama (m). Bu eşiğin altındaki hareketler (ör. servisten çıkış) grace'i tüketmez;
+/// oyuncu normal kontrollerle devam eder ve grace ileride kullanılabilir kalır.
+const GRACE_REPOSITION_MIN_M: f64 = 50.0;
 
 // ───────────────────────────── Genel tipler ─────────────────────────────
 
@@ -118,6 +135,29 @@ pub struct AntiCheatConfig {
     /// Hareket bütçesi tavanı: "kaç saniyelik azami hızda yol biriktirilebilir".
     /// Aynı zamanda tek paketteki azami sıçrama = `vmax * bu değer`.
     pub burst_budget_secs: f64,
+    /// Gerçek bir duraklamadan sonra kabul edilen AZAMİ sıçrama (metre).
+    /// Bu sınırın üstündeki bir sıçrama teleport sayılır (hile değil, hata).
+    pub max_resync_jump_m: f64,
+    /// Yeni bir taban çizgisi (rebaseline) kurulması için gereken minimum
+    /// boşluk (saniye). Bu eşiğin ÜSTÜNDEKİ bir boşluk, oyuncunun o sürede
+    /// gerçekten yol almış olabileceği anlamına gelir.
+    ///
+    /// NOT: Çok geniş bir eşik (örn. 1.5 sn) meşru sürücüleri gereksiz yere
+    /// rebaseline eder ve yokuş momentumunu kaybettirir. 5 saniye, gerçek bir
+    /// ağ kesintisi ile normal bir gecikme arasındaki makul sınırıdır.
+    pub max_resync_gap_secs: f64,
+    /// Hız ihlali (SpeedHack) cezasının tekrar yazılması için gereken süre (ms).
+    /// Tek bir ağ duraklaması tek bir ceza üretmelidir, paket başına bir tane değil.
+    pub speed_strike_cooldown_ms: u64,
+    /// Momentum (eylemsizlik) tavanının istemci bildirilen hızla yükseltilmesine
+    /// izin verilen azami süre (ms). Bu süre dolduğunda tavan sertçe `max_speed_kph`
+    /// değerine döner - istemci kendi hız sınırını kendisi yükseltemez.
+    pub momentum_grace_ms: u64,
+    /// Bütçe yenilemesinde kullanılabilecek istemci zaman DELTASININ azami
+    /// değeri (saniye). 60 Hz'de beklenen delta ~0.0167 s'dir. Bu sınır,
+    /// hilecinin kendi saatini ileri atlayarak hareket bütçesini şişirmesini
+    /// engeller: delta ne kadar büyük olursa olsun bu değerle sınırlanır.
+    pub max_client_dt_secs: f64,
 
     /// Pozitif ivme sınırı (m/s²). Varsayılan 9.0.
     pub max_accel_mps2: f64,
@@ -146,10 +186,24 @@ pub struct AntiCheatConfig {
     pub burst_max_packets: usize,
     /// Saat sapması bu değeri aşarsa paket bayattır (ms).
     pub max_delay_ms: u32,
-    /// İstemci kristal sapması için taban ofsetinin yavaş yukarı sızma hızı (µs/s).
+    /// İstemci kristal sapması için taban ofsetinin yukarı sızma hızı (µs/s).
+    /// 50_000 = 50 ms/s: geçici bir gecikme artışı (VPN, hücresel veri, yoğun ağ) saniyeler
+    /// içinde normale döner. Eski 200 µs/s değeri bir 2.5 sn'lik gecikme artışının
+    /// ~3.5 saatte (12_500 sn) sönmesi anlamına geliyordu ve oyuncuyu saatlerce kilitliyordu.
     pub clock_leak_us_per_s: i64,
     /// Lag/burst ihlali için ceza puanı en sık bu aralıkla yazılır (ms).
     pub lag_strike_cooldown_ms: u32,
+
+    /// Resume (ağ takılması sonrası yeniden başlama) rebaseline'ı için azami
+    /// sessizlik (s). Bu süreden uzun bir boşluk, bağlantının koptuğu / ekranın
+    /// kapandığı anlamına gelir; oyuncu yeni el açmalıdır. Sınırsız bırakılırsa
+    /// hileci "uzun bekle, sonra ışınlan" hilesini sınırsız kullanabilirdi.
+    pub max_resume_gap_secs: f64,
+
+    /// Ölçülen gecikme (ping) başına ek tolerans çarpanı (saniye başına).
+    /// 0.5 → 300 ms'lik gecikmede hareket bütçesi %15 genişler (jitter payı).
+    /// Değer 0 ise ping toleransı uygulanmaz.
+    pub ping_tolerance_per_sec: f64,
 
     /// Dünya koordinat sınırı (|x|,|y|,|z| ≤ bu). Bozuk/NaN koordinat koruması.
     pub world_limit_m: f64,
@@ -167,6 +221,23 @@ impl Default for AntiCheatConfig {
             downhill_boost_kph: 85.0, // Ağır tonaj ve dik inişlerde 200-215 km/s'ye kadar tam fiziksel tolerans
             position_slack_m: 2.0,
             burst_budget_secs: 1.5,
+            // Bir duraklamadan sonra kabul edilen azami sıçrama: 500 m. Bir oyuncu
+            // 500 m'den fazla "zıplarsa" bu artık bir ağ gecikmesi değildir.
+            max_resync_jump_m: 500.0,
+            // 5 saniyeden uzun bir boşluk yeni taban çizgisi gerektirir.
+            max_resync_gap_secs: 5.0,
+            // Aynı ağ olayından üretilen paket yığını tek bir ceza üretir.
+            speed_strike_cooldown_ms: 2000,
+            // Momentum tavanı en fazla 5 saniye yüksek kalabilir. Bu süre,
+            // yokuş inişinden sonra düz yolda momentumun sürdürülmesi için
+            // gereken fiziksel süreyi kapsar (ağır tonaj 200 km/s'den 130'a
+            // doğal sürtünmeyle iner) ama istemciye sınırsız bir hız payı
+            // vermez: hileci kendi bildirdiği hızla tavanı yükseltemez.
+            momentum_grace_ms: 5_000,
+            // İstemci zaman deltası en fazla 0.25 s ile sınırlanır (60 Hz için
+            // beklenen ~0.017 s). Bu, ağ duraklamasından sonra gelen catch-up
+            // paketlerinin bütçeyi doğru doldurmasını sağlar.
+            max_client_dt_secs: 0.25,
 
             max_accel_mps2: 18.0,
             max_decel_mps2: 45.0,
@@ -182,8 +253,21 @@ impl Default for AntiCheatConfig {
             burst_window_ms: 100,
             burst_max_packets: 10,
             max_delay_ms: 2500,
-            clock_leak_us_per_s: 200,
+            // Fake-lag / paket yığını ihlali: Taban ofset çok hızlı toparlanmalı.
+            //
+            // ESKİ DEĞER: 200 µs/s -> 2.5 saniyelik bir gecikme artışının
+            // toparlanması 12500 saniye (3.5 SAAT) sürüyordu. Oyuncu bu süre
+            // boyunca "gecikmeli" görünüyor ve her paketi düşürülüyordu.
+            // YENİ DEĞER: 50 ms/s -> aynı gecikme 50 saniyede toparlanır.
+            clock_leak_us_per_s: 50_000,
             lag_strike_cooldown_ms: 1000,
+
+            // Resume (ağ takılması sonrası yeniden başlama) en fazla 30 saniyelik
+            // bir sessizlik için geçerlidir. Daha uzun bir boşluk bağlantının
+            // koptuğu anlamına gelir → oyuncu yeni el açmalıdır.
+            max_resume_gap_secs: 30.0,
+            // Ölçülen ping başına tolerans: 300 ms ping -> bütçe %15 daha geniş.
+            ping_tolerance_per_sec: 0.5,
 
             world_limit_m: 2_000_000.0,
             kick_threshold: 12,
@@ -230,6 +314,30 @@ struct PlayerState {
     air_since_us: Option<u64>,
     accel_ref_v: f64,
     accel_ref_client_us: i64,
+
+    /// SUNUCU tarafından verilen meşru geçiş (doğma / respawn / servis ışınlaması).
+    /// Bu süre boyunca gelen paket yeni taban çizgisi olarak kabul edilir.
+    /// İSTEMCİ bayraklarına ASLA güvenilmez - `flags` alanı tamamen istemci
+    /// kontrolündedir ve hileci tarafından değiştirilebilir.
+    grace_until_us: Option<u64>,
+
+    /// Sunucu tarafından ÖLÇÜLEN gecikme (ping, ms). 0 = henüz ölçülmedi.
+    /// Hareket bütçesinin genişletilmesinde kullanılır: yüksek gecikmede
+    /// jitter payı artar, böylece 300 ms'lik bir oyuncu 5 ms'lik oyuncuyla
+    /// aynı toleransı almaz.
+    ping_ms: u32,
+
+    /// Hız ihlali (SpeedHack) için son ceza anı: aynı ağ duraklamasından
+    /// kaynaklanan paket yığınının her biri ayrı ceza puanı yazmasın.
+    last_speed_strike_us: Option<u64>,
+
+    /// Momentum tavanının ne kadar süre daha yüksek kalabileceği (sunucu saati).
+    momentum_grace_until_us: u64,
+    /// Bir önceki paketin İSTEMCİ zaman damgası (µs cinsinden birikimli).
+    /// Bütçe yenilemesinde kullanılan delta = client_time_us - prev_client_time_us
+    /// şeklinde hesaplanır; ivme referansı (`accel_ref_client_us`) bunun için
+    /// KULLANILMAZ, çünkü ivme penceresi kendi kopyasını tutar.
+    prev_client_time_us: i64,
 }
 
 impl PlayerState {
@@ -256,6 +364,11 @@ impl PlayerState {
             air_since_us: None,
             accel_ref_v: 0.0,
             accel_ref_client_us: 0,
+            grace_until_us: None,
+            ping_ms: 0,
+            last_speed_strike_us: None,
+            momentum_grace_until_us: 0,
+            prev_client_time_us: 0,
         }
     }
 }
@@ -329,8 +442,20 @@ impl AntiCheatEngine {
 
     /// Oyuncu oturumu açıldığında çağır. `exempt = session.is_admin` verebilirsin
     /// (muaf oyuncularda yalnızca bozuk veri/sequence kontrolü yapılır).
+    ///
+    /// **IDEMPOTENT**: Oyuncu zaten kayıtlıysa mevcut durumu KORUNUR. Aksi halde
+    /// hileci, ceza puanlarını sıfırlamak için saniyede 5 kez yeniden handshake
+    /// yapabilirdi (eski davranış `PlayerState::new` ile durumu tamamen
+    /// değiştiriyordu). Yalnızca gerçekten yeni oyuncular yeni durum alır.
     pub fn register_player(&self, id: u32, exempt: bool) {
-        self.shard(id).insert(id, PlayerState::new(exempt));
+        let mut shard = self.shard(id);
+        if let Some(st) = shard.get_mut(&id) {
+            // Oyuncu zaten var: sadece muafiyet bayrağını tazele, CEZA PUANLARINI
+            // ve konum geçmişini SIFIRLAMA.
+            st.exempt = exempt;
+            return;
+        }
+        shard.insert(id, PlayerState::new(exempt));
     }
 
     /// Oyuncu ayrıldığında / timeout olduğunda çağır.
@@ -344,12 +469,62 @@ impl AntiCheatEngine {
         }
     }
 
-    /// SUNUCUNUN verdiği meşru ışınlanma (respawn, garaj, servis, admin /tp) öncesi çağır:
+    /// SUNUCUNUN verdiği meşru geçiş (doğma / respawn / servis ışınlaması) öncesi çağır:
     /// oyuncunun bir sonraki geçerli paketi yeni taban çizgisi olarak kabul edilir.
     pub fn authorize_teleport(&self, id: u32) {
         if let Some(st) = self.shard(id).get_mut(&id) {
             st.last_valid = None;
             st.air_since_us = None;
+        }
+    }
+
+    /// SUNUCU tarafından verilen meşru geçiş için zamanlı muafiyet açar.
+    ///
+    /// Bu muafiyet `grace_secs` saniye boyunca gelen paketlerin yeni taban çizgisi
+    /// olarak kabul edilmesini sağlar (respawn, garajdan çıkış, hile motoru hatası).
+    ///
+    /// **GÜVENLİK NOTU**: Muafiyet YALNIZCA sunucu tarafından verilebilir.
+    /// İstemcinin gönderdiği `flags` alanındaki `FLAG_GHOST_MODE` biti
+    /// doğrulama kararlarında ASLA kullanılmaz - o bit tamamen istemci
+    /// kontrolündedir ve hileci tarafından kalıcı olarak açılabilir.
+    ///
+    /// Muafiyet TEK SEFERLİK bir yeniden tabanlama hakkıdır: kullanıldığında ilk
+    /// pakette tüketilir. Aksi halde 15 saniyelik bir doğma penceresi, istemci
+    /// bayrağından daha iyi olmayan bir "ücretsiz ışınlama" penceresi olurdu.
+    pub fn grant_grace(&self, id: u32, grace_secs: u64) {
+        let now_us = self.now_us();
+        if let Some(st) = self.shard(id).get_mut(&id) {
+            st.grace_until_us = Some(now_us + grace_secs * 1_000_000);
+            st.move_budget_m = 0.0;
+            st.climb_budget_m = 0.0;
+        }
+    }
+
+    /// `grant_grace` için daha açık isimli varyant: sunucu meşru bir yeniden
+    /// doğuş / konum değişimi (spawn, respawn, garaj→yol) bildiğinde çağrılır.
+    pub fn authorize_respawn(&self, id: u32, grace_secs: u64) {
+        self.grant_grace(id, grace_secs);
+    }
+
+    /// Grace (yeniden tabanlama) penceresini belirli bir ana kadar uzatır.
+    /// `until` sunucu saatidir (`Instant::now() + Duration::...`).
+    pub fn set_grace_until(&self, id: u32, until: Instant) {
+        let until_us = until
+            .saturating_duration_since(self.epoch)
+            .as_micros() as u64;
+        if let Some(st) = self.shard(id).get_mut(&id) {
+            st.grace_until_us = Some(st.grace_until_us.map_or(until_us, |t| t.max(until_us)));
+            st.move_budget_m = 0.0;
+            st.climb_budget_m = 0.0;
+        }
+    }
+
+    /// Sunucu tarafında ölçülen gecikme (ping) bilgisini anti-cheat motoruna yazar.
+    /// Yüksek gecikmede hareket bütçesi biraz genişletilir (jitter payı).
+    /// `ping_ms = 0` "bilinmiyor" anlamına gelir (tolerans uygulanmaz).
+    pub fn set_ping(&self, id: u32, ping_ms: u32) {
+        if let Some(st) = self.shard(id).get_mut(&id) {
+            st.ping_ms = ping_ms;
         }
     }
 
@@ -388,6 +563,13 @@ impl AntiCheatEngine {
         self.shards[(id as usize) % SHARDS]
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sunucunun kendi monotonik saati (mikrosaniye). Tüm zamanlama kararları
+    /// BUNU kullanır - istemci saatine asla güvenilmez.
+    #[inline]
+    fn now_us(&self) -> u64 {
+        self.epoch.elapsed().as_micros() as u64
     }
 
     #[inline]
@@ -436,6 +618,23 @@ impl AntiCheatEngine {
             return self.penalize(st, Violation::InvalidData, now_us, Reject::Drop);
         }
 
+        // 0b) Dorse durumu: istemci oyunun ÖLÇTÜĞÜ açıyı ve konumu iletir
+        //     (telemetri zone 14). Bunlar hareket anti-cheat'inin konusu
+        //     değildir, ama düzensiz veri gönderen bir istemci diğer
+        //     oyuncuların ekranında bozuk bir dorse görebilir. Fiziksel
+        //     sınırların dışındaki değerler CEZA YAZILMADAN düşürülür
+        //     (bir istemci hatası da olabilir).
+        if !p.trailer_yaw.is_finite()
+            || !p.trailer_pitch.is_finite()
+            || !p.trailer_pos_x.is_finite()
+            || !p.trailer_pos_y.is_finite()
+            || !p.trailer_pos_z.is_finite()
+            || p.trailer_yaw.abs() > 120.0
+            || p.trailer_pitch.abs() > 90.0
+        {
+            return (Action::Drop, None);
+        }
+
         // 1) Sequence: tekrar / eski paket → sessizce at (UDP'de yeniden sıralama meşrudur).
         if st.seen_seq {
             let d = seq.wrapping_sub(st.last_seq) as i32;
@@ -464,6 +663,11 @@ impl AntiCheatEngine {
                 st.client_time_us += i64::from(dms) * 1_000;
             }
         }
+        // Önceki paketin istemci zamanı saklanır: bütçe yenilemesi için
+        // paketler arası DELTA kullanılır (ağ olayından sonra catch-up burst'ta
+        // sunucu saati çöker ama istemci deltası gerçek süreyi yansıtır).
+        let client_delta_us = st.client_time_us - st.prev_client_time_us;
+        st.prev_client_time_us = st.client_time_us;
         st.seen_seq = true;
         st.last_seq = seq;
         st.last_client_ms = ts;
@@ -486,6 +690,13 @@ impl AntiCheatEngine {
         let delay_us = offset - st.base_offset_us;
 
         // 4) Burst: son N paketin hepsi `burst_window_ms` içinde mi geldi?
+        //
+        //    ÖNEMLİ: Bir ağ duraklamasından sonra bekleyen paketler sunucuya
+        //    ARKA ARKAYA gelir (catch-up burst). Bu bir HİLE DEĞİL, ağın
+        //    kuyruğunu boşaltmasıdır ve oyuncu o sürede GERÇEKTEN yol almıştır.
+        //    Bu yüzden burst tespit edildiğinde paketler DÜŞÜRÜLMEZ; sadece
+        //    günlüğe yazılır. Düşürülürse oyuncunun bütçesi tükenir ve
+        //    meşru bir ağ olayı "speedhack" cezasına dönüşür.
         let bursting = push_arrival(
             st,
             now_us,
@@ -493,34 +704,53 @@ impl AntiCheatEngine {
             u64::from(cfg.burst_window_ms) * 1_000,
         );
 
-        let lag = if delay_us > i64::from(cfg.max_delay_ms) * 1_000 {
-            Some(Violation::FakeLag)
-        } else if bursting {
-            Some(Violation::PacketBurst)
-        } else {
-            None
-        };
-        if let Some(viol) = lag {
-            // Paket her durumda filtrelenir; ceza puanı ise olay başına (cooldown'lı) yazılır,
-            // yoksa tek bir meşru lag patlaması oyuncuyu hemen kick'ler.
+        // FakeLag GERÇEK bir gecikmedir: paket sunucuya çok geç ulaşmıştır ve
+        // bu yüzden düşürülmelidir (eski/yeniden oynatılan paket).
+        if delay_us > i64::from(cfg.max_delay_ms) * 1_000 {
             let cooldown = u64::from(cfg.lag_strike_cooldown_ms) * 1_000;
             let due = st
                 .last_lag_strike_us
                 .map_or(true, |t| now_us.saturating_sub(t) >= cooldown);
             if due {
                 st.last_lag_strike_us = Some(now_us);
-                return self.penalize(st, viol, now_us, Reject::Drop);
+                // FakeLag bir AĞ SORUNUDUR, hile değildir: ceza puanı yazılır
+                // ama KICK'e yol açmaz.
+                return self.penalize_non_kickable(st, Violation::FakeLag, now_us, Reject::Drop);
             }
-            return (Action::Drop, Some(viol));
+            return (Action::Drop, Some(Violation::FakeLag));
         }
 
-        // 5) Taban çizgisi yoksa veya spawn/ghost/uzun ara (loading screen / garaj geçişi) sonrası bu paket yeni taban olur.
+        // Burst (catch-up) yalnızca kaydedilir, paket işlenmeye devam eder.
+        if bursting {
+            let cooldown = u64::from(cfg.lag_strike_cooldown_ms) * 1_000;
+            let due = st
+                .last_lag_strike_us
+                .map_or(true, |t| now_us.saturating_sub(t) >= cooldown);
+            if due {
+                st.last_lag_strike_us = Some(now_us);
+                // Ceza puanı yazılır ama KICK'e yol açmaz ve paket DÜŞÜRÜLMEZ.
+                st.strikes = st.strikes.saturating_add(Violation::PacketBurst.weight());
+                st.last_decay_us = now_us;
+            }
+        }
+
+        // 5) Taban çizgisi seçimi.
+        //
+        //    GÜVENLİK: `p.flags` içindeki FLAG_GHOST_MODE biti İSTEMCİ KONTROLÜNDEDİR
+        //    ve hileci tarafından kalıcı olarak açılabilir. Bu yüzden karar hiçbir
+        //    zaman istemci bayrağına dayandırılmaz; muafiyet yalnızca sunucunun
+        //    kendi verdiği `grace_until_us` penceresinden gelir.
         let dt_gap = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
-        let is_ghost_or_resume = (p.flags & (1 << 14)) != 0 || dt_gap > 1.5;
+        let server_grace = st.grace_until_us.map_or(false, |t| now_us < t);
         let lv_opt = st.last_valid;
         let lv = match lv_opt {
-            Some(lv) if !is_ghost_or_resume => lv,
-            _ => {
+            Some(lv) => lv,
+            None => {
+                // İlk paket (yeni oyuncu) veya sunucunun yetkilendirdiği ışınlanma
+                // (`authorize_teleport`): bu paket yeni taban çizgisi olur.
+                // Grace de burada tüketilir: ışınlmanın kendisi zaten ücretsiz
+                // bir taban çizgisi verdi, ikinci bir ücretsiz sıçrama verilmez.
+                st.grace_until_us = None;
                 self.rebaseline(st, p, now_us, v);
                 return (Action::Accept, None);
             }
@@ -542,7 +772,39 @@ impl AntiCheatEngine {
             return (Action::Rollback(lv), None);
         }
 
-        // 6.2) Yokuş aşağı yerçekimi, ağır tonaj ivmesi ve fiziksel eylemsizlik (momentum) toleransı:
+        // 6.2) SUNUCU MUAFİYETİ (grace): doğma / respawn / garaj→yol geçişi.
+        //      Sunucu meşru bir geçişi doğruladığı için bu pakete tolerans
+        //      gösterilir: paket yeni taban çizgisi olur.
+        //
+        //      Muafiyet TEK SEFERLİKTİR: gerçek bir yeniden konumlandırma
+        //      paketinde tüketilir. Sürekli açık kalan bir 15 saniyelik pencere,
+        //      istemci bayrağından daha iyi olmayan bir "ücretsiz ışınlama"
+        //      penceresi olurdu.
+        if server_grace && dist >= GRACE_REPOSITION_MIN_M && dist <= cfg.max_resync_jump_m {
+            st.grace_until_us = None; // tek seferlik: tüket
+            self.rebaseline(st, p, now_us, v);
+            return (Action::Accept, None);
+        }
+
+        // 6.3) RESUME: ağ takılmasından sonra gelen ilk paket yeni taban olabilir.
+        //      Üç koşulun HEPSİ sağlanmalıdır:
+        //        (a) boşluk hem `max_resync_gap_secs`'ten uzun (gerçek bir takılma)
+        //            hem de `max_resume_gap_secs`'ten kısa (bağlantı hâlâ canlı),
+        //        (b) sıçrama mutlak `max_resync_jump_m` (500 m) sınırının altında,
+        //        (c) sıçrama, oyuncunun boşluk boyunca kat edebileceği fiziksel
+        //            mesafeyi aşmıyor. (c) olmadan "dur-paussla-ışınlan" hilesi
+        //            500 m/5 sn = ~360 km/s'lik bir hız açığıydı.
+        let resume_gap_ok =
+            dt_gap > cfg.max_resync_gap_secs && dt_gap <= cfg.max_resume_gap_secs;
+        let resume_jump_limit = cfg
+            .max_resync_jump_m
+            .min(self.vmax_mps() * dt_gap * RESUME_SPEED_MARGIN + cfg.position_slack_m);
+        if resume_gap_ok && dist <= resume_jump_limit {
+            self.rebaseline(st, p, now_us, v);
+            return (Action::Accept, None);
+        }
+
+        // 6.4) Yokuş aşağı yerçekimi, ağır tonaj ivmesi ve fiziksel eylemsizlik (momentum) toleransı:
         // Ağır vasıtalar ve ağır tonaj yükleri (30-70 ton) dağ geçitlerinde ve inişlerde
         // yerçekimi ivmesiyle 200 km/s ve üzeri hızlara rahatlıkla ulaşır.
         let dt = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
@@ -559,38 +821,136 @@ impl AntiCheatEngine {
         // Yokuş inişinde izin verilen anlık tavan (Düz yol: ~136.5 km/s, İniş: 215 km/s'ye kadar)
         let slope_vmax = (vmax + downhill_bonus_mps).min((cfg.max_speed_kph + cfg.downhill_boost_kph) * KPH_TO_MPS);
 
-        // Fiziksel momentum (eylemsizlik): Yokuş aşağı 200 km/s hıza ulaşan ağır bir tır düz yola çıktığında
-        // anında 130 km/s'ye düşemez; doğal hava direnci ve yuvarlanma sürtünmesiyle (a ≈ 0.35 m/s²) süzülür.
+        // Fiziksel momentum (eylemsizlik) tavanı.
+        //
+        // Meşru fizik: yokuş aşağı 200 km/s'ye inen ağır bir tır düz yola
+        // çıktığında anında 130 km/s'ye düşemez. Bu momentum, SUNUCUNUN kendi
+        // ölçtüğü yokuş bonusu (`slope_vmax`) ile zaten karşılanır.
+        //
+        // Güvenlik: İstemci bildirdiği hız (`lv.speed_kph`) tavanı YALNIZCA
+        // sunucunun kendi ölçtüğü bir yokuş inişi saptandığında ve sınırlı bir
+        // süre için dikkate alınır; her hâlükârda mutlak `max_speed_kph`
+        // sınırı ile kırpılır. Böylece hileci 1000 km/s bildirerek kendi
+        // tavanını yükseltemez.
         let prev_v_mps = (lv.speed_kph as f64).abs() * KPH_TO_MPS;
-        let momentum_vmax = if prev_v_mps > vmax {
-            (prev_v_mps - 0.35 * dt).max(vmax)
+        // MUTLAK TAVAN: yokuş inişiyle ulaşılabilecek en yüksek fiziksel hız.
+        // İstemci bildirimi bunun ÜSTÜNE asla çıkamaz; yani hileci 1000 km/s
+        // bildirerek tavanı yükseltemez, en fazla fiziksel olarak mümkün olan
+        // hıza (ağır tonaj + dik iniş) ulaşabilir.
+        let absolute_cap_mps = (cfg.max_speed_kph + cfg.downhill_boost_kph) * KPH_TO_MPS;
+        // Momentum penceresi yalnızca gerçek bir yokuş inişinde açılır ve
+        // KENDİ SÜRESİ (momentum_grace_ms) boyunca devam eder. Böylece yokuş
+        // dibinden düz yola çıkarken fiziksel momentum korunur, ama pencere
+        // bittiğinde tavan sertçe normale döner.
+        //
+        // NOT: `on_downhill` hesabı BİR PAKET GERİYE bakar (mevcut paketin
+        // eğimi). Yokuş dibine gelindiğinde eğim sıfırlanır ama momentum
+        // penceresi zaten açılmış ve süresi dolmamıştır; düz yolda kalan
+        // süre boyunca tavan yüksek kalır. Bu fiziksel olarak doğrudur:
+        // ağır tır yokuşta kazandığı hızı düz yolda da bir süre korur.
+        let on_downhill = downhill_bonus_mps > 0.0;
+        let momentum_grace_active = now_us < st.momentum_grace_until_us;
+        let reported = if momentum_grace_active {
+            prev_v_mps.min(absolute_cap_mps)
+        } else {
+            0.0
+        };
+        let momentum_vmax = if reported > vmax {
+            // Doğal sürtünme (a ≈ 0.35 m/s²) yalnızca yüksek hızdan düşüşü
+            // yavaşlatır: tavan bildirilen hızın KENDİSİNDEN başlar. Eski
+            // davranış tavanı `reported - 0.35*dt` ile bildirilen hızın
+            // ALTINA çekiyordu; 198 km/s bildiren meşru bir sürücü 196.7
+            // km/s tavanına takılıp reddediliyordu.
+            reported
         } else {
             vmax
         };
+        // Yeni bir yokuş inişi tespit edildiyse momentum penceresi yenilenir.
+        if on_downhill {
+            st.momentum_grace_until_us = now_us + u64::from(cfg.momentum_grace_ms) * 1_000;
+        }
 
         let effective_vmax = slope_vmax.max(momentum_vmax);
 
         // 7) Bildirilen hız kontrolü (Speed Unlocker)
         if v.abs() > effective_vmax {
-            return self.penalize(st, Violation::SpeedHack, now_us, Reject::Rollback);
+            return self.penalize_speed(st, Violation::SpeedHack, now_us, Reject::Rollback);
         }
 
-        // 8) Bütçeleri sunucu saatine göre doldur.
-        st.kin_us = now_us;
-        let cap = effective_vmax * cfg.burst_budget_secs + cfg.position_slack_m;
-        st.move_budget_m = (st.move_budget_m + effective_vmax * dt).min(cap);
+        // 8) Bütçeleri doldur.
+        //    SORUN: Bir ağ duraklamasından sonra paketler kuyrukta birikir ve
+        //    ARKA ARKAYA gelir. Sunucu saatinde aradaki fark ~1 ms olduğu için
+        //    bütçe neredeyse hiç dolmaz, ama her paket oyuncunun GERÇEKTEN
+        //    yol aldığı mesafeyi (0.6 m) tüketir. Bütçe tükenir ve meşru
+        //    oyuncu "speedhack" ile atılır.
+        //
+        //    ÇÖZÜM: Bütçe iki kaynaktan büyük olan dt ile doldurulur:
+        //      * sunucu saati (güvenilir, ama catch-up burst'ta küçük),
+        //      * İSTEMCİ saatinin paketler arası DELTASI (ağ olayından sonra
+        //        büyük, çünkü istemci gerçek zamanı yaşıyor).
+        //    İstemci DELTASI kullanılır, ham istemci saati DEĞİL: hileci
+        //    kendi saatini ileri atlayarak bütçeyi şişiremez, çünkü delta
+        //    yalnızca iki paket arasındaki farkı ifade eder ve 60 Hz için
+        //    ~16 ms'den büyükse `max_client_dt` ile sınırlanır.
+        let client_dt = client_delta_us.max(0) as f64 * 1e-6;
+        let bounded_client_dt = client_dt.min(cfg.max_client_dt_secs);
+        //    `st.kin_us` YALNIZCA kabul edilen paketlerde ilerletilir (aşağıda).
+        //    Reddedilen bir pakette ilerletilirse, sonraki paketlerin gerçek
+        //    geçen süresi sıfıra çöker ve bütçe bir daha dolmaz - meşru bir
+        //    catch-up paketi yığını boyunca sürekli ihlal üretirdi.
+        //
+        //    Bu yüzden `elapsed_since_kin` son KABUL EDİLEN pakete göre ölçülür
+        //    ve bütçe o süreyle doldurulur. Böylece bir catch-up burst boyunca
+        //    toplam bütçe, oyuncunun gerçekten aldığı yola eşdeğerdir.
+        let elapsed_since_kin = now_us.saturating_sub(st.kin_us) as f64 * 1e-6;
+        let refill_dt = elapsed_since_kin.max(bounded_client_dt).max(dt);
+        // Bütçe TAVANI düz yolun taban hızına göre hesaplanır, yokuş
+        // bonusuna göre DEĞİL. Aksi halde 215 km/s'e çıkan `effective_vmax`
+        // tavanı 92 m'ye şişirir ve 150 m'lik MEŞRU bir yokuş sıçraması
+        // "Teleport" sayılırdı. Yokuşta alınan mesafe bütçeyi aşmaz, çünkü
+        // bütçe yenilemesi de `budget_vmax` ile yapılır.
+        let budget_vmax = vmax;
+        // Bütçe tavanı, paketler arasındaki GERÇEK boşluğa göre ölçeklenir.
+        // Sabit `burst_budget_secs` (1.5 sn) kullanılırsa, 3 saniyelik bir
+        // yokuş inişinde alınan 150 m'lik mesafe "teleport" sayılırdı.
+        // Tavan = vmax * (burst_budget_secs + since_last_accept_secs).
+        //
+        // Tavan hızı düz yolun taban hızıdır; yokuşta alınan mesafe bütçeyi
+        // aşabilir çünkü fiziksel olarak 200 km/s'ye inilebilir. Bu yüzden
+        // tavan, meşru fizik için `slope_vmax` ile genişletilir ama 500 m
+        // teleport eşiği korunur.
+        let since_accept_secs = elapsed_since_kin.max(0.0);
+        let budget_speed = budget_vmax.max(slope_vmax);
+        // PING PAYI: sunucu tarafında ölçülen gecikme kadar eski konumla
+        // çalışıyoruz. 5 ms'lik oyuncu ile 300 ms'lik oyuncuya aynı toleransı
+        // vermek meşru oyuncuyu haksız yere cezalandırır; bu yüzden ölçülen
+        // gecikmeyle orantılı bir ek mesafe payı tanınır (aşağıda).
+        let ping_allowance_m =
+            (st.ping_ms as f64 / 1000.0) * budget_speed * cfg.ping_tolerance_per_sec;
+        let cap = budget_speed * (cfg.burst_budget_secs + since_accept_secs) + cfg.position_slack_m;
+        st.move_budget_m = (st.move_budget_m + budget_speed * refill_dt).min(cap);
         let climb_cap = cfg.max_climb_mps * cfg.burst_budget_secs + cfg.position_slack_m;
-        st.climb_budget_m = (st.climb_budget_m + cfg.max_climb_mps * dt).min(climb_cap);
-        st.lift_bucket_m = (st.lift_bucket_m - cfg.lift_leak_mps * dt).max(0.0);
+        st.climb_budget_m = (st.climb_budget_m + cfg.max_climb_mps * refill_dt).min(climb_cap);
+        st.lift_bucket_m = (st.lift_bucket_m - cfg.lift_leak_mps * refill_dt).max(0.0);
 
-        if dist > st.move_budget_m {
+        // PING PAYI (jitter toleransı): sunucu, oyuncunun konumunu ölçülen
+        // gecikme kadar ESKİ bilir. 5 ms'lik oyuncu ile 300 ms'lik oyuncuya
+        // aynı toleransı vermek meşru oyuncuyu haksız yere cezalandırır.
+        // Ölçülen gecikme kadar ek mesafe payı verilir (300 ms & 0.5 katsayı
+        // -> ~6 m). Bu, hız tavanını gevşetmez; yalnızca jitter payını büyütür.
+        if dist > st.move_budget_m + ping_allowance_m {
             // Bütçenin tamamı bile yetmiyorsa bu bir sıçramadır; yetiyorsa süreklilik hızıdır.
-            let viol = if dist > cap {
-                Violation::Teleport
-            } else {
-                Violation::SpeedHack
-            };
-            return self.penalize(st, viol, now_us, Reject::Rollback);
+            if dist > cfg.max_resync_jump_m {
+                // TELEPORT: mesafe 500 m'yi aşıyor. Bu kesin bir hiledir (meşru
+                // bir ağ olayı ya da fiziksel iniş bu kadar büyük bir sıçrama
+                // yapamaz), bu yüzden HER PAKET ayrı ceza yazmalıdır - cooldown
+                // uygulanmaz. Aksi halde hileci cooldown ile ceza puanını
+                // sıfırlayabilirdi.
+                return self.penalize(st, Violation::Teleport, now_us, Reject::Rollback);
+            }
+            // Hız/süreklilik ihlali: cooldown uygulanır (ağ duraklaması
+            // kaynaklı meşru bir catch-up paketi yığını tek ceza üretir).
+            return self.penalize_speed(st, Violation::SpeedHack, now_us, Reject::Rollback);
         }
 
         // 9) Anti-flyhack (dikey).
@@ -635,6 +995,14 @@ impl AntiCheatEngine {
         }
 
         // 11) Paket temiz → taban çizgisini ilerlet.
+        //
+        //     `kin_us` BURADA güncellenir (kabul edilen pakette). Daha önce
+        //     ihlal durumunda ilerletiliyordu; bu, bir ağ duraklamasından
+        //     sonra gelen catch-up paketlerinde `dt`'nin sıfıra çökmesine ve
+        //     bütçenin bir daha dolmamasına yol açıyordu. Reddedilen pakette
+        //     kin_us ilerlemez, böylece bir sonraki paket gerçek geçen süreyi
+        //     kullanarak bütçeyi doğru şekilde doldurur.
+        st.kin_us = now_us;
         st.move_budget_m = (st.move_budget_m - dist).max(0.0);
         if dy > 0.0 {
             st.climb_budget_m = (st.climb_budget_m - dy).max(0.0);
@@ -674,6 +1042,63 @@ impl AntiCheatEngine {
         if st.strikes >= self.cfg.kick_threshold {
             return (Action::Kick(viol), Some(viol));
         }
+        let action = match (kind, st.last_valid) {
+            (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
+            _ => Action::Drop,
+        };
+        (action, Some(viol))
+    }
+
+    /// AĞ kaynaklı ihlaller için ceza: FakeLag / PacketBurst.
+    ///
+    /// Bu ihlaller bir HİLE değil, bir AĞ SORUNUDUR (Wi-Fi kopması, VPN
+    /// geçişi, paket kaybı). Bu yüzden ceza puanı yazılır ve günlüğe düşer,
+    /// ancak KICK'e ASLA yol açmaz. Aksi halde zayıf bir bağlantı oyuncuyu
+    /// sunucudan atardı.
+    fn penalize_non_kickable(
+        &self,
+        st: &mut PlayerState,
+        viol: Violation,
+        now_us: u64,
+        kind: Reject,
+    ) -> (Action, Option<Violation>) {
+        st.strikes = st.strikes.saturating_add(viol.weight());
+        st.last_decay_us = now_us;
+        // Kick yok: eşik aşılsa bile oyuncu atılmaz, sadece puan artar.
+        let action = match (kind, st.last_valid) {
+            (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
+            _ => Action::Drop,
+        };
+        (action, Some(viol))
+    }
+
+    /// Hız kaynaklı ihlaller için cooldown'lu ceza.
+    ///
+    /// SORUN: Bir ağ duraklamasından sonra bekleyen paketler arka arkaya gelir.
+    /// Her biri bütçeyi tüketir ve `last_valid` ilerlemediği için HER PAKET aynı
+    /// ihlali tekrar üretir. 4 ihlal = 12 puan = KICK. Yani 1 saniyelik meşru bir
+    /// ağ takılması masum oyuncuyu "speedhack" ile sunucudan atıyordu.
+    ///
+    /// ÇÖZÜM: Cooldown süresi içinde aynı ihlal türü için yeni ceza puanı
+    /// YAZILMAZ. Paket yine de reddedilir/rollback uygulanır (güvenlik korunur),
+    /// ama tek bir ağ olayı tek bir ceza üretir.
+    fn penalize_speed(
+        &self,
+        st: &mut PlayerState,
+        viol: Violation,
+        now_us: u64,
+        kind: Reject,
+    ) -> (Action, Option<Violation>) {
+        let cooldown = u64::from(self.cfg.speed_strike_cooldown_ms) * 1_000;
+        let due = st
+            .last_speed_strike_us
+            .map_or(true, |t| now_us.saturating_sub(t) >= cooldown);
+        if due {
+            st.last_speed_strike_us = Some(now_us);
+            return self.penalize(st, viol, now_us, kind);
+        }
+        // Cooldown içindeyken ceza puanı EKLENMEZ, ancak oyuncu yine de
+        // konumundan geri çekilir (görsel tutarlılık korunur).
         let action = match (kind, st.last_valid) {
             (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
             _ => Action::Drop,
@@ -739,6 +1164,13 @@ mod tests {
             steer_angle: 0.0,
             flags: 0,
             truck_model_id: [0; 16],
+            wheel_rotation: 0.0,
+            trailer_yaw: 0.0,
+            trailer_pitch: 0.0,
+            trailer_pos_x: 0.0,
+            trailer_pos_y: 0.0,
+            trailer_pos_z: 0.0,
+            light_state: 0,
         }
     }
 
@@ -828,15 +1260,33 @@ mod tests {
         assert!(flagged);
     }
 
+    /// REGRESYON: Bir catch-up burst (ağ duraklamasından sonra bekleyen
+    /// paketlerin arka arkaya gelmesi) paketleri düşürmemeli.
+    ///
+    /// ESKİ DAVRANIŞ: Burst tespit edildiğinde paket `Drop` ediliyordu. Bu,
+    /// meşru bir ağ olayında oyuncunun bütçesini tüketip onu "speedhack"
+    /// cezasına yol açıyordu. Artık burst yalnızca kaydedilir, paket işlenir.
     #[test]
-    fn burst_is_dropped() {
+    fn burst_does_not_drop_packets() {
         let (e, base) = engine();
         let mut last = Action::Accept;
+        let mut accepted = 0;
         for i in 0..12u32 {
             let p = pkt(i + 1, 5000 + i * 33, 0.5 * f64::from(i), 0.0, 0.0, 0.0);
             last = e.validate(1, &p, at(base, 0));
+            if matches!(last, Action::Accept) {
+                accepted += 1;
+            }
         }
-        assert!(matches!(last, Action::Drop));
+        assert!(
+            !matches!(last, Action::Drop),
+            "catch-up burst paketleri düşürülmemeli"
+        );
+        assert!(
+            accepted >= 11,
+            "burst boyunca paketler işlenmeye devam etmeli, kabul edilen: {}",
+            accepted
+        );
     }
 
     #[test]
@@ -957,6 +1407,360 @@ mod tests {
             assert!(matches!(a, Action::Accept), "Stationary packet {i} after spike should be accepted");
         }
         assert_eq!(e.strikes(1), Some(2));
+    }
+
+    // ── Yeni düzeltmelerin regresyon testleri ───────────────────────────
+
+    /// REGRESYON: İstemci kontrolündeki FLAG_GHOST_MODE biti anti-cheat'i
+    /// devre dışı bırakmamalı. Düzeltme öncesi bu bit set edilirse oyuncu
+    /// sınırsız teleport yapabiliyordu.
+    #[test]
+    fn client_controlled_ghost_flag_does_not_bypass_validation() {
+        let (e, base) = engine();
+        // İlk paket: normal kabul.
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 0.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // İkinci paket: FLAG_GHOST_MODE (bit 14) set edilmiş OLSA BİLE
+        // 10 km'lik sıçrama reddedilmeli.
+        let mut p2 = pkt(2, 5033, 10_000.0, 0.0, 0.0, 0.0);
+        p2.flags |= 1 << 14; // FLAG_GHOST_MODE - istemci kontrollü
+        let (action, viol) = e.validate_verbose(1, &p2, at(base, 33));
+        assert!(
+            !matches!(action, Action::Accept),
+            "istemci bayrağı hız/konum kontrolünü atlamamalı, action={:?}",
+            action
+        );
+        assert!(viol.is_some(), "ihlal kaydedilmeli");
+    }
+
+    /// REGRESYON: Sunucunun verdiği meşru geçiş (doğma/respawn) muafiyeti
+    /// büyük bir konum sıçramasını ihlal saymamalı.
+    #[test]
+    fn server_grace_allows_large_reposition_without_violation() {
+        let (e, base) = engine();
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 0.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // Sunucu doğma muafiyeti veriyor (respawn).
+        e.grant_grace(1, 15);
+        // 500 m'lik sıçrama - normalde Teleport ihlali olurdu.
+        let p2 = pkt(2, 5033, 500.0, 0.0, 0.0, 0.0);
+        let (action, viol) = e.validate_verbose(1, &p2, at(base, 33));
+        assert!(matches!(action, Action::Accept), "grace içinde sıçrama kabul edilmeli: {:?}", viol);
+        assert_eq!(e.strikes(1), Some(0), "grace içinde ceza puanı oluşmamalı");
+    }
+
+    /// REGRESYON: ~1 saniyelik ağ duraklaması masum oyuncuyu kick'lememeli.
+    /// Düzeltme öncesi 4 ihlal = 12 puan = KICK oluyordu.
+    #[test]
+    fn one_second_network_stall_does_not_kick_innocent_player() {
+        let (e, base) = engine();
+        // Normal sürüş: 130 km/s = 36.1 m/s
+        let mut x = 0.0f64;
+        let mut ts = 5000u32;
+        let mut seq = 1u32;
+        for _ in 0..10 {
+            x += 36.1 * 0.033;
+            ts += 33;
+            seq += 1;
+            let p = pkt(seq, ts, x, 0.0, 0.0, 130.0);
+            assert!(matches!(e.validate(1, &p, at(base, u64::from(ts - 5000))), Action::Accept));
+        }
+
+        // 1 saniyelik duraklama: bu sürede oyuncu ~36 m ilerledi.
+        // Paketler kuyrukta birikir ve arka arkaya gelir (sunucu zamanında ~1 ms
+        // aralıkla). Bu, "catch-up burst" durumudur: her paket sunucuya
+        // 1 ms'de gelir ama oyuncunun GERÇEKTEN yol aldığı mesafe 0.6 m'dir.
+        let stall_end_ms: u64 = u64::from(ts - 5000) + 1000;
+        let packets_in_stall: u32 = 30; // ~1 saniyelik 60 Hz paket
+        let mut violations = 0;
+        for i in 0..packets_in_stall {
+            // Her paket 1/60 sn'lik ilerlemeyi temsil eder.
+            x += 36.1 * (1.0 / 60.0);
+            ts += 16;
+            seq += 1;
+            let p = pkt(seq, ts, x, 0.0, 0.0, 130.0);
+            let (action, viol) = e.validate_verbose(1, &p, at(base, stall_end_ms + u64::from(i)));
+            if !matches!(action, Action::Accept) {
+                violations += 1;
+                if violations <= 2 {
+                    println!("      pkt {i}: violation = {:?}, strikes = {:?}", viol, e.strikes(1));
+                }
+            }
+            // Kick olmamalı
+            assert!(
+                !matches!(action, Action::Kick(_)),
+                "ağ duraklaması oyuncuyu kick'lememeli (i={})",
+                i
+            );
+        }
+        assert!(
+            violations <= 1,
+            "tek bir duraklama en fazla 1 ihlal üretmeli, üretilen: {}",
+            violations
+        );
+        assert!(
+            e.strikes(1).unwrap_or(0) < 12,
+            "ceza puanı kick eşiğine ulaşmamalı, puan: {:?}",
+            e.strikes(1)
+        );
+    }
+
+    /// REGRESYON: İstemcinin bildirdiği absürt hız (1000 km/s) kendi hız
+    /// tavanını yükseltmemeli.
+    #[test]
+    fn absurd_reported_speed_does_not_raise_own_ceiling() {
+        let (e, base) = engine();
+        // İlk paket taban çizgisini kurar.
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 100.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // İkinci pakette hileci 1000 km/s bildiriyor. Tavan 130 km/s (yokuş
+        // bonusu olmadan 136.5) olduğu için reddedilmelidir.
+        let p2 = pkt(2, 5033, 0.6, 0.0, 0.0, 1000.0);
+        let (a2, v2) = e.validate_verbose(1, &p2, at(base, 33));
+        assert!(
+            !matches!(a2, Action::Accept),
+            "1000 km/s tavanı aşan hız reddedilmeli: {:?}",
+            v2
+        );
+
+        // Arka arkaya gelen yüksek bildirimler de tavanı yükseltmemeli.
+        let mut violations = 0;
+        for i in 2..10u32 {
+            let t = i * 33;
+            let p = pkt(i + 1, 5000 + t, 0.6 * f64::from(i), 0.0, 0.0, 1000.0);
+            if !matches!(e.validate(1, &p, at(base, u64::from(t))), Action::Accept) {
+                violations += 1;
+            }
+        }
+        assert!(violations > 0, "yüksek bildirilen hız tavanı yükseltmemeli");
+    }
+
+    /// REGRESYON: Yeniden handshake ceza puanlarını sıfırlamamalı.
+    #[test]
+    fn re_handshake_does_not_reset_strikes() {
+        let (e, base) = engine();
+        // İlk paket taban çizgisini kurar (rebaseline) - ihlal sayılmaz.
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 100.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // Hileci 5000 m'lik sıçrama yapar -> Teleport ihlali, ceza puanı yazılır.
+        let p2 = pkt(2, 5033, 5000.0, 0.0, 0.0, 100.0);
+        let (a2, v2) = e.validate_verbose(1, &p2, at(base, 33));
+        assert!(matches!(a2, Action::Rollback(_)), "sıçrama geri alınmalı: {:?}", v2);
+        let strikes_before = e.strikes(1).unwrap_or(0);
+        assert!(strikes_before > 0, "ihlal ceza puanı yazmalı, puan: {}", strikes_before);
+
+        // Hileci yeniden handshake yapıyor (sunucu register_player'ı tekrar çağırıyor).
+        e.register_player(1, false);
+        let strikes_after = e.strikes(1).unwrap_or(0);
+        assert_eq!(
+            strikes_before, strikes_after,
+            "yeniden handshake ceza puanlarını sıfırlamamalı"
+        );
+    }
+
+    /// REGRESYON: FakeLag tek başına kick'e yol açmamalı (ağ sorunu hile değildir).
+    #[test]
+    fn fake_lag_alone_does_not_kick() {
+        let (e, base) = engine();
+        let mut ts = 5000u32;
+        let mut seq = 1u32;
+        // Oyuncu 2 saniyelik bir gecikme yaşıyor: paketler geç geliyor.
+        for i in 0..40u32 {
+            ts += 33;
+            seq += 1;
+            // İstemci saati sunucudan 2 saniye geride kalıyor.
+            let p = pkt(seq, ts - 2000, 1.0 * f64::from(i), 0.0, 0.0, 100.0);
+            let action = e.validate(1, &p, at(base, u64::from(i) * 33 + 2500));
+            assert!(
+                !matches!(action, Action::Kick(_)),
+                "FakeLag tek başına kick'e yol açmamalı (i={})",
+                i
+            );
+        }
+    }
+
+    /// REGRESYON: Gecikme (fake-lag) artışı makul bir sürede kendiliğinden
+    /// sönmlenmeli ve tek başına kick'e yol açmamalı.
+    ///
+    /// Düzeltme öncesi taban ofset yalnızca 200 µs/s ile sızıyordu; 2.5 sn'lik
+    /// bir gecikme artışının toparlanması 12_500 sn (3.5 saat) sürüyordu ve
+    /// oyuncu bu süre boyunca "gecikmeli" görünüyordu.
+    #[test]
+    fn fake_lag_delay_decays_and_never_kicks_on_own() {
+        let (e, base) = engine();
+        let mut ts = 5000u32;
+        let mut seq = 1u32;
+
+        // Faz 1: normal paketler (gecikme yok).
+        for i in 0..10u32 {
+            ts += 100;
+            seq += 1;
+            let p = pkt(seq, ts, f64::from(i) * 10.0, 0.0, 0.0, 100.0);
+            assert!(
+                matches!(e.validate(1, &p, at(base, u64::from(i + 1) * 100)), Action::Accept),
+                "normal paket kabul edilmeli (i={})",
+                i
+            );
+        }
+
+        // Faz 2: paketler 3 saniye gecikmeli geliyor (gecikme artışı).
+        // Taban ofset 50 ms/s ile yukarı sızdığı için gecikme zamanla azalır
+        // ve ~10 saniye içinde eşiğin (2.5 sn) altına iner.
+        let mut violations_before = 0;
+        let mut violations_after = 0;
+        for i in 0..200u32 {
+            ts += 100;
+            seq += 1;
+            let p = pkt(seq, ts, 100.0 + f64::from(i) * 1.0, 0.0, 0.0, 100.0);
+            let (action, viol) =
+                e.validate_verbose(1, &p, at(base, 1100 + u64::from(i) * 100 + 3000));
+            assert!(
+                !matches!(action, Action::Kick(_)),
+                "FakeLag tek başına kick'e yol açmamalı (i={})",
+                i
+            );
+            if viol == Some(Violation::FakeLag) {
+                if i < 100 {
+                    violations_before += 1;
+                } else {
+                    violations_after += 1;
+                }
+            }
+        }
+        assert!(
+            violations_before > 0,
+            "gecikme artışı FakeLag olarak yakalanmalı, yakalanan: {}",
+            violations_before
+        );
+        assert!(
+            violations_after < violations_before,
+            "gecikme kendiliğinden sönmlenmeli (önce: {}, sonra: {})",
+            violations_before,
+            violations_after
+        );
+
+        // Faz 3: gecikme normale döndükten sonra paketler tekrar kabul edilir.
+        for i in 0..5u32 {
+            ts += 100;
+            seq += 1;
+            let p = pkt(seq, ts, 300.0 + f64::from(i), 0.0, 0.0, 100.0);
+            let (action, viol) = e.validate_verbose(1, &p, at(base, 21_100 + u64::from(i) * 100));
+            assert!(
+                matches!(action, Action::Accept),
+                "gecikme normale döndükten sonra paket kabul edilmeli: {:?}",
+                viol
+            );
+        }
+    }
+
+    /// REGRESYON: Sunucu tarafında ölçülen yüksek gecikme (ping), hareket
+    /// bütçesinde jitter payı tanır. 5 ms'lik oyuncu ile 300 ms'lik oyuncu
+    /// aynı toleransı almamalıdır.
+    #[test]
+    fn measured_ping_relaxes_movement_tolerance() {
+        // Aynı paket dizisi: bütçe tüketildikten sonra 6 m'lik sıçrama
+        // ping'siz reddedilmeli, 300 ms ping ile kabul edilmelidir.
+        let run = |ping_ms: u32| -> Action {
+            let (e, base) = engine();
+            if ping_ms > 0 {
+                e.set_ping(1, ping_ms);
+            }
+            // Bütçeyi tüketen bir dizi (raporlanan hız meşru, konum hız limitini
+            // aşıyor -> bütçe yavaş yavaş erir).
+            assert!(matches!(e.validate(1, &pkt(1, 5000, 0.0, 0.0, 0.0, 100.0), at(base, 0)), Action::Accept));
+            assert!(matches!(e.validate(1, &pkt(2, 5033, 30.0, 0.0, 0.0, 100.0), at(base, 33)), Action::Accept));
+            assert!(matches!(e.validate(1, &pkt(3, 5066, 60.0, 0.0, 0.0, 100.0), at(base, 66)), Action::Accept));
+            // Bütçe artık ~2.6 m: 6 m'lik sıçrama ping'siz ihlaldir.
+            e.validate(1, &pkt(4, 5099, 66.0, 0.0, 0.0, 100.0), at(base, 99))
+        };
+
+        assert!(
+            !matches!(run(0), Action::Accept),
+            "ping ölçülmemişken sıçrama reddedilmeli"
+        );
+        assert!(
+            matches!(run(300), Action::Accept),
+            "300 ms ping'li oyuncuya jitter payı tanınmalı"
+        );
+    }
+
+    /// REGRESYON: Sunucunun yetkilendirmediği uzun bir duraklamadan sonra
+    /// sınırsız ışınlama yapılamamalı (dur-paussla-ışınlan hilesi).
+    #[test]
+    fn long_pause_does_not_allow_unbounded_teleport() {
+        let (e, base) = engine();
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 100.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // 6 saniye sonra 5 km'lik sıçrama: 500 m sınırını aşıyor -> ihlal.
+        let p2 = pkt(2, 5000 + 6000, 5000.0, 0.0, 0.0, 100.0);
+        let (action, viol) = e.validate_verbose(1, &p2, at(base, 6000));
+        assert!(
+            !matches!(action, Action::Accept),
+            "uzun duraklamadan sonra sınırsız ışınlama kabul edilmemeli: {:?}",
+            viol
+        );
+        assert!(viol.is_some(), "ihlal kaydedilmeli");
+        assert!(e.strikes(1).unwrap_or(0) > 0, "ceza puanı yazılmalı");
+    }
+
+    /// REGRESYON: Sunucu grace'i TEK SEFERLİKTİR. Kullanıldıktan sonra ikinci
+    /// bir büyük sıçrama cezalandırılmalıdır (sürekli açık bir muafiyet penceresi
+    /// "ücretsiz ışınlama" açığıdır).
+    #[test]
+    fn server_grace_is_single_use() {
+        let (e, base) = engine();
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 100.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        // Sunucu meşru geçiş (respawn) yetkisi veriyor.
+        e.authorize_respawn(1, 15);
+        let p2 = pkt(2, 5033, 400.0, 0.0, 0.0, 100.0);
+        let (a2, v2) = e.validate_verbose(1, &p2, at(base, 33));
+        assert!(matches!(a2, Action::Accept), "grace içinde sıçrama kabul edilmeli: {:?}", v2);
+        assert_eq!(e.strikes(1), Some(0), "grace içinde ceza puanı oluşmamalı");
+
+        // Grace tüketildi: ikinci bir büyük sıçrama artık cezalandırılmalı.
+        let p3 = pkt(3, 5066, 900.0, 0.0, 0.0, 100.0);
+        let (a3, v3) = e.validate_verbose(1, &p3, at(base, 66));
+        assert!(
+            !matches!(a3, Action::Accept),
+            "grace tükendikten sonra sıçrama kabul edilmemeli: {:?}",
+            v3
+        );
+        assert!(e.strikes(1).unwrap_or(0) > 0, "ceza puanı yazılmalı");
+    }
+
+    /// REGRESYON: Momentum tavanı mutlak hız sınırını aşamaz ve yalnızca
+    /// sınırlı bir süre yüksek kalır (istemci kendi tavanını yükseltemez).
+    #[test]
+    fn momentum_ceiling_is_bounded_in_time_and_value() {
+        let (e, base) = engine();
+        // Dik yokuş inişi: sunucu 215 km/s'lik (mutlak fiziksel sınır) tavanı
+        // kendisi verir ve momentum penceresini açar.
+        let p1 = pkt(1, 5000, 36.0, 100.0, 0.0, 130.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        let p2 = pkt(2, 8000, 86.0, 92.0, 0.0, 200.0);
+        assert!(matches!(e.validate(1, &p2, at(base, 3000)), Action::Accept));
+
+        // Düz yolda momentum penceresi hâlâ açık (5 sn): 190 km/s kabul edilir.
+        let p3 = pkt(3, 9000, 136.0, 92.0, 0.0, 190.0);
+        assert!(matches!(e.validate(1, &p3, at(base, 4000)), Action::Accept));
+
+        // Momentum penceresi doldu (t=8000) ve düz yoldayız: tavan 136.5 km/s.
+        // 190 km/s bildirimi artık ihlaldir.
+        let p4 = pkt(4, 13100, 180.0, 92.0, 0.0, 190.0);
+        let (a4, v4) = e.validate_verbose(1, &p4, at(base, 8100));
+        assert!(
+            !matches!(a4, Action::Accept),
+            "momentum penceresi sonrası yüksek hız kabul edilmemeli: {:?}",
+            v4
+        );
     }
 }
 

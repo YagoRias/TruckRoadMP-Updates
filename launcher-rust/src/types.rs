@@ -57,6 +57,11 @@ pub struct ClientSessionView {
 pub struct AccountRecord {
     pub salt_hex: String,
     pub hash_hex: String,
+    /// Account identity secret (hex). Used to prove ownership of the account
+    /// when requesting a server-signed session ticket. The server holds the
+    /// same value, so no signing key ever has to exist on the client side.
+    #[serde(default)]
+    pub auth_secret: String,
     pub user: UserObject,
 }
 

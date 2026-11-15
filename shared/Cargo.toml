@@ -4,3 +4,13 @@ version = "0.3.6"
 edition = "2021"
 
 [dependencies]
+# Base64 (standard alphabet, no padding) is used for the ticket wire format.
+# The standard alphabet does not contain '-', so the '-'-separated ticket
+# fields can still be parsed with a plain `split('-')`.
+base64 = "0.22"
+# Asymmetric session tickets: the server signs with Ed25519, clients only ever
+# see the signature. The private key never ships to clients.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+# Random nonce / key generation from the OS RNG.
+rand = "0.8"
+rand_core = { version = "0.6", features = ["getrandom"] }

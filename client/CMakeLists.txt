@@ -45,6 +45,7 @@ set(CLIENT_SOURCES
     src/sii_repair.cpp
     src/actor_injector.cpp
     src/console_command.cpp
+    src/cheat_command.cpp
     src/engine_probe.cpp
     src/vehicle_customization.cpp
     src/road_network.cpp

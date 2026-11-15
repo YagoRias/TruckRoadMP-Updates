@@ -57,8 +57,7 @@ void LogTelemetry(const char* level, const char* format, ...) {
 }
 
 void LogTelemetry(const std::string& msg, bool is_error = false) {
-    LogTelemetry(is_error ? "ERROR" : "INFO", "%s", msg.c_str());
-}
+    LogTelemetry(is_error ? "ERROR" : "INFO", "%s", msg.c_str());}
 
 // Standard SCS Telemetry SDK v100 buffer offsets
 // Compatible with ETSSharedMemoryMapPlugin64v3 and scs-telemetry (SCSTelemetrySharedv4_eut2)
@@ -74,6 +73,137 @@ struct SCSTelemetryHeader {
     int64_t multiplayerTimeOffset;
 };
 #pragma pack(pop)
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Trailer zone (zone 14 of the telemetry map)
+//
+//  The SCS telemetry map does NOT only carry the truck - zone 14 holds up to
+//  ten coupled trailers, each in a 1560 byte block that starts at offset 6000.
+//  Every block contains the REAL world position and the REAL rotation of the
+//  trailer, so the articulation angle between the truck and the trailer can
+//  be MEASURED instead of being derived from the steering angle.
+//
+//  The offsets inside a block are the zone offsets of the scsTrailer_t
+//  structure (client/include/scs-telemetry-common.hpp):
+//     + 80  com_b.attached
+//     +148  con_ui.wheelCount
+//     +552  con_f.wheelRadius[16]
+//     +872  com_dp.worldX   +880 worldY   +888 worldZ
+//     +896  com_dp.rotationX (pitch)  +904 rotationY (yaw)  +912 rotationZ (roll)
+//     +920  con_s.id       +1048 bodyType  +1112 brandId  +1176 brand
+//
+//  The rotations are stored in TURNS (1.0 = 360 degrees), the same unit the
+//  truck uses for its own yaw.
+// ─────────────────────────────────────────────────────────────────────────────
+namespace trailer_zone {
+
+constexpr size_t kZoneOffset        = 6000;
+constexpr size_t kEntrySize         = 1560;
+constexpr size_t kAttachedOffset     = 80;
+constexpr size_t kWheelCountOffset   = 148;
+constexpr size_t kWheelRadiusOffset  = 552;
+constexpr size_t kWorldXOffset       = 872;
+constexpr size_t kWorldYOffset       = 880;
+constexpr size_t kWorldZOffset       = 888;
+constexpr size_t kPitchOffset        = 896;
+constexpr size_t kYawOffset          = 904;
+constexpr size_t kIdOffset           = 920;
+constexpr size_t kBodyTypeOffset     = 1048;
+constexpr size_t kBrandIdOffset      = 1112;
+constexpr size_t kBrandOffset        = 1176;
+
+/// The measured state of the first coupled trailer.
+struct Measured {
+    bool     attached = false;
+    double   world_x = 0.0;
+    double   world_y = 0.0;
+    double   world_z = 0.0;
+    double   yaw_turns = 0.0;      ///< rotation around the vertical axis (turns)
+    double   pitch_turns = 0.0;    ///< rotation around the longitudinal axis (turns)
+    uint32_t wheel_count = 0;
+    float    wheel_radius = 0.0f;
+    char     id[64] = {0};
+    char     body_type[32] = {0};
+    char     brand[32] = {0};
+};
+
+/// Copies a fixed size string field out of the telemetry map. The map is not
+/// NUL terminated in any case, so the copy is always bounded.
+void CopyField(const uint8_t* src, char* dst, size_t capacity) {
+    if (capacity == 0) return;
+    size_t i = 0;
+    for (; i + 1 < capacity; ++i) {
+        const char c = static_cast<char>(src[i]);
+        if (c == '\0') break;
+        dst[i] = c;
+    }
+    dst[i] = '\0';
+}
+
+/// Reads the first trailer block. Returns false when the map is too small for
+/// the zone or the block does not hold a plausible trailer.
+bool Read(const uint8_t* raw, size_t mapped_size, Measured& out) {
+    if (!raw) return false;
+    if (mapped_size < kZoneOffset + kEntrySize) return false;
+
+    const uint8_t* t = raw + kZoneOffset;
+
+    Measured m;
+    m.attached = (t[kAttachedOffset] != 0);
+    if (!m.attached) return false;
+
+    m.wheel_count = *reinterpret_cast<const uint32_t*>(t + kWheelCountOffset);
+    if (m.wheel_count > 16) m.wheel_count = 0;
+
+    m.wheel_radius = *reinterpret_cast<const float*>(t + kWheelRadiusOffset);
+    if (!std::isfinite(m.wheel_radius) || m.wheel_radius < 0.1f || m.wheel_radius > 2.0f) {
+        m.wheel_radius = 0.0f;
+    }
+
+    m.world_x = *reinterpret_cast<const double*>(t + kWorldXOffset);
+    m.world_y = *reinterpret_cast<const double*>(t + kWorldYOffset);
+    m.world_z = *reinterpret_cast<const double*>(t + kWorldZOffset);
+    m.pitch_turns = *reinterpret_cast<const double*>(t + kPitchOffset);
+    m.yaw_turns = *reinterpret_cast<const double*>(t + kYawOffset);
+
+    if (!std::isfinite(m.world_x) || !std::isfinite(m.world_y) || !std::isfinite(m.world_z) ||
+        !std::isfinite(m.yaw_turns) || !std::isfinite(m.pitch_turns)) {
+        return false;
+    }
+    // The ETS2 world is far away from the origin; a trailer that sits there
+    // means the zone was never filled by the game.
+    if (std::abs(m.world_x) > 2000000.0 || std::abs(m.world_z) > 2000000.0) return false;
+
+    CopyField(t + kIdOffset, m.id, sizeof(m.id));
+    CopyField(t + kBodyTypeOffset, m.body_type, sizeof(m.body_type));
+    CopyField(t + kBrandOffset, m.brand, sizeof(m.brand));
+    if (m.body_type[0] == '\0') {
+        // Some game versions only fill the brand id - fall back to it so the
+        // renderer still knows which trailer family it is.
+        CopyField(t + kBrandIdOffset, m.brand, sizeof(m.brand));
+    }
+
+    out = m;
+    return true;
+}
+
+} // namespace trailer_zone
+
+/// Fallback for the layouts that do NOT carry the trailer zone (the older
+/// shared memory variants). The articulation follows the steering angle, which
+/// is only an approximation - but it is better than showing no trailer at all.
+void DeriveTrailerPose(VehicleTelemetryData& out_data) {
+    const double articulation_deg = static_cast<double>(out_data.steer_angle) * 25.0;
+    out_data.trailer_yaw = static_cast<float>(articulation_deg);
+    out_data.trailer_pitch = 0.0f;
+    const double rad = out_data.heading * 3.14159265358979323846 / 180.0;
+    // The pivot is ~5 m behind the truck's rear axle.
+    const double back_x = -std::sin(rad) * 5.0;
+    const double back_z = std::cos(rad) * 5.0;
+    out_data.trailer_pos_x = out_data.pos_x + back_x;
+    out_data.trailer_pos_y = out_data.pos_y;
+    out_data.trailer_pos_z = out_data.pos_z + back_z;
+}
 
 TelemetryReader::TelemetryReader() = default;
 
@@ -117,6 +247,7 @@ bool TelemetryReader::initialize() {
                 m_map_name = name;
                 m_is_writable = true;
                 m_is_v4_layout = (m_map_name.find("SCSTelemetrySharedv4") != std::string::npos);
+                QueryMappedSize();
                 return true;
             }
             CloseHandle(m_file_mapping);
@@ -131,6 +262,7 @@ bool TelemetryReader::initialize() {
                 m_map_name = name;
                 m_is_writable = false;
                 m_is_v4_layout = (m_map_name.find("SCSTelemetrySharedv4") != std::string::npos);
+                QueryMappedSize();
                 return true;
             }
             CloseHandle(m_file_mapping);
@@ -152,10 +284,33 @@ void TelemetryReader::shutdown() {
     }
     m_is_writable = false;
     m_is_v4_layout = false;
+    m_mapped_size = 0;
+}
+
+/// Determines the size of the mapped telemetry block. The trailer zone lives
+/// at offset 6000, so a small map (an older or partial layout) must not be
+/// read beyond its end.
+void TelemetryReader::QueryMappedSize() {
+    m_mapped_size = 0;
+    if (!m_mapped_view) return;
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(m_mapped_view, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+        m_mapped_size = mbi.RegionSize;
+    }
 }
 
 bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     bool has_shared_memory = false;
+
+    // The measured trailer state belongs to THIS frame - it must not survive
+    // from the previous one (a trailer that was uncoupled would keep its
+    // measured values otherwise).
+    out_data.trailer_measured = false;
+    out_data.trailer_body_type[0] = '\0';
+    out_data.trailer_definition[0] = '\0';
+    out_data.trailer_brand[0] = '\0';
+    out_data.trailer_wheel_count = 0;
+    out_data.trailer_wheel_radius = 0.0f;
 
     auto now_tp = std::chrono::steady_clock::now();
     if (!m_mapped_view) {
@@ -267,11 +422,77 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     if (raw[1577]) scs_flags |= FLAG_WIPERS;
                     out_data.flags = scs_flags;
 
+                    // Extended light state (LSTATE_*): the same raw bytes, mapped
+                    // to the extended bit set so a remote client can light the
+                    // exact lamps (brake / reverse / beacon / hazards ...).
+                    uint32_t scs_light_state = 0;
+                    if (raw[1585]) scs_light_state |= LSTATE_BEACON_ON;
+                    if (raw[1586]) scs_light_state |= LSTATE_BRAKE_LIGHT;
+                    if (raw[1587]) scs_light_state |= LSTATE_REVERSE;
+                    if (raw[1582]) scs_light_state |= LSTATE_PARKING;
+                    if (raw[1583]) scs_light_state |= LSTATE_HEADLIGHT_LOW;
+                    if (raw[1584]) scs_light_state |= LSTATE_HEADLIGHT_HIGH;
+                    if (raw[1588]) scs_light_state |= LSTATE_HAZARD;
+                    if (raw[1577]) scs_light_state |= LSTATE_WIPERS;
+                    if (raw[1578] || raw[1580]) scs_light_state |= LSTATE_BLINKER_LEFT_TRL;
+                    if (raw[1579] || raw[1581]) scs_light_state |= LSTATE_BLINKER_RIGHT_TRL;
+                    out_data.light_state = scs_light_state;
+
                     // Brand and Model from Zone 9 (offset 2300 and 2428)
                     const char* brand_str = reinterpret_cast<const char*>(raw + 2300);
                     const char* model_str = reinterpret_cast<const char*>(raw + 2428);
                     if (brand_str[0] != '\0') strncpy_s(out_data.truck_make, brand_str, sizeof(out_data.truck_make) - 1);
                     if (model_str[0] != '\0') strncpy_s(out_data.truck_model, model_str, sizeof(out_data.truck_model) - 1);
+
+                    // ── Trailer (MEASURED) ─────────────────────────────────────
+                    // Zone 14 of the map carries the coupled trailer with its
+                    // REAL world position and rotation. The articulation angle
+                    // is therefore the difference between the truck's yaw and
+                    // the trailer's yaw - a measured value, not a derivation.
+                    // Every client renders the very same trailer angle.
+                    {
+                        trailer_zone::Measured trailer;
+                        if (trailer_zone::Read(raw, m_mapped_size, trailer)) {                            // Both rotations are stored in turns (1.0 = 360 deg).
+                            const float articulation_deg =
+                                static_cast<float>((scs_yaw - trailer.yaw_turns) * 360.0);
+
+                            // A coupled trailer always sits right behind the
+                            // truck - a bigger distance means the zone was not
+                            // filled with a real trailer.
+                            const double dx = trailer.world_x - out_data.pos_x;
+                            const double dz = trailer.world_z - out_data.pos_z;
+                            const double distance = std::sqrt(dx * dx + dz * dz);
+
+                            const bool plausible = (distance > 0.5 && distance < 40.0) &&
+                                                   (std::abs(articulation_deg) <= 100.0f);
+                            if (plausible) {
+                                out_data.trailer_yaw = articulation_deg;
+                                out_data.trailer_pitch = static_cast<float>(trailer.pitch_turns * 360.0);
+                                out_data.trailer_pos_x = trailer.world_x;
+                                out_data.trailer_pos_y = trailer.world_y;
+                                out_data.trailer_pos_z = trailer.world_z;
+                                out_data.trailer_measured = true;
+                                out_data.trailer_wheel_count = static_cast<uint8_t>(trailer.wheel_count);
+                                out_data.trailer_wheel_radius = trailer.wheel_radius;
+                                strncpy_s(out_data.trailer_body_type, trailer.body_type,
+                                          sizeof(out_data.trailer_body_type) - 1);
+                                strncpy_s(out_data.trailer_definition, trailer.id,
+                                          sizeof(out_data.trailer_definition) - 1);
+                                strncpy_s(out_data.trailer_brand, trailer.brand,
+                                          sizeof(out_data.trailer_brand) - 1);
+                                if (out_data.trailer_model[0] == '\0' && trailer.id[0] != '\0') {
+                                    strncpy_s(out_data.trailer_model, trailer.id,
+                                              sizeof(out_data.trailer_model) - 1);
+                                }
+                            }
+                        }
+
+                        if (!out_data.trailer_measured) {
+                            // No trailer in the map (or an implausible one):
+                            // fall back to the derived pose.
+                            DeriveTrailerPose(out_data);
+                        }
+                    }
 
                 } else if (has_v4_coords) {
                     out_data.pos_x = v4_x;
@@ -321,6 +542,39 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     if (raw[0x242]) lights_mask |= FLAG_LIGHTS_REVERSE;
                     if (raw[0x243]) lights_mask |= FLAG_WIPERS;
                     out_data.flags = lights_mask;
+
+                    // Extended light state (LSTATE_*) for the second telemetry layout.
+                    uint32_t lights_ext = 0;
+                    if (raw[0x240]) lights_ext |= LSTATE_BEACON_ON;
+                    if (raw[0x241]) lights_ext |= LSTATE_BRAKE_LIGHT;
+                    if (raw[0x242]) lights_ext |= LSTATE_REVERSE;
+                    if (raw[0x235]) lights_ext |= LSTATE_PARKING;
+                    if (raw[0x236]) lights_ext |= LSTATE_HEADLIGHT_LOW;
+                    if (raw[0x237]) lights_ext |= LSTATE_HEADLIGHT_HIGH;
+                    if (raw[0x232]) lights_ext |= LSTATE_HAZARD;
+                    if (raw[0x243]) lights_ext |= LSTATE_WIPERS;
+                    if (raw[0x230]) lights_ext |= LSTATE_BLINKER_LEFT_TRL;
+                    if (raw[0x231]) lights_ext |= LSTATE_BLINKER_RIGHT_TRL;
+                    out_data.light_state = lights_ext;
+
+                    // ── Wheel rotation (MEASURED) ─────────────────────────────────
+                    // SCS telemetry exposes the real accumulated wheel spin angle
+                    // in `truck_wheelRotation[16]` (4th zone, byte offset 1304).
+                    // The first wheel is used as the reference angle so the remote
+                    // client can spin the wheels identically.
+                    {
+                        const float wheel_rot = *reinterpret_cast<const float*>(raw + 1304);
+                        if (std::isfinite(wheel_rot)) {
+                            out_data.wheel_rotation = std::fmod(wheel_rot, 6.283185307179586f);
+                        }
+                    }
+
+                    // ── Trailer articulation (DERIVED - fallback only) ─────────────
+                    // The layout of this shared memory does NOT expose the
+                    // trailer zone, so the articulation is DERIVED from the
+                    // steering angle. It is only used when the measured
+                    // values of the v4 map are not available.
+                    DeriveTrailerPose(out_data);
 
                 } else {
                     // Priority 3: Legacy / fallback shared memory layout

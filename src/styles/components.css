@@ -2301,3 +2301,35 @@ body.theme-light {
 [data-theme="light"] .curated-card-footer {
   border-top-color: #f1f5f9 !important;
 }
+
+/* ── The DLC stand-ins ─────────────────────────────────────────────────── */
+.standin-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.standin-name { flex: 1; font-size: 12px; }
+.standin-badge {
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.7);
+}
+.standin-badge.owned { background: rgba(80, 200, 120, 0.16); color: #7ee2a8; }
+.standin-badge.installed { background: rgba(60, 160, 255, 0.16); color: #8ec8ff; }
+.standin-badge.missing { background: rgba(255, 170, 60, 0.16); color: #ffc98a; }
+.standin-install {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 5px;
+    border: 1px solid rgba(120, 190, 255, 0.4);
+    background: rgba(60, 160, 255, 0.14);
+    color: #bcdcff;
+    cursor: pointer;
+}
+.standin-install:disabled { opacity: 0.5; cursor: default; }

@@ -3,12 +3,19 @@
 #include "net_client.hpp"
 #include "telemetry.hpp"
 #include "voice_chat.hpp"
+#include "map_projection.hpp"
 #include "imgui.h"
 
 #include <string>
 #include <vector>
 
 namespace TruckRoad {
+
+// Dunya haritasi projeksiyonu (harita ekrani M tusu ile acilir).
+// Ayri bir baslikta tutulur cunku projeksiyon matematiği oyun ve ImGui
+// bagimliliği olmadan test edilebilir olmalidir (tools/test_map_projection.cpp).
+using mapproj::MapCalibration;
+using mapproj::MapProjection;
 
 struct FreightJob {
     int id = 0;
@@ -190,6 +197,11 @@ public:
     void reset_mouse_look() { m_camera_yaw_offset = 0.0f; }
     float get_camera_yaw_offset() const { return m_camera_yaw_offset; }
 
+    /// True when the accessories of a DLC that is missing locally should be
+    /// drawn in a neutral grey (the default is that they look like the real
+    /// part, so the remote truck looks complete for everybody).
+    bool get_missing_dlc_neutral() const { return m_show_missing_dlc_neutral; }
+
     /// Camera slot (1..8) that is selected when a driving session starts.
     /// 0 = do not switch the camera automatically.
     int get_camera_slot() const { return m_camera_slot; }
@@ -214,6 +226,19 @@ private:
     void render_connection_panel(NetworkClient& net);
     /// Draws the remote players on the full screen world map (M key).
     void render_world_map_blips(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    /// Builds the projection of the game's world map (documented in
+    /// map_projection.hpp). The visible world radius is derived from the road
+    /// network extent, the rest comes from the user calibration.
+    bool build_world_map_projection(const VehicleTelemetryData& telemetry,
+                                    float screen_w, float screen_h,
+                                    MapProjection& out_projection) const;
+    /// Aligns the overlay with the game's map: the positions of the drivers are
+    /// matched against the road network and the measured offset is stored in
+    /// the calibration.
+    bool auto_align_map_with_roads(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    /// Loads / saves the map calibration (launcher config JSON).
+    void load_map_calibration();
+    void save_map_calibration(bool force = false) const;
     void render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry);
     void render_chat_window(NetworkClient& net);
     void render_settings_window(NetworkClient& net);
@@ -352,14 +377,28 @@ private:
 
     float m_tab_opacity = 85.0f;
     bool m_show_ping_speed = true;
+    /// When true, the accessories of a DLC that is missing locally are drawn in
+    /// a neutral grey instead of looking like the original part. Off by
+    /// default: the remote truck has to look complete for everybody.
+    bool m_show_missing_dlc_neutral = false;
     bool m_f3_nav_visible = true;
     bool m_gps_auto_hide_on_f3 = true;
     bool m_world_map_open = false;
     bool m_show_world_map_dots = true;
     int  m_f3_advisor_step = 0;
-    float m_gps_range_m = 500.0f;
     float m_gps_zoom_scale = 1.0f;
-    float m_world_map_zoom_scale = 1.0f;
+
+    // Dunya haritasi projeksiyonu ve kalibrasyonu.
+    // Oyun, haritanin yakinlastirma / kaydirma durumunu vermedigi icin olcek
+    // ve kayma kullanici tarafindan ayarlanir ve JSON'a kaydedilir.
+    MapCalibration m_map_cal;
+    /// Hizalama yardimi: yol agi harita ekranina cizilir, boylece overlay'in
+    /// yollarla cakisip cakismadigi gorulebilir.
+    bool m_show_map_roads = false;
+    /// Son hizalama denemesinin sonucu (ayarlar ekraninda gosterilir).
+    std::string m_map_align_status;
+    /// Kalibrasyonun son kaydedildigi zaman (yazma islemini sinirlamak icin).
+    mutable uint64_t m_map_cal_last_save_tick = 0;
 
     // Zero-Lag High-FPS Cached Snapshots & Pre-allocated Buffers
     std::vector<RemotePlayer> m_cached_snapshot;

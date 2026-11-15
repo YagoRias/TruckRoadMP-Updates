@@ -35,6 +35,32 @@ struct VehicleTelemetryData {
     // State Bitflags (TruckRoad::FLAG_*)
     uint32_t flags = 0;
 
+    // Extended light state (TruckRoad::LSTATE_*). The classic FLAG_* bitmask
+    // above stays for backwards compatibility; these bits carry the remaining
+    // lamp states needed to reproduce a remote truck exactly.
+    uint32_t light_state = 0;
+
+    // Wheel / trailer articulation - for exact visual replication of remote
+    // trucks. `wheel_rotation` is the accumulated wheel spin angle in radians.
+    float wheel_rotation = 0.0f;
+    float trailer_yaw = 0.0f;      // trailer articulation vs truck heading (degrees)
+    float trailer_pitch = 0.0f;    // trailer pitch/roll (degrees)
+    double trailer_pos_x = 0.0;
+    double trailer_pos_y = 0.0;
+    double trailer_pos_z = 0.0;
+
+    // ── Trailer (MEASURED) ────────────────────────────────────────────────
+    // The telemetry map carries a dedicated trailer zone (zone 14) with the
+    // REAL world position and rotation of the coupled trailer. The
+    // articulation above is therefore measured, not derived - every client
+    // sees exactly the same trailer angle.
+    bool  trailer_measured = false;      ///< true when the values are real
+    char  trailer_body_type[32] = {0};   ///< "curtain_sider", "box", "tipper", ...
+    char  trailer_definition[64] = {0};  ///< "krone.profiliner", "schwarzmuller.ebi", ...
+    char  trailer_brand[32] = {0};       ///< "krone", "schwarzmuller", ...
+    uint8_t trailer_wheel_count = 0;     ///< number of wheels of the trailer
+    float trailer_wheel_radius = 0.0f;   ///< the wheel radius of the trailer (m)
+
     // Wear / Damage (0.0f = 0% to 1.0f = 100%)
     float wear_engine = 0.0f;
     float wear_transmission = 0.0f;
@@ -66,6 +92,11 @@ private:
     std::string m_map_name;
     bool m_is_writable = false;
     bool m_is_v4_layout = false;
+    /// Size of the mapped telemetry block. The trailer zone is only read when
+    /// the map is large enough to contain it (offset 6000 + 1560 bytes).
+    size_t m_mapped_size = 0;
+    /// Determines the size of the mapped telemetry block.
+    void QueryMappedSize();
     std::chrono::steady_clock::time_point m_last_init_retry{};
 
     // Baseline offsets for vehicle wear (allows 0% damage even when underlying buffer is read-only)

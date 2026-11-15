@@ -16,6 +16,85 @@ async function initModsManager() {
     renderCuratedCategoryBar();
     renderCuratedModsGrid();
     renderInstalledModsUI();
+    await renderStandins();
+}
+
+// ── The stand-ins ──────────────────────────────────────────────────────────
+// A player who does not own a DLC still has to see the other drivers'
+// vehicles in full. The stand-in of every missing DLC is installed
+// automatically before the game starts - this panel shows the state.
+let standinState = { standins: [], missingCount: 0, ownedDlcCount: 0 };
+
+async function renderStandins() {
+    const panel = document.getElementById('standinPanel');
+    if (!panel) return;
+    if (!window.api || !window.api.getStandins) {
+        panel.style.display = 'none';
+        return;
+    }
+
+    try {
+        const data = await window.api.getStandins();
+        if (!data || !data.success) {
+            panel.style.display = 'none';
+            return;
+        }
+        standinState = data;
+        const list = Array.isArray(data.standins) ? data.standins : [];
+        const missing = list.filter(s => s.status === 'missing');
+        const installed = list.filter(s => s.status === 'installed');
+        const owned = list.filter(s => s.status === 'dlc_owned');
+
+        const title = document.getElementById('standinTitle');
+        if (title) {
+            title.innerText = `DLC Yedekleri (Stand-in): ${installed.length} kurulu, ${owned.length} DLC sende var, ${missing.length} eksik`;
+        }
+
+        const body = document.getElementById('standinList');
+        if (!body) return;
+        body.innerHTML = '';
+        for (const s of list) {
+            const row = document.createElement('div');
+            row.className = 'standin-row';
+
+            const name = document.createElement('span');
+            name.className = 'standin-name';
+            name.innerText = s.title || s.dlc || s.id;
+            row.appendChild(name);
+
+            const badge = document.createElement('span');
+            badge.className = 'standin-badge';
+            if (s.status === 'dlc_owned') {
+                badge.classList.add('owned');
+                badge.innerText = 'DLC sende var';
+            } else if (s.status === 'installed') {
+                badge.classList.add('installed');
+                badge.innerText = 'Yedek kurulu';
+            } else {
+                badge.classList.add('missing');
+                badge.innerText = 'İndirilecek';
+            }
+            row.appendChild(badge);
+
+            if (s.status === 'missing') {
+                const btn = document.createElement('button');
+                btn.className = 'standin-install';
+                btn.innerText = 'Şimdi Kur';
+                btn.onclick = async () => {
+                    btn.disabled = true;
+                    btn.innerText = 'Kuruluyor...';
+                    await window.api.ensureStandins();
+                    await renderStandins();
+                };
+                row.appendChild(btn);
+            }
+            body.appendChild(row);
+        }
+        panel.style.display = 'block';
+    } catch (e) {
+        console.error('Failed to load the stand-ins:', e);
+        panel.style.display = 'none';
+    }
 }
 
 async function refreshCuratedAndInstalledMods() {

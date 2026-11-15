@@ -341,3 +341,100 @@ aktarılsa bile varlık yerelde yoksa motor o modeli yükleyemez. Doğru davran�
 - Oyun verisi `.scs` arşivlerinde (`base.scs`), düz metin `base/` klasörü yok.
 - `spawn` konsol komutu (`0x142D96E60` düğümü, handler `0x1403FC420`) retail
   build'de **stub**'dur (yardım/liste işleyicisi).
+
+## 15.11.2026 CANLI TEST — ÜÇ KRİTİK BULGU
+
+Oyun (ETS2 1.62.3.3s, `bin\win_x64\eurotrucks2.exe`, 13.11.2026 build) açıkken
+yeni client DLL'i enjekte edildi (`tools\inject_dll.ps1`). Üç bulgu çıktı ve
+ikisi **kod düzeltmesi** gerektirdi.
+
+### BULGU 1: Cheat handler'a ham std::string vermek OYUNU ÇÖKÜTÜR
+
+```
+[CheatCommand] The cheat handler is bound (0x7FF78E183460, node 0x7FF79099AC28, 1 candidate).
+=== CRASH ===  Exception 0xC0000005  RIP 0x7FF78E18333F  (RVA 0x5B333F)
+```
+
+`RVA 0x5B333F`, cheat alt komut dagiticisinin (0x1405B3070) **icinde**. Sebep:
+konsol komut handler'i komutu **std::string olarak degil**, dispatcher'in
+kurdugu bir **holder** ile alir. `load_truck` handler'inin govdesi bunu
+gosteriyor:
+
+```
+1405c1404: cmp QWORD PTR [rdx+0x20],0x2      ; argc  (+0x20)
+1405c1428: mov rax,QWORD PTR [rdx+0x18]      ; argv tabaninin bir digeri
+1405c142c: mov rdx,QWORD PTR [rax+0x48]      ; argv[3]
+1405c1457: lea rcx,[rsi+0x10]                ; argv dizisi (+0x10)
+1405c145b: call 0x140116640                  ; argv[2]
+```
+
+Yani holder'in duzeni: **+0x10 argv dizisi, +0x18 argv tabani, +0x20 argc**.
+Bizim 0x20 baytlik `GameString` bu alanlari TAMPAM YAZIYOR → argc sayilar
+haricindeki bellekten okunuyor → crash.
+
+**DUZELTME (yapildi):** cheat komutlari artik **konsol dispatcher'i** uzerinden
+kosuluyor (`ConsoleCommand::execute`). Dispatcher holder'i motorun kendi yoluyla
+kurusu; komut kayitli degilse `-3` ("bilinmeyen komut") donuyor — crash yok.
+Cheat handler'i yalnizca **teşhis icin** taraniyor, cagrilmiyor.
+(`client/src/cheat_command.cpp`)
+
+### BULGU 2: Mangled adlar SADECE assert stub'larinda geciyor
+
+`engine_probe.cpp` mangled adi bulup ona RIP-relative referansi ariyordu ve
+"bulunan" adresi fonksiyon saniyordu. **Yanlis pozitif** — adres assert stub'ining
+iciydi. Canli test bunu 6/6 "FOUND" olarak gosterdi; stub deseni duzeltilince
+**0/6** cikti:
+
+```
+[EngineProbe] physics_soft_actor_bullet_t::_set_placement:
+   the mangled name only appears in an assert stub - the function is not
+   implemented in this build, it stays unbound.
+```
+
+Assert stub deseni (her biri ayri bir fonksiyon, `sub rsp,0x28` ile baslar):
+
+```
+sub  rsp, 0x28
+lea  r9,  [rip+dosya]
+mov  edx, satir
+lea  r8,  [rip+mangled_ad]     ; <- probe'un buldugu referans
+lea  rcx, [rip+mesaj]
+call 0x1400fed90                ; assert
+int3...
+```
+
+Yani `?on_player_moved@...`, `?finalize_vehicle@...`,
+`?physics_soft_actor_bullet_t::_set_placement@...` **retail build'de
+implement edilmemis** sanal fonksiyonlar. Bunlar bir vtable'da stub olarak
+duruyor; gercek implementasyon turetilmis bir sinifin vtable'inda.
+
+**DUZELTME (yapildi):** `engine_probe.cpp` artik stub imzasini taniyor ve o
+adresleri **baglamiyor** — 0/6 cikiyor, native katman guvenli sekilde kapali
+kaliyor. `IsAssertStub()`.
+
+**SONUC:** "60 Hz `_set_placement` ile transform yazma" plani bu isaretle
+calismaz. Dogru cozum **RTTI/vtable** uzerinden: `.?AVphysics_soft_actor_bullet_t@prism@@`
+tip tanimlayicisinin RTTI zinciri (TypeDescriptor -> Complete Object Locator ->
+vtable) takip edilip vtable'daki **dolu** slot (stub olmayan) bulunmalidir.
+Alternatif: davranis bazli kesif (bir actor'a yazip dogrulama).
+
+### BULGU 3: HashFS v2 — SCS arsiv formatinin tam cozumu
+
+`.scs` arsivleri **HashFS v2** konteyneridir (format spec:
+https://github.com/Wilps93/scs_tools/blob/main/FORMAT.md). Ozet:
+
+```
+0x00 "SCS#" | 0x04 u16 version=2 | 0x06 u16 salt | 0x08 "CITY"
+0x0C u32 entry_count | 0x10 u32 entry_table_size (sikistirilmis)
+0x14 u32 meta_word_count | 0x18 u32 meta_table_size (sikistirilmis)
+0x1C u64 entry_table_offset | 0x24 u64 meta_table_offset | 0x2C u64 security_offset
+```
+
+Arsiv **yol degil, CityHash64(yol)** saklar. Dizin girdisinin icerigi cocuk
+ISIMLERINI listeler; agac CityHash64 eslesmesiyle kurulur — **kok zinciri
+cozuldu**. Ayri olarak: oyun her arsivi kok mount ile yukler, `def/...` ->
+`/def/...`, `vehicle/...` -> `/vehicle/...`.
+
+Uygulama: `tools/scs_hashfs.py` (Python, dogrulanmis) ve
+`launcher-rust/src/scs.rs` + `cityhash.rs` (Rust, 171 test yesil).
+

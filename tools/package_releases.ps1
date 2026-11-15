@@ -195,14 +195,9 @@ Copy-Item "D:\TruckRoadMP\bin\libwinpthread-1.dll" -Destination "$patchStage\bin
 Copy-Item "D:\TruckRoadMP\bin\roads.bin" -Destination "$patchStage\bin\" -Force
 Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$patchStage\bin\" -Force
 
-# Backward compatibility for legacy folders if present
-New-Item -ItemType Directory -Path "$patchStage\launcher-dist\bin" -Force | Out-Null
-New-Item -ItemType Directory -Path "$patchStage\launcher-dist\resources\bin" -Force | Out-Null
-New-Item -ItemType Directory -Path "$patchStage\launcher-dist\resources\app\src" -Force | Out-Null
-Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$patchStage\launcher-dist\bin\" -Force
-Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$patchStage\launcher-dist\resources\bin\" -Force
-Copy-Item "D:\TruckRoadMP\src\*" -Destination "$patchStage\launcher-dist\resources\app\src\" -Recurse -Force
-Copy-Item "D:\TruckRoadMP\version.json" -Destination "$patchStage\launcher-dist\resources\app\version.json" -Force
+# GÜVENLİK: Electron GUI Launcher kalıcı olarak kaldırıldı - artık yalnızca
+# native Rust launcher (wry + WebView2) dağıtılır. Eski "launcher-dist"
+# klasörünü doldurmaya gerek yok.
 
 $patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.6.zip"
 $patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.6.zip"
@@ -249,10 +244,11 @@ foreach ($desktopInstall in $desktopInstalls) {
         Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$desktopInstall\tools\" -Force
         Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$desktopInstall\tools\" -Force
 
-        # If old launcher-dist exists, also refresh app assets there
-        if (Test-Path "$desktopInstall\launcher-dist\resources\app") {
-            Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\launcher-dist\resources\app\src\" -Recurse -Force
-            Copy-Item "D:\TruckRoadMP\version.json" -Destination "$desktopInstall\launcher-dist\resources\app\version.json" -Force
+        # Electron "launcher-dist" klasörü artık dağıtılmıyor (native Rust
+        # launcher tek canlı yoldur). Kullanıcının eski kurulumunda varsa
+        # temizlenir, çünkü içindeki Electron gömülü anahtar taşıyordu.
+        if (Test-Path "$desktopInstall\launcher-dist") {
+            Remove-Item "$desktopInstall\launcher-dist" -Recurse -Force -ErrorAction SilentlyContinue
         }
         Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.6 at $desktopInstall!" -ForegroundColor Green
     }

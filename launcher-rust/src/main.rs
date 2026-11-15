@@ -253,17 +253,57 @@ fn handle_create_ticket(args: &[String]) {
         return;
     }
 
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    // GÜVENLİK: Bu araç artık ticket ÜRETEZ. Ticket'ı sunucu imzalar ve
+    // imzalama anahtarı sunucuda kalır. Eski davranış (istemci tarafında
+    // global HMAC anahtarıyla imzalama) kaldırıldı: o anahtar binary'den
+    // çıkarılabiliyordu ve herkes kurucu hesabı dahil herhangi bir
+    // SteamID için geçerli ticket üretebiliyordu.
+    //
+    // `truckroad-auth.exe` launcher'dan AYRI bir binary'dir ve launcher'ın
+    // DPAPI korumalı vault'una erişemez; bu yüzden hesabın kimlik sırrını
+    // okuyamaz ve sunucuya geçerli bir istek gönderemez.
+    //
+    // Bu komut bu yüzden artık yalnızca SUNUCUNUN İMZALADIĞI bir ticket'ı
+    // DOĞRULAR (public key ile) - üretmez. Ticket üretimi tamamen
+    // launcher'ın görevidir (bkz. launcher-rust/src/game.rs).
+    let key_path = std::env::var("TRMP_SERVER_PUBLIC_KEY_FILE")
+        .unwrap_or_else(|_| "trump_server.pub".to_string());
+    let verifying = match std::fs::read_to_string(&key_path) {
+        Ok(content) => crypto::parse_verifying_key_hex(&content),
+        Err(_) => None,
+    };
+    let verifying = match verifying {
+        Some(v) => v,
+        None => {
+            println!("{{\"success\":false,\"error\":\"PUBLIC_KEY_UNAVAILABLE\"}}");
+            return;
+        }
+    };
 
-    let secret = crypto::get_effective_master_secret();
-    let ticket = crypto::create_ticket(&secret, steam_id, &username, now);
-    println!(
-        "{{\"success\":true,\"ticket\":\"{}\",\"steam_id\":\"{}\",\"username\":\"{}\",\"created_at\":{}}}",
-        ticket, steam_id, escape_json(&username), now
-    );
+    // Ticket, istekten okunur (istemci bunu launcher'dan alır).
+    let mut ticket = String::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--ticket" && i + 1 < args.len() {
+            ticket = args[i + 1].clone();
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+
+    match crypto::verify_ticket(&verifying, &ticket, steam_id, &username, 600) {
+        Ok(()) => {
+            println!(
+                "{{\"success\":true,\"valid\":true,\"steam_id\":\"{}\",\"username\":\"{}\"}}",
+                steam_id,
+                escape_json(&username)
+            );
+        }
+        Err(reason) => {
+            println!("{{\"success\":false,\"valid\":false,\"reason\":\"{}\"}}", reason);
+        }
+    }
 }
 
 fn handle_verify_ticket(args: &[String]) {
@@ -287,8 +327,22 @@ fn handle_verify_ticket(args: &[String]) {
         }
     }
 
-    let secret = crypto::get_effective_master_secret();
-    match crypto::verify_ticket(&secret, &ticket, steam_id, &username, 600) {
+    // Doğrulama sunucunun PUBLIC anahtarıyla yapılır. Özel anahtar sunucuda
+    // kalır; bu araç onu göremez ve ticket üretemez.
+    let key_path = std::env::var("TRMP_SERVER_PUBLIC_KEY_FILE")
+        .unwrap_or_else(|_| "trump_server.pub".to_string());
+    let verifying = match std::fs::read_to_string(&key_path) {
+        Ok(content) => crypto::parse_verifying_key_hex(&content),
+        Err(_) => None,
+    };
+    let verifying = match verifying {
+        Some(v) => v,
+        None => {
+            println!("{{\"valid\":false,\"reason\":\"PUBLIC_KEY_UNAVAILABLE\"}}");
+            return;
+        }
+    };
+    match crypto::verify_ticket(&verifying, &ticket, steam_id, &username, 600) {
         Ok(()) => {
             println!("{{\"valid\":true,\"steam_id\":\"{}\",\"username\":\"{}\"}}", steam_id, escape_json(&username));
         }

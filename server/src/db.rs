@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BanEntry {
@@ -259,12 +260,44 @@ pub struct AccountRecord {
     pub email_hash: String,
     pub registered_at: u64,
     pub last_seen_at: u64,
+    /// Account identity secret (hex). The launcher stores the same value in its
+    /// DPAPI protected vault and proves possession of it with an HMAC when it
+    /// requests a server-signed session ticket.
+    ///
+    /// This is what allows the server to sign tickets WITHOUT any signing key
+    /// ever existing on the client side: the client proves "I am this
+    /// account", the server does the signing.
+    pub auth_secret: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct AccountDatabase {
     pub file_path: PathBuf,
-    pub accounts: HashMap<String, AccountRecord>, // lowercase username -> record
+    pub accounts: HashMap<String, AccountRecord>, // lowercase BASE username -> record
+    /// Bellekteki içerik disktekinden farklı mı? (yazma gerekiyor)
+    dirty: bool,
+    /// Son disk yazımının zamanı (monotonik).
+    last_saved: Instant,
+    /// İki yazım arasındaki asgari aralık (saniye).
+    ///
+    /// `register_or_update` her başarılı girişte çağrıldığı için, her
+    /// çağrıda diske yazmak `accounts.json` dosyasını sürekli yeniden
+    /// yazıyordu (gereksiz I/O + SSD ömrü + dosya şişmesi). Artık yalnızca
+    /// GERÇEKTEN yeni bir hesap oluştuğunda anında yazılır; sadece
+    /// `last_seen_at` güncellenen kayıtlar toplu (batch) olarak yazılır.
+    pub save_interval_secs: u64,
+}
+
+/// Hesap defteri anahtarı: etiketlerden arındırılmış, küçük harfe çevrilmiş
+/// kullanıcı adı.
+///
+/// Kayıtlar TAM OLARAK bu anahtarla eşleştirilir. Anahtarın `base_username`
+/// yerine tam ad üzerinden hesaplanması, aynı kullanıcı adının iki farklı
+/// SteamID tarafından sahiplenilmesine (hesap ele geçirme) yol açardı.
+fn account_key(username: &str) -> String {
+    truckroad_shared::packet::extract_base_username(username)
+        .trim()
+        .to_ascii_lowercase()
 }
 
 #[allow(dead_code)]
@@ -273,6 +306,9 @@ impl AccountDatabase {
         let mut db = Self {
             file_path: path.as_ref().to_path_buf(),
             accounts: HashMap::new(),
+            dirty: false,
+            last_saved: Instant::now(),
+            save_interval_secs: 30,
         };
 
         // Permanent Founder / Owner binding
@@ -283,6 +319,7 @@ impl AccountDatabase {
             email_hash: "founder".to_string(),
             registered_at: 1750000000,
             last_seen_at: 1750000000,
+            auth_secret: String::new(),
         });
 
         db
@@ -298,13 +335,15 @@ impl AccountDatabase {
         file.read_to_string(&mut content)?;
 
         self.parse_json(&content);
+        self.last_saved = Instant::now();
+        self.dirty = false;
         Ok(())
     }
 
     pub fn register_or_update(&mut self, steam_id: u64, username: &str, email: &str, email_hash: &str, now_secs: u64) -> Result<(), String> {
         let uname_clean = username.trim();
         let base_name = truckroad_shared::packet::extract_base_username(uname_clean);
-        let base_lower = base_name.to_ascii_lowercase();
+        let base_lower = account_key(uname_clean);
         if base_lower.len() < 3 {
             return Err("Kullanıcı adı çok kısa (en az 3 karakter olmalı)!".to_string());
         }
@@ -317,6 +356,8 @@ impl AccountDatabase {
             ));
         }
 
+        // KURAL 1: Var olan bir kullanıcı adı BAŞKA bir SteamID'ye yeniden
+        // bağlanamaz (hesap ele geçirme koruması).
         if let Some(existing) = self.accounts.get(&base_lower) {
             if existing.steam_id != steam_id {
                 return Err(format!(
@@ -326,12 +367,13 @@ impl AccountDatabase {
             }
         }
 
-        // Check if this SteamID already has an account registered under a different base username
-        // (Enforces strict 1-to-1 account binding; exempts test bot range 76561198000000000..76561198000000099)
+        // KURAL 2: Bir SteamID ikinci bir kullanıcı adı edinemez (1-to-1
+        // bağlama). Test botu aralığı (76561198000000000..76561198000000099)
+        // bu kuraldan muaftır.
         if steam_id >= 76561198000000100 {
-            for rec in self.accounts.values() {
-                let rec_base_lower = truckroad_shared::packet::extract_base_username(&rec.username).to_ascii_lowercase();
-                if rec.steam_id == steam_id && rec_base_lower != base_lower {
+            if let Some(rec) = self.account_for_steam_id(steam_id) {
+                let rec_base_lower = account_key(&rec.username);
+                if rec_base_lower != base_lower {
                     return Err(format!(
                         "Bu SteamID ({}) zaten '{}' kullanıcı adına bağlıdır! Başka bir kullanıcı adı ('{}') ile giriş yapılamaz.",
                         steam_id, rec.username, uname_clean
@@ -340,6 +382,12 @@ impl AccountDatabase {
             }
         }
 
+        // YENİ hesap mu? Yeni hesaplar ANINDA diske yazılır (nadir ve
+        // önemli olaylar). Yalnızca `last_seen_at` güncellenen mevcut kayıtlar
+        // toplu (batch) olarak yazılır: her handshake'te dosyayı yeniden
+        // yazmak gereksiz I/O demektir (DEFECT 5).
+        let is_new_account = !self.accounts.contains_key(&base_lower);
+
         let entry = self.accounts.entry(base_lower).or_insert_with(|| AccountRecord {
             steam_id,
             username: base_name.to_string(),
@@ -347,6 +395,7 @@ impl AccountDatabase {
             email_hash: email_hash.to_string(),
             registered_at: now_secs,
             last_seen_at: now_secs,
+            auth_secret: String::new(),
         });
 
         entry.last_seen_at = now_secs;
@@ -356,8 +405,83 @@ impl AccountDatabase {
         if !email_hash.is_empty() {
             entry.email_hash = email_hash.to_string();
         }
-        let _ = self.save_atomic();
+        self.dirty = true;
+
+        if is_new_account {
+            let _ = self.save_now();
+        }
         Ok(())
+    }
+
+    /// Bir SteamID'nin kayıtlı hesabını döndürür (varsa).
+    pub fn account_for_steam_id(&self, steam_id: u64) -> Option<&AccountRecord> {
+        self.accounts.values().find(|r| r.steam_id == steam_id)
+    }
+
+    /// Bekleyen değişiklikleri diske yazar ve "dirty" bayrağını temizler.
+    pub fn save_now(&mut self) -> io::Result<()> {
+        self.save_atomic()?;
+        self.dirty = false;
+        self.last_saved = Instant::now();
+        Ok(())
+    }
+
+    /// Toplu (batch) yazma: yalnızca bekleyen değişiklik varsa VE
+    /// `save_interval_secs` süresi geçtiyse diske yazar.
+    ///
+    /// Sunucunun periyodik döngüsünde çağrılır. `true` dönerse dosya
+    /// yazıldı.
+    pub fn flush_if_due(&mut self) -> bool {
+        if !self.dirty {
+            return false;
+        }
+        if self.last_saved.elapsed().as_secs() < self.save_interval_secs {
+            return false;
+        }
+        match self.save_now() {
+            Ok(()) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Bekleyen değişiklik var mı?
+    pub fn has_pending_changes(&self) -> bool {
+        self.dirty
+    }
+
+    /// Computes the expected identity proof for a ticket request.
+    ///
+    /// The launcher proves possession of the account secret with an HMAC over
+    /// the request nonce. The server recomputes the same HMAC with the stored
+    /// secret and compares it in constant time.
+    pub fn identity_proof(
+        &self,
+        base_username_lower: &str,
+        steam_id: u64,
+        nonce: &[u8; 16],
+        timestamp: u64,
+    ) -> Result<String, &'static str> {
+        let rec = self
+            .accounts
+            .get(base_username_lower)
+            .ok_or("UNKNOWN_ACCOUNT")?;
+        if rec.steam_id != steam_id {
+            return Err("ACCOUNT_MISMATCH");
+        }
+        if rec.auth_secret.is_empty() {
+            return Err("NO_AUTH_SECRET");
+        }
+        let key = match truckroad_shared::crypto::hex_decode(&rec.auth_secret) {
+            Some(k) if !k.is_empty() => k,
+            _ => return Err("NO_AUTH_SECRET"),
+        };
+        Ok(truckroad_shared::crypto::identity_proof(
+            &key,
+            steam_id,
+            &rec.username,
+            nonce,
+            timestamp,
+        ))
     }
 
     pub fn save_atomic(&self) -> io::Result<()> {
@@ -392,9 +516,10 @@ impl AccountDatabase {
         for (i, acc) in acc_vec.iter().enumerate() {
             out.push_str("    {\n");
             out.push_str(&format!("      \"steam_id\": {},\n", acc.steam_id));
-            out.push_str(&format!("      \"username\": \"{}\",\n", escape_str(&acc.username)));
+            out.push_str(&format!("      \"username\": \"{}\",\n", escape_str(truckroad_shared::packet::extract_base_username(&acc.username))));
             out.push_str(&format!("      \"email\": \"{}\",\n", escape_str(&acc.email)));
             out.push_str(&format!("      \"email_hash\": \"{}\",\n", escape_str(&acc.email_hash)));
+            out.push_str(&format!("      \"auth_secret\": \"{}\",\n", escape_str(&acc.auth_secret)));
             out.push_str(&format!("      \"registered_at\": {},\n", acc.registered_at));
             out.push_str(&format!("      \"last_seen_at\": {}\n", acc.last_seen_at));
             out.push_str("    }");
@@ -429,11 +554,30 @@ impl AccountDatabase {
                         email_hash: String::new(),
                         registered_at: 0,
                         last_seen_at: 0,
+                        auth_secret: String::new(),
                     });
                 } else if trimmed.starts_with('}') {
                     if let Some(acc) = cur_acc.take() {
                         if acc.steam_id != 0 && !acc.username.is_empty() {
-                            self.accounts.insert(acc.username.to_ascii_lowercase(), acc);
+                            // Anahtar DAİMA etiketlerden arındırılmış taban
+                            // addır. Tam ad kullanılırsa, aynı kullanıcı adı
+                            // iki farklı SteamID tarafından sahiplenilebilir
+                            // (hesap ele geçirme).
+                            let key = account_key(&acc.username);
+                            match self.accounts.get(&key) {
+                                // Çakışma: aynı kullanıcı adı iki farklı
+                                // SteamID'ye bağlanmış. ASIL SAHİBİ (en eski
+                                // kayıt) korunur, yeni bağlama reddedilir.
+                                Some(existing) if existing.steam_id != acc.steam_id => {
+                                    if acc.registered_at < existing.registered_at {
+                                        self.accounts.insert(key, acc);
+                                    }
+                                }
+                                Some(_) => { /* aynı SteamID: mevcut kayıt korunur */ }
+                                None => {
+                                    self.accounts.insert(key, acc);
+                                }
+                            }
                         }
                     }
                 } else if let Some(ref mut a) = cur_acc {
@@ -452,6 +596,10 @@ impl AccountDatabase {
                     } else if trimmed.starts_with("\"email_hash\"") {
                         if let Some(val) = extract_string_value(trimmed) {
                             a.email_hash = val;
+                        }
+                    } else if trimmed.starts_with("\"auth_secret\"") {
+                        if let Some(val) = extract_string_value(trimmed) {
+                            a.auth_secret = val;
                         }
                     } else if trimmed.starts_with("\"registered_at\"") {
                         if let Some(val) = extract_numeric_value(trimmed) {
@@ -615,6 +763,164 @@ mod tests {
         reloaded.load_or_init().unwrap();
         assert!(reloaded.accounts.contains_key("mehmet42"));
         assert_eq!(reloaded.accounts.get("mehmet42").unwrap().steam_id, legit_sid);
+
+        let _ = fs::remove_file(&acc_file);
+    }
+
+    // ── DEFECT 2: HESAP BAĞLAMA (1-to-1) ────────────────────────────────
+
+    /// Bir SteamID ikinci bir kullanıcı adı edinemez ve var olan bir kullanıcı
+    /// adı başka bir SteamID'ye yeniden bağlanamaz.
+    #[test]
+    fn account_binding_is_strictly_one_to_one() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc2");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts_binding.json");
+        let _ = fs::remove_file(&acc_file);
+
+        let mut db = AccountDatabase::new(&acc_file);
+        let sid_a = 76561198222222222u64;
+        let sid_b = 76561198333333333u64;
+
+        assert!(db.register_or_update(sid_a, "AlphaOne", "", "", 1000).is_ok());
+
+        // Aynı kullanıcı adı, farklı SteamID -> reddedilir.
+        assert!(
+            db.register_or_update(sid_b, "AlphaOne", "", "", 1100).is_err(),
+            "var olan kullanıcı adı başka bir SteamID'ye bağlanamamalı"
+        );
+
+        // Aynı SteamID, farklı kullanıcı adı -> reddedilir.
+        assert!(
+            db.register_or_update(sid_a, "AlphaTwo", "", "", 1200).is_err(),
+            "bir SteamID ikinci bir kullanıcı adı edinememeli"
+        );
+
+        // Etiketli hâli de aynı hesaba bağlıdır.
+        assert!(
+            db.register_or_update(sid_b, "[TAG] AlphaOne", "", "", 1300).is_err(),
+            "etiketli varyant da reddedilmeli"
+        );
+
+        // Kendi hesabıyla giriş çalışır.
+        assert!(db.register_or_update(sid_a, "[TAG] AlphaOne", "", "", 1400).is_ok());
+
+        // Hesap sayısı artmamış olmalı.
+        assert_eq!(db.accounts.len(), 2, "kurucu + 1 sürücü");
+
+        let _ = fs::remove_file(&acc_file);
+    }
+
+    /// REGRESYON: Kayıt defteri, etiketli bir kullanıcı adıyla yüklenirse
+    /// anahtar yine de TABAN AD olmalıdır. Aksi halde aynı kullanıcı adı iki
+    /// farklı SteamID tarafından sahiplenilebilir (hesap ele geçirme).
+    #[test]
+    fn tagged_username_in_accounts_file_still_binds_to_base_name() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc3");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts_tagged.json");
+        let _ = fs::remove_file(&acc_file);
+
+        // Elle yazılmış, ETİKETLİ kullanıcı adı içeren defter.
+        let content = "{\n  \"accounts\": [\n    {\n      \"steam_id\": 76561198444444444,\n      \"username\": \"[TRMP] BravoTwo\",\n      \"email\": \"\",\n      \"email_hash\": \"\",\n      \"auth_secret\": \"\",\n      \"registered_at\": 100,\n      \"last_seen_at\": 100\n    }\n  ]\n}\n";
+        fs::write(&acc_file, content).unwrap();
+
+        let mut db = AccountDatabase::new(&acc_file);
+        db.load_or_init().unwrap();
+
+        // Anahtar TABAN AD olmalı ("bravotwo"), etiketli hali değil.
+        assert!(
+            db.accounts.contains_key("bravotwo"),
+            "kayıt taban ad anahtarıyla yüklenmeli: {:?}",
+            db.accounts.keys().collect::<Vec<_>>()
+        );
+
+        // Başka bir SteamID aynı taban adı talip edemez.
+        let other = 76561198555555555u64;
+        assert!(
+            db.register_or_update(other, "BravoTwo", "", "", 200).is_err(),
+            "etiketli kayıttan sonra başka bir SteamID aynı adı edinememeli"
+        );
+
+        // Sahibi girebilir.
+        assert!(db.register_or_update(76561198444444444, "BravoTwo", "", "", 300).is_ok());
+
+        let _ = fs::remove_file(&acc_file);
+    }
+
+    /// Bozuk (elle düzenlenmiş) bir defterde aynı kullanıcı adı iki SteamID'ye
+    /// bağlanmışsa ASIL SAHİBİ (en eski kayıt) korunur.
+    #[test]
+    fn conflicting_records_in_accounts_file_keep_the_original_owner() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc4");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts_conflict.json");
+        let _ = fs::remove_file(&acc_file);
+
+        let content = "{\n  \"accounts\": [\n    {\n      \"steam_id\": 11111111111,\n      \"username\": \"CharlieThree\",\n      \"email\": \"\",\n      \"email_hash\": \"\",\n      \"auth_secret\": \"\",\n      \"registered_at\": 500,\n      \"last_seen_at\": 500\n    },\n    {\n      \"steam_id\": 22222222222,\n      \"username\": \"CharlieThree\",\n      \"email\": \"\",\n      \"email_hash\": \"\",\n      \"auth_secret\": \"\",\n      \"registered_at\": 100,\n      \"last_seen_at\": 100\n    }\n  ]\n}\n";
+        fs::write(&acc_file, content).unwrap();
+
+        let mut db = AccountDatabase::new(&acc_file);
+        db.load_or_init().unwrap();
+
+        let rec = db.accounts.get("charliethree").expect("kayıt yüklenmeli");
+        assert_eq!(
+            rec.steam_id, 22222222222,
+            "en eski kayıt (asıl sahibi) korunmalı"
+        );
+
+        let _ = fs::remove_file(&acc_file);
+    }
+
+    // ── DEFECT 5: TOPLU (BATCH) PERSİSTANS ──────────────────────────────
+
+    /// Her başarılı girişte dosya YENİDEN YAZILMAZ; yalnızca bekleyen
+    /// değişiklikler toplu olarak yazılır.
+    #[test]
+    fn account_file_is_not_rewritten_on_every_login() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc5");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts_batch.json");
+        let _ = fs::remove_file(&acc_file);
+
+        let mut db = AccountDatabase::new(&acc_file);
+        let sid = 76561198666666666u64;
+
+        // İlk kayıt: yeni hesap -> anında diske yazılır.
+        db.register_or_update(sid, "DeltaFour", "", "", 1000).unwrap();
+        assert!(
+            acc_file.exists(),
+            "yeni hesap anında diske yazılmalı"
+        );
+        assert!(!db.has_pending_changes(), "yazımdan sonra bekleyen değişiklik kalmamalı");
+
+        // Sonraki girişler: sadece last_seen_at güncellenir -> dosya
+        // YENIDEN YAZILMAZ, değişiklik biriktirilir.
+        for i in 0..10u64 {
+            db.register_or_update(sid, "DeltaFour", "", "", 2000 + i).unwrap();
+        }
+        assert!(
+            db.has_pending_changes(),
+            "last_seen_at değişikliği bekleyen değişiklik olarak işaretlenmeli"
+        );
+
+        // Aralık dolmadığı sürece toplu yazma gerçekleşmez.
+        db.save_interval_secs = 3_600;
+        assert!(!db.flush_if_due(), "aralık dolmadan yazılmamalı");
+
+        // Aralık dolduğunda tek seferde yazılır.
+        db.save_interval_secs = 0;
+        assert!(db.flush_if_due(), "aralık dolduğunda yazılmalı");
+        assert!(!db.has_pending_changes());
+
+        // Yazılan dosya gerçekten güncel.
+        let mut reloaded = AccountDatabase::new(&acc_file);
+        reloaded.load_or_init().unwrap();
+        assert_eq!(
+            reloaded.accounts.get("deltafour").unwrap().last_seen_at,
+            2009,
+            "toplu yazma sonrası güncel veri diskte olmalı"
+        );
 
         let _ = fs::remove_file(&acc_file);
     }

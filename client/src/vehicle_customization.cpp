@@ -1,5 +1,8 @@
 #include "vehicle_customization.hpp"
 #include "console_command.hpp"
+#include "cheat_command.hpp"
+#include "sii_sanitize.hpp"
+#include "vehicle_appearance.hpp"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -8,8 +11,10 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <unordered_set>
 
 namespace TruckRoad {
 
@@ -92,6 +97,118 @@ int ExtractIntValue(const std::string& text, const char* key, int fallback) {
     return value * sign;
 }
 
+/// Extracts the definition paths of the truck and of the trailer out of a
+/// SAVE file (game.sii).
+///
+/// The retail game does not register the "cheat export_truck" command, so the
+/// exported file never appears. The save file on the other hand holds the
+/// vehicle configuration of the player (the same definition paths), and it is
+/// written by the game itself (F5 / F6).
+///
+/// The blocks are recognised by their name: "truck" and "trailer" - the same
+/// rule the save repair uses.
+void CollectSaveDefPaths(const std::string& text, std::vector<std::string>& truck_parts,
+                         std::vector<std::string>& trailer_parts, size_t truck_limit,
+                         size_t trailer_limit) {
+    enum class BlockKind { Other, Truck, Trailer };
+
+    std::vector<BlockKind> stack;
+    std::istringstream stream(text);
+    std::string line;
+
+    auto add_path = [](const std::string& token, std::vector<std::string>& out, size_t limit) {
+        if (token.size() <= 5 || token.compare(0, 5, "/def/") != 0) return;
+        if (out.size() >= limit) return;
+        if (std::find(out.begin(), out.end(), token) == out.end()) out.push_back(token);
+    };
+
+    while (std::getline(stream, line)) {
+        const std::string trimmed = line;
+        if (trimmed.empty()) continue;
+
+        const size_t brace = trimmed.find('{');
+        if (brace != std::string::npos) {
+            std::string head = trimmed.substr(0, brace);
+            const size_t colon = head.find(':');
+            if (colon != std::string::npos) head = head.substr(0, colon);
+            // trim
+            const size_t b = head.find_first_not_of(" \t\r\n");
+            const size_t e = head.find_last_not_of(" \t\r\n");
+            std::string key = (b == std::string::npos) ? std::string() : head.substr(b, e - b + 1);
+            const size_t dot = key.find_last_of('.');
+            if (dot != std::string::npos) key = key.substr(dot + 1);
+
+            BlockKind kind = BlockKind::Other;
+            if (key == "truck") kind = BlockKind::Truck;
+            else if (key == "trailer") kind = BlockKind::Trailer;
+            stack.push_back(kind);
+            continue;
+        }
+
+        // A value line: the quoted tokens carry the definition paths.
+        const BlockKind current = stack.empty() ? BlockKind::Other : stack.back();
+        if (current == BlockKind::Truck || current == BlockKind::Trailer) {
+            size_t pos = 0;
+            while (pos < trimmed.size()) {
+                const size_t start = trimmed.find('"', pos);
+                if (start == std::string::npos) break;
+                const size_t end = trimmed.find('"', start + 1);
+                if (end == std::string::npos) break;
+                const std::string token = trimmed.substr(start + 1, end - start - 1);
+                pos = end + 1;
+                if (current == BlockKind::Truck) add_path(token, truck_parts, truck_limit);
+                else add_path(token, trailer_parts, trailer_limit);
+            }
+        }
+
+        // Every block that ends on this line leaves the stack.
+        for (size_t c = trimmed.find('}'); c != std::string::npos; c = trimmed.find('}', c + 1)) {
+            if (!stack.empty()) stack.pop_back();
+        }
+    }
+}
+
+/// Finds the most recent save file (quicksave / autosave) of the active
+/// profile. Returns false when the player never saved the game.
+bool ReadLatestSave(std::string& out) {
+    const std::string home = get_game_home_dir();
+    if (home.empty()) return false;
+
+    // The profiles live next to the "home" folder.
+    std::string base = home;
+    const size_t slash = base.find_last_of("\\/");
+    if (slash != std::string::npos) base = base.substr(0, slash);
+
+    std::string best;
+    std::filesystem::file_time_type best_time{};
+
+    const char* groups[] = { "profiles", "steam_profiles" };
+    for (const char* group : groups) {
+        const std::string group_dir = base + "\\" + group;
+        std::error_code ec;
+        if (!std::filesystem::exists(group_dir, ec)) continue;
+
+        for (std::filesystem::directory_iterator it(group_dir, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            if (!it->is_directory(ec)) continue;
+            const std::string save_dir = it->path().string() + "\\save";
+            const char* kinds[] = { "quicksave", "autosave" };
+            for (const char* kind : kinds) {
+                const std::string candidate = save_dir + "\\" + kind + "\\game.sii";
+                if (!std::filesystem::exists(candidate, ec)) continue;
+                const auto modified = std::filesystem::last_write_time(candidate, ec);
+                if (best.empty() || best_time < modified) {
+                    best = candidate;
+                    best_time = modified;
+                }
+            }
+        }
+    }
+
+    if (best.empty()) return false;
+    return ReadFileToString(best, out);
+}
+
 } // namespace
 
 std::string get_game_root() {
@@ -132,19 +249,29 @@ std::string get_game_home_dir() {
 }
 
 void VehicleCustomizationSync::request_export() {
-    // The retail game does NOT expose the developer "cheat" commands (the
-    // console answers "unknown command"), so the export is only attempted a
-    // few times per session instead of every 15 seconds - otherwise the log
-    // would be flooded with rejected commands.
+    // The retail game does NOT expose the developer "cheat" commands through
+    // the console (the console answers "unknown command"), so the export is
+    // only attempted a few times per session instead of every 15 seconds -
+    // otherwise the log would be flooded with rejected commands.
     uint64_t now = GetTickCount64();
-    if (m_last_export_request != 0 && (now - m_last_export_request) < 120000) {
-        return;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_last_export_request != 0 && (now - m_last_export_request) < 120000) {
+            return;
+        }
+        m_last_export_request = now;
     }
-    m_last_export_request = now;
 
-    // The game writes the active vehicle definition into <Documents>/<Game>/home.
-    ConsoleCommand::get().enqueue("cheat export_truck");
-    ConsoleCommand::get().enqueue("cheat export_trailer");
+    // The cheat command family IS in the binary, it is only not registered in
+    // the console table. The mod calls the cheat handler directly, so the game
+    // writes the COMPLETE vehicle definition (<home>/exported_truck.sii) -
+    // with the definition path of every single selected modification.
+    //
+    // The command has to carry the family name: the console dispatcher looks
+    // the command up by its FIRST word, so "cheat export_truck" reaches the
+    // cheat handler and "export_truck" alone is an unknown command.
+    CheatCommand::get().enqueue("cheat export_truck");
+    CheatCommand::get().enqueue("cheat export_trailer");
 }
 
 std::string VehicleCustomizationSync::build_local_blob(const VehicleTelemetryData& telemetry) {
@@ -172,6 +299,16 @@ std::string VehicleCustomizationSync::build_local_blob(const VehicleTelemetryDat
     std::string truck_text;
     if (ReadFileToString(truck_file, truck_text)) {
         CollectDefPaths(truck_text, truck_parts, kMaxTruckParts);
+    } else {
+        // The retail game does NOT register the "cheat export_truck" command,
+        // so the exported file never appears. The save file holds the same
+        // vehicle configuration (the game writes it itself), so it is used as
+        // the fallback source of the definition paths.
+        std::string save_text;
+        if (ReadLatestSave(save_text)) {
+            CollectSaveDefPaths(save_text, truck_parts, trailer_parts,
+                                kMaxTruckParts, kMaxTrailerParts);
+        }
     }
 
     std::string trailer_text;
@@ -187,6 +324,11 @@ std::string VehicleCustomizationSync::build_local_blob(const VehicleTelemetryDat
 
     blob << "truck_model=" << truck_id << "\n";
     blob << "trailer_model=" << (telemetry.trailer_model[0] ? telemetry.trailer_model : trailer_def) << "\n";
+    // The body type and the definition id come from the game itself (the
+    // telemetry map), so the remote client knows WHICH trailer it is - a
+    // curtain sider, a box, a tipper, a tank or a car carrier.
+    blob << "tbody=" << (telemetry.trailer_body_type[0] ? telemetry.trailer_body_type : "") << "\n";
+    blob << "tdef=" << (telemetry.trailer_definition[0] ? telemetry.trailer_definition : "") << "\n";
     blob << "cabin=" << static_cast<int>(ExtractIntValue(truck_text, "cabin_variant", 0)) << "\n";
     blob << "chassis=" << static_cast<int>(ExtractIntValue(truck_text, "chassis", 0)) << "\n";
     blob << "wheels=" << static_cast<int>(ExtractIntValue(truck_text, "wheel_type", 0)) << "\n";
@@ -259,6 +401,10 @@ bool VehicleCustomizationSync::parse_blob(const std::string& blob, VehicleCustom
             info.truck_model = value;
         } else if (key == "trailer_model") {
             info.trailer_model = value;
+        } else if (key == "tbody") {
+            info.trailer_body_type = value;
+        } else if (key == "tdef") {
+            info.trailer_definition = value;
         } else if (key == "truck_config_id") {
             info.truck_config_id = value;
         } else if (key == "cabin") {
@@ -291,9 +437,103 @@ bool VehicleCustomizationSync::parse_blob(const std::string& blob, VehicleCustom
     return true;
 }
 
+/// The index of the locally installed definitions.
+///
+/// The launcher writes it (it reads the .scs archives of the game folder), so
+/// the client knows EXACTLY which definitions the game can load. A definition
+/// that names an asset outside the index must never be handed to the engine.
+class LocalAssetIndex {
+public:
+    static const LocalAssetIndex& get() {
+        static LocalAssetIndex instance;
+        return instance;
+    }
+
+    bool available() const { return !m_paths.empty(); }
+    size_t size() const { return m_paths.size(); }
+
+    bool contains(const std::string& path) const {
+        if (m_paths.empty()) return false;
+        if (m_paths.find(path) != m_paths.end()) return true;
+        // The index stores the archive paths ("def/vehicle/..."), the game
+        // addresses them with a leading slash ("/def/vehicle/...").
+        if (!path.empty() && path[0] == '/') {
+            return m_paths.find(path.substr(1)) != m_paths.end();
+        }
+        return m_paths.find("/" + path) != m_paths.end();
+    }
+
+private:
+    LocalAssetIndex() {
+        const char* app_data = getenv("APPDATA");
+        if (!app_data) return;
+        const std::string file = std::string(app_data) + "\\truckroad-launcher\\asset_index.txt";
+        std::ifstream ifs(file);
+        if (!ifs.is_open()) return;
+        std::string line;
+        while (std::getline(ifs, line)) {
+            if (!line.empty()) m_paths.insert(line);
+        }
+    }
+
+    std::unordered_set<std::string> m_paths;
+};
+
+/// True when the definition is really installed locally.
+static bool IsInstalledLocally(const std::string& def_path);
+
+/// True when the stand-in pack of the mod is installed in the game.
+static bool IsStandinPackInstalled();
+
+static bool IsInstalledLocally(const std::string& def_path) {
+    const LocalAssetIndex& index = LocalAssetIndex::get();
+    if (index.available()) return index.contains(def_path);
+    return false;   // the index is not there -> the caller keeps the part
+}
+
 bool VehicleCustomizationSync::is_part_available(const std::string& def_path) {
     if (def_path.empty()) return false;
     if (def_path.compare(0, 5, "/def/") != 0) return true; // not a data path - always usable
+
+    // ── The stand-in of the mod ──────────────────────────────────────────
+    // The launcher generates the stand-in pack before the game starts. A path
+    // that points at it is usable - but ONLY when the pack is really there,
+    // otherwise the engine would crash on the missing file.
+    if (vrm::is_standin_path(def_path)) {
+        return IsStandinPackInstalled();
+    }
+
+    // ── The DLC ownership ────────────────────────────────────────────────
+    // The definition path of a DLC part names its family ("/krone/..."), and
+    // the archive of that DLC sits in the game root ("dlc_krone.scs"). If the
+    // archive is missing, the part belongs to a DLC the local player does NOT
+    // own - the engine cannot load it either, so the part is replaced by a
+    // stand-in.
+    const std::string family = vrm::dlc_family_of(def_path);
+    if (!family.empty()) {
+        const std::string root = get_game_root();
+        if (!root.empty()) {
+            const std::string archive = root + "\\" + vrm::dlc_archive_of(def_path);
+            if (FileExists(archive)) return true;
+            // Some installations use a folder instead of an archive.
+            std::error_code ec;
+            if (std::filesystem::is_directory(root + "\\" + vrm::dlc_archive_of(def_path), ec)) {
+                return true;
+            }
+            // The archive is not there, but the stand-in pack may provide the
+            // part - that is exactly what the stand-in is for.
+            if (IsInstalledLocally(def_path)) return true;
+            return false;
+        }
+        // The game root is unknown -> the part is kept (never break a vehicle).
+        return true;
+    }
+
+    // A part of the base game: the index of the launcher knows exactly which
+    // definitions are really installed.
+    if (LocalAssetIndex::get().available()) {
+        return IsInstalledLocally(def_path);
+    }
 
     std::string root = get_game_root();
     if (root.empty()) return true; // cannot verify -> keep the part (never break a vehicle)
@@ -429,8 +669,69 @@ std::vector<VehicleDefinitionPacket> VehicleCustomizationSync::build_definition_
     return chunks;
 }
 
+bool VehicleCustomizationSync::mark_chunk_received(PendingBlob& pending, uint8_t chunk_index) {
+    const size_t word = static_cast<size_t>(chunk_index) / 32u;
+    if (word >= 3) return false;              // more than 96 chunks is impossible
+    const uint32_t bit = 1u << (chunk_index % 32u);
+    if (pending.received_mask[word] & bit) {
+        return false;                          // duplicate chunk
+    }
+    pending.received_mask[word] |= bit;
+    pending.received++;
+    return true;
+}
+
+void VehicleCustomizationSync::evict_stale_locked(uint64_t now) {
+    // Drop the entries that were not updated for a long time. Without this a
+    // hostile server could keep a lot of half finished transfers alive and
+    // exhaust the memory of the client.
+    m_pending.erase(std::remove_if(m_pending.begin(), m_pending.end(),
+                                    [now](const std::pair<uint32_t, PendingBlob>& e) {
+                                        return e.second.last_update != 0 &&
+                                               (now - e.second.last_update) > kPendingEntryTimeoutMs;
+                                    }),
+                    m_pending.end());
+
+    m_pending_definitions.erase(
+        std::remove_if(m_pending_definitions.begin(), m_pending_definitions.end(),
+                       [now](const std::tuple<uint32_t, uint8_t, PendingBlob>& e) {
+                           return std::get<2>(e).last_update != 0 &&
+                                  (now - std::get<2>(e).last_update) > kPendingEntryTimeoutMs;
+                       }),
+        m_pending_definitions.end());
+
+    // Hard cap: if the containers are still full (a hostile server that
+    // refreshes every entry), the oldest entry is dropped.
+    while (m_pending.size() > kMaxPendingEntries) {
+        m_pending.erase(m_pending.begin());
+    }
+    while (m_pending_definitions.size() > kMaxPendingEntries) {
+        m_pending_definitions.erase(m_pending_definitions.begin());
+    }
+}
+
 bool VehicleCustomizationSync::accumulate_definition(uint32_t player_id, const VehicleDefinitionPacket& pkt,
                                                      std::string& out_definition) {
+    // The chunk header comes from the network and is NOT trusted:
+    //   * payload_len is a wire uint16_t (0..65535) while the payload array
+    //     only holds VEHICLE_DEFINITION_CHUNK_SIZE bytes -> copying it
+    //     unvalidated reads ~63 KB past the packet buffer and writes the
+    //     leaked memory into a .sii file on disk,
+    //   * chunk_index / chunk_count decide the write offset -> a hostile
+    //     index would force a huge allocation.
+    if (!validate_chunk_range(pkt.chunk_index, pkt.chunk_count, VEHICLE_DEFINITION_MAX_CHUNKS)) {
+        return false;
+    }
+    const size_t len = clamp_payload_len(pkt.payload_len, sizeof(pkt.payload));
+    const size_t offset = static_cast<size_t>(pkt.chunk_index) * VEHICLE_DEFINITION_CHUNK_SIZE;
+    const size_t max_total = guard::max_blob_size(VEHICLE_DEFINITION_CHUNK_SIZE, VEHICLE_DEFINITION_MAX_CHUNKS);
+    if (offset + len > max_total) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const uint64_t now = GetTickCount64();
+
     auto it = std::find_if(m_pending_definitions.begin(), m_pending_definitions.end(),
                            [&](const std::tuple<uint32_t, uint8_t, PendingBlob>& e) {
                                return std::get<0>(e) == player_id && std::get<1>(e) == pkt.stream_id;
@@ -438,6 +739,9 @@ bool VehicleCustomizationSync::accumulate_definition(uint32_t player_id, const V
     if (it == m_pending_definitions.end()) {
         m_pending_definitions.emplace_back(player_id, pkt.stream_id, PendingBlob{});
         it = std::prev(m_pending_definitions.end());
+        // The hard cap is applied AFTER the insert, otherwise the container
+        // could grow by one entry per received packet.
+        evict_stale_locked(now);
     }
 
     PendingBlob& pending = std::get<2>(*it);
@@ -446,13 +750,18 @@ bool VehicleCustomizationSync::accumulate_definition(uint32_t player_id, const V
         pending.expected = pkt.chunk_count;
     }
 
-    const size_t offset = static_cast<size_t>(pkt.chunk_index) * VEHICLE_DEFINITION_CHUNK_SIZE;
-    if (pending.data.size() < offset + pkt.payload_len) {
-        pending.data.resize(offset + pkt.payload_len, '\0');
+    if (!mark_chunk_received(pending, pkt.chunk_index)) {
+        // Duplicate chunk - the blob is still incomplete.
+        return false;
     }
-    memcpy(&pending.data[offset], pkt.payload, pkt.payload_len);
-    pending.received++;
-    pending.last_update = GetTickCount64();
+
+    if (pending.data.size() < offset + len) {
+        pending.data.resize(offset + len, '\0');
+    }
+    if (len > 0) {
+        memcpy(&pending.data[offset], pkt.payload, len);
+    }
+    pending.last_update = now;
 
     if (pending.received >= pending.expected) {
         out_definition = pending.data;
@@ -462,28 +771,271 @@ bool VehicleCustomizationSync::accumulate_definition(uint32_t player_id, const V
     return false;
 }
 
+size_t VehicleCustomizationSync::pending_transfer_count() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_pending.size();
+}
+
+size_t VehicleCustomizationSync::pending_definition_count() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_pending_definitions.size();
+}
+
+/// True when the stand-in pack of the mod is installed in the game.
+///
+/// The launcher installs it automatically before the game starts. Without it a
+/// definition that points at a stand-in would crash the game, so the staging
+/// has to know it.
+static bool IsStandinPackInstalled() {
+    const std::string home = get_game_home_dir();
+    if (home.empty()) return false;
+
+    // The game's mod folder sits next to the "home" folder.
+    std::string base = home;
+    const size_t slash = base.find_last_of("\\/");
+    if (slash == std::string::npos) return false;
+    base = base.substr(0, slash);
+
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(base + "\\mod", ec), end;
+         !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name.rfind("trump_standin", 0) == 0) return true;
+    }
+    return false;
+}
+
+/// Writes a line into the client log (the same file the other modules use).
+void LogCustomization(const std::string& msg) {
+    OutputDebugStringA(("[VehicleCustomization] " + msg).c_str());
+    const char* app_data = getenv("APPDATA");
+    if (!app_data) return;
+    const std::string path = std::string(app_data) + "\\truckroad-launcher\\client.log";
+    try {
+        std::ofstream ofs(path, std::ios::app);
+        if (ofs.is_open()) ofs << "[VehicleCustomization] " << msg << std::endl;
+    } catch (...) {}
+}
+
+/// The name of the mod folder the remote vehicles are written into. It lives
+/// in the game root, because that is the place the engine's own vehicle
+/// loader reads the definitions from.
+constexpr const char* kRemoteModFolder = "trump_remote";
+
+/// The manifest of that mod folder. The engine needs it to accept the folder
+/// as a mod - without it the definitions would simply be ignored.
+constexpr const char* kRemoteModManifest =
+    "SiiNunit\n"
+    "{\n"
+    "\tmod : _nameless.trump_remote {\n"
+    "\t\tdescription: \"TruckRoadMP - remote vehicles\"\n"
+    "\t}\n"
+    "}\n";
+
 bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t stream_id,
                                                     const std::string& definition) {
     if (definition.empty()) return false;
 
-    std::string home = get_game_home_dir();
-    if (home.empty()) return false;
+    const bool is_trailer = (stream_id == VEHICLE_DEFINITION_STREAM_TRAILER);
 
-    const char* suffix = (stream_id == VEHICLE_DEFINITION_STREAM_TRAILER) ? "_trailer.sii" : "_truck.sii";
-    std::string path = home + "\\truckroad_" + std::to_string(player_id) + suffix;
+    // The definition arrived over the network and the ENGINE will parse it,
+    // so it is treated as untrusted input: it is sanitised before it is
+    // written anywhere.
+    std::string block_name = std::string("trump_") + std::to_string(player_id) +
+                             (is_trailer ? "_trailer" : "_truck");
+    SiiDefinition clean = sanitize_sii_definition(definition, block_name);
+    if (!clean.ok) {
+        LogCustomization("Rejected the definition of player #" + std::to_string(player_id) +
+                         ": " + clean.reason);
+        return false;
+    }
 
+    // ── The stand-in substitution ────────────────────────────────────────
+    // A part of a DLC that the local player does not own is replaced by the
+    // stand-in of the mod (the launcher installs it automatically). This is
+    // the ATS approach: everybody sees the vehicle, nobody can use the DLC.
+    //
+    // The block name of the definition IS the vehicle path the engine loads,
+    // so it is the important one - the paths inside the block are the
+    // accessories.
+    {
+        std::string text = clean.text;
+
+        // The physical definition of the vehicle. A DLC names it by a BLOCK
+        // NAME ("trailer_def.krone.dryliner.single_3.dryvan"), not by a path -
+        // and that block lives inside the DLC as well. Without the stand-in the
+        // engine does not find the physical definition of the trailer at all,
+        // so the name is replaced by the stand-in of the family.
+        {
+            const size_t key = text.find("trailer_definition:");
+            if (key != std::string::npos) {
+                size_t value = key + strlen("trailer_definition:");
+                while (value < text.size() && (text[value] == ' ' || text[value] == '\t')) ++value;
+                size_t end = value;
+                while (end < text.size() && text[end] != '\n' && text[end] != '\r' &&
+                       text[end] != ' ' && text[end] != '\t') {
+                    ++end;
+                }
+                const std::string original = text.substr(value, end - value);
+                const std::string standin = vrm::standin_definition_name_of(original);
+                if (!standin.empty()) {
+                    text.replace(value, end - value, standin);
+                }
+            }
+        }
+
+        // The vehicle path of the block itself. In the SII syntax the block
+        // name is a bare token, not a quoted string.
+        if (!clean.block_name.empty() && !is_part_available(clean.block_name)) {
+            const std::string standin = vrm::standin_path_of(clean.block_name);
+            if (!standin.empty()) {
+                const size_t at = text.find(clean.block_name);
+                if (at != std::string::npos) {
+                    text.replace(at, clean.block_name.size(), standin);
+                }
+            }
+        }
+
+        // The accessory paths inside the block. Every kind has its own file in
+        // the stand-in pack, so the engine finds the block type it expects.
+        const std::vector<std::string> paths = collect_definition_paths(text);
+        for (const std::string& path : paths) {
+            if (is_part_available(path)) continue;
+            const std::string standin = vrm::standin_path_of(path);
+            if (standin.empty()) continue;
+            const std::string quoted = "\"" + path + "\"";
+            const std::string quoted_standin = "\"" + standin + "\"";
+            const size_t at = text.find(quoted);
+            if (at == std::string::npos) continue;
+            text.replace(at, quoted.size(), quoted_standin);
+        }
+
+        const SiiDefinition rewritten = sanitize_sii_definition(text, block_name);
+        if (rewritten.ok) {
+            clean = rewritten;
+        }
+    }
+
+    // ── The crash guard ──────────────────────────────────────────────────
+    // The definition names the assets the game has to load. If one of them is
+    // not installed locally, the game CRASHES when it loads the definition -
+    // that is what happens on a client that does not own the DLC of the other
+    // driver. The definition is therefore only handed to the engine when every
+    // asset it needs is really there (the stand-in pack of the DLC counts as
+    // being there). The mod's own renderer draws the vehicle in every case.
+    {
+        // The vehicle path of the block is the important one: it is the model
+        // the engine loads.
+        bool uses_standin = false;
+        if (!clean.block_name.empty()) {
+            if (clean.block_name.find("/trump_standin_") != std::string::npos) {
+                uses_standin = true;
+            } else if (!is_part_available(clean.block_name)) {
+                LogCustomization("The definition of player #" + std::to_string(player_id) +
+                                 " was NOT staged: '" + clean.block_name + "' is not installed "
+                                 "locally (the engine would crash on it).");
+                return false;
+            }
+        }
+        const std::vector<std::string> paths = collect_definition_paths(clean.text);
+        for (const std::string& path : paths) {
+            if (path.find("/trump_standin_") != std::string::npos) uses_standin = true;
+        }
+        if (uses_standin && !IsStandinPackInstalled()) {
+            LogCustomization("The definition of player #" + std::to_string(player_id) +
+                             " was NOT staged: the stand-in pack is not installed.");
+            return false;
+        }
+        for (const std::string& path : paths) {
+            if (is_part_available(path)) continue;
+            LogCustomization("The definition of player #" + std::to_string(player_id) +
+                             " was NOT staged: '" + path + "' is not installed locally "
+                             "(the engine would crash on it).");
+            return false;
+        }
+    }
+
+    // The raw definition is kept in the home directory - it is the copy the
+    // mod itself parses (the parts of the vehicle).
+    {
+        const std::string home = get_game_home_dir();
+        if (!home.empty()) {
+            const char* suffix = is_trailer ? "_trailer.sii" : "_truck.sii";
+            const std::string path = home + "\\truckroad_" + std::to_string(player_id) + suffix;
+            std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+            if (ofs.is_open()) {
+                ofs.write(definition.data(), static_cast<std::streamsize>(definition.size()));
+            }
+        }
+    }
+
+    // The sanitised definition is written into the game root, into a mod
+    // folder: this is the path through which the engine loads a vehicle.
+    const std::string root = get_game_root();
+    if (root.empty()) {
+        LogCustomization("The game root is unknown - the remote vehicle stays in the "
+                         "mod's own renderer.");
+        return false;
+    }
+
+    std::error_code ec;
+    const std::string mod_dir = root + "\\" + kRemoteModFolder;
+    const std::string base_dir = mod_dir + "\\base\\vehicle\\" + (is_trailer ? "trailer" : "truck");
+    std::filesystem::create_directories(base_dir, ec);
+    if (ec) {
+        LogCustomization("The remote vehicle folder could not be created: " + ec.message());
+        return false;
+    }
+
+    // The manifest is written once - the engine refuses a mod folder without it.
+    const std::string manifest = mod_dir + "\\manifest.sii";
+    if (!FileExists(manifest)) {
+        std::ofstream ofs(manifest, std::ios::binary | std::ios::trunc);
+        if (!ofs.is_open()) return false;
+        ofs << kRemoteModManifest;
+        ofs.close();
+    }
+
+    const std::string path = base_dir + "\\" + block_name + ".sii";
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs.is_open()) return false;
-    ofs.write(definition.data(), static_cast<std::streamsize>(definition.size()));
+    ofs.write(clean.text.data(), static_cast<std::streamsize>(clean.text.size()));
     ofs.close();
+
+    LogCustomization("Staged the " + std::string(clean.block_type) + " '" + clean.block_name +
+                     "' of player #" + std::to_string(player_id) + " into the game's vehicle path.");
     return true;
 }
 
-bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob) {    auto it = std::find_if(m_pending.begin(), m_pending.end(),
+bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCustomizationPacket& pkt, std::string& out_blob) {
+    // The chunk header comes from the network and is NOT trusted:
+    //   * payload_len is a wire uint16_t (0..65535) while the payload array
+    //     only holds VEHICLE_CUSTOMIZATION_CHUNK_SIZE bytes -> copying it
+    //     unvalidated reads ~63 KB past the packet buffer and writes the
+    //     leaked memory into the .sii file on disk,
+    //   * chunk_index / chunk_count decide the write offset -> a hostile
+    //     index would force a huge allocation.
+    if (!validate_chunk_range(pkt.chunk_index, pkt.chunk_count, VEHICLE_CUSTOMIZATION_MAX_CHUNKS)) {
+        return false;
+    }
+    const size_t len = clamp_payload_len(pkt.payload_len, sizeof(pkt.payload));
+    const size_t offset = static_cast<size_t>(pkt.chunk_index) * VEHICLE_CUSTOMIZATION_CHUNK_SIZE;
+    const size_t max_total = guard::max_blob_size(VEHICLE_CUSTOMIZATION_CHUNK_SIZE, VEHICLE_CUSTOMIZATION_MAX_CHUNKS);
+    if (offset + len > max_total) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const uint64_t now = GetTickCount64();
+
+    auto it = std::find_if(m_pending.begin(), m_pending.end(),
                            [player_id](const std::pair<uint32_t, PendingBlob>& e) { return e.first == player_id; });
     if (it == m_pending.end()) {
         m_pending.emplace_back(player_id, PendingBlob{});
         it = std::prev(m_pending.end());
+        // The hard cap is applied AFTER the insert, otherwise the container
+        // could grow by one entry per received packet.
+        evict_stale_locked(now);
     }
 
     PendingBlob& pending = it->second;
@@ -493,13 +1045,18 @@ bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCusto
         pending.hash = pkt.config_hash;
     }
 
-    const size_t offset = static_cast<size_t>(pkt.chunk_index) * VEHICLE_CUSTOMIZATION_CHUNK_SIZE;
-    if (pending.data.size() < offset + pkt.payload_len) {
-        pending.data.resize(offset + pkt.payload_len, '\0');
+    if (!mark_chunk_received(pending, pkt.chunk_index)) {
+        // Duplicate chunk - the blob is still incomplete.
+        return false;
     }
-    memcpy(&pending.data[offset], pkt.payload, pkt.payload_len);
-    pending.received++;
-    pending.last_update = GetTickCount64();
+
+    if (pending.data.size() < offset + len) {
+        pending.data.resize(offset + len, '\0');
+    }
+    if (len > 0) {
+        memcpy(&pending.data[offset], pkt.payload, len);
+    }
+    pending.last_update = now;
 
     if (pending.received >= pending.expected) {
         out_blob = pending.data;
@@ -512,6 +1069,8 @@ bool VehicleCustomizationSync::accumulate(uint32_t player_id, const VehicleCusto
 bool VehicleCustomizationInfo::operator==(const VehicleCustomizationInfo& other) const {
     return truck_model == other.truck_model &&
            trailer_model == other.trailer_model &&
+           trailer_body_type == other.trailer_body_type &&
+           trailer_definition == other.trailer_definition &&
            cabin_type == other.cabin_type &&
            chassis_type == other.chassis_type &&
            wheel_type == other.wheel_type &&

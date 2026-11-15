@@ -1,20 +1,20 @@
-// TruckRoadMP - Native Rust Cryptographic Core (Pure Standard Library)
-// Provides zero-dependency SHA-256, HMAC-SHA256, and tamper-proof session ticket generation/verification.
+// TruckRoadMP - Shared Cryptographic Core
+//
+// * Zero-dependency pure-Rust SHA-256, HMAC-SHA256 and RFC 1321 MD5 (kept for
+//   backwards compatibility; the mod / telemetry code still relies on them).
+// * Asymmetric (Ed25519) session tickets: the SERVER holds the private key and
+//   signs tickets, clients only ever see the signed string. No secret material
+//   is embedded in this crate (or therefore in any client binary).
 
-pub const MASTER_SECRET: &[u8] = b"TRMP-V3-RUST-SECRET-KEY-2026-ETS2-ULTRA-SECURE-KEY!";
-pub const TICKET_PREFIX: &str = "TRMP-V3-RUST-";
+use base64::engine::general_purpose::STANDARD_NO_PAD;
+use base64::Engine;
+use ed25519_dalek::{Signature, Signer, Verifier};
+use rand::rngs::OsRng;
+use rand_core::RngCore;
 
-/// Returns external secret from `TRMP_SERVER_SECRET` environment variable if configured,
-/// or falls back to the embedded default `MASTER_SECRET`.
-pub fn get_effective_master_secret() -> Vec<u8> {
-    if let Ok(env_sec) = std::env::var("TRMP_SERVER_SECRET") {
-        let trimmed = env_sec.trim();
-        if !trimmed.is_empty() {
-            return trimmed.as_bytes().to_vec();
-        }
-    }
-    MASTER_SECRET.to_vec()
-}
+// The Ed25519 key types are part of the public API: the server holds the
+// signing key and hands out the verifying key, so both crates need the types.
+pub use ed25519_dalek::{SigningKey, VerifyingKey};
 
 // -----------------------------------------------------------------------------
 // Pure Rust SHA-256 (FIPS 180-4 standard)
@@ -335,19 +335,356 @@ pub fn md5_file(path: &std::path::Path) -> std::io::Result<[u8; 16]> {
 }
 
 // -----------------------------------------------------------------------------
-// High-Security Ephemeral Session Ticket Format
-// Example: TRMP-V3-RUST-0105000000000000-672C7DF0-9f83a... (HMAC of steam_id + username + timestamp)
+// Asymmetric Session Tickets (Ed25519, "TRMP-V4")
 // -----------------------------------------------------------------------------
-pub fn create_ticket(secret: &[u8], steam_id: u64, username: &str, timestamp: u64) -> String {
-    let clean_user = username.trim().to_ascii_lowercase();
-    let payload = format!("{}:{}:{}", steam_id, clean_user, timestamp);
-    let signature = hmac_sha256(secret, payload.as_bytes());
-    let sig_hex = hex_encode(&signature);
-    format!("{}{:016X}-{:08X}-{}", TICKET_PREFIX, steam_id, timestamp, sig_hex)
+// Threat model / design
+// --------------------
+// The server owns an Ed25519 PRIVATE key and SIGNS session tickets. The client
+// (launcher + C++ game client) only ever holds the resulting signed string, so
+// extracting the secret from a client binary is no longer enough to forge a
+// ticket for an arbitrary SteamID (including the founder/admin account).
+//
+// A server can verify a ticket it did not issue itself (another server
+// instance, or a future central auth service) because verification only needs
+// the PUBLIC key.
+//
+// Wire format (each field is base64, standard alphabet, no padding; the
+// standard alphabet contains no '-' so the '-' separated layout still parses
+// with a plain `split('-')`):
+//
+//   TRMP-V4-ED25519-<head>-<nonce>-<signature>
+//     head      = base64( steam_id_u64_be(8) || timestamp_u32_be(4) )  -> 16 chars
+//     nonce     = base64( nonce bytes )                               ->  6 chars
+//     signature = base64( ed25519 signature )                         -> 86 chars
+//
+//   total = 16 + 16 + 1 + 6 + 1 + 86 = 126 characters
+//
+// 126 <= 127, so the ticket still fits the C++ `char session_ticket[128]`
+// buffer (127 usable characters + NUL, see client/src/net_client.cpp
+// `strncpy(pkt.session_ticket, ..., sizeof(pkt.session_ticket) - 1)`) and the
+// Rust handshake serializer (`min(127, len)` in shared/src/packet.rs).
+//
+// The signed payload is the canonical, unambiguous string
+//
+//   "<steam_id>:<lowercased_username>:<timestamp>:<hex(nonce)>"
+//
+// which binds the identity, the player name, the issue time and the nonce.
+// -----------------------------------------------------------------------------
+
+/// Wire-format prefix of a TRMP-V4 session ticket.
+pub const TICKET_PREFIX: &str = "TRMP-V4-ED25519-";
+
+/// Maximum number of characters a serialized ticket may occupy.
+///
+/// The C++ client stores the ticket in `char session_ticket[128]` and copies
+/// it with `strncpy(dst, src, sizeof(dst) - 1)`, the Rust serializer uses
+/// `min(127, len)`; therefore only 127 characters (+ NUL) ever reach the wire.
+pub const TICKET_MAX_LEN: usize = 127;
+
+/// Number of random nonce bytes carried inside a ticket.
+///
+/// The full 92 bytes of a ticket payload (steam id + timestamp + 16 byte nonce
+/// + 64 byte signature) would need 139 characters in base64, which does not
+/// fit into the 127 character wire budget. The nonce is therefore truncated to
+/// 4 bytes (32 bit) on the wire; that is still plenty for making every
+/// ticket unique inside the ticket validity window.
+pub const TICKET_NONCE_BYTES: usize = 4;
+
+/// Number of random bytes returned by [`random_nonce`].
+///
+/// [`create_ticket`] carries the first [`TICKET_NONCE_BYTES`] of them on the
+/// wire; the remaining bytes are ignored (kept so callers can keep using a
+/// 128 bit nonce buffer).
+pub const TICKET_NONCE_RANDOM_BYTES: usize = 16;
+
+/// Maximum clock skew (seconds) tolerated for a ticket issued "in the future".
+pub const TICKET_FUTURE_SKEW_SECS: u64 = 600;
+
+/// An Ed25519 key pair: the server keeps `signing` private and publishes
+/// `verifying` (the public key) to whoever has to verify tickets.
+#[derive(Clone)]
+pub struct TicketKeyPair {
+    /// Private signing key. MUST NOT be shipped to clients.
+    pub signing: SigningKey,
+    /// Public verification key. Safe to publish.
+    pub verifying: VerifyingKey,
 }
 
+impl TicketKeyPair {
+    /// Generates a fresh random key pair from the OS RNG.
+    pub fn generate() -> Self {
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        Self::from_bytes(&seed)
+    }
+
+    /// Builds a key pair from a 32 byte Ed25519 seed.
+    pub fn from_bytes(seed: &[u8; 32]) -> Self {
+        let signing = SigningKey::from_bytes(seed);
+        let verifying = signing.verifying_key();
+        Self { signing, verifying }
+    }
+
+    /// Builds a key pair from an existing signing key.
+    pub fn from_signing_key(signing: SigningKey) -> Self {
+        let verifying = signing.verifying_key();
+        Self { signing, verifying }
+    }
+
+    /// Public key bytes (32 bytes).
+    pub fn public_key_bytes(&self) -> [u8; 32] {
+        self.verifying.to_bytes()
+    }
+
+    /// Public key as 64 lowercase hex characters.
+    pub fn public_key_hex(&self) -> String {
+        hex_encode(&self.public_key_bytes())
+    }
+
+    /// Private seed bytes (32 bytes).
+    pub fn signing_key_bytes(&self) -> [u8; 32] {
+        self.signing.to_bytes()
+    }
+
+    /// Private seed as 64 lowercase hex characters (this is what gets stored
+    /// in the server key file - it is secret material).
+    pub fn signing_key_hex(&self) -> String {
+        hex_encode(&self.signing_key_bytes())
+    }
+}
+
+/// Parses a 64 character hex Ed25519 seed into a signing key.
+///
+/// Also accepts the 128 character `seed || public_key` form, in which case the
+/// embedded public key is checked against the seed.
+pub fn parse_signing_key_hex(hex: &str) -> Option<SigningKey> {
+    let bytes = hex_decode(hex.trim())?;
+    match bytes.len() {
+        32 => {
+            let mut seed = [0u8; 32];
+            seed.copy_from_slice(&bytes);
+            Some(SigningKey::from_bytes(&seed))
+        }
+        64 => {
+            let mut seed = [0u8; 32];
+            seed.copy_from_slice(&bytes[..32]);
+            let signing = SigningKey::from_bytes(&seed);
+            let mut public = [0u8; 32];
+            public.copy_from_slice(&bytes[32..]);
+            if signing.verifying_key().to_bytes() != public {
+                return None;
+            }
+            Some(signing)
+        }
+        _ => None,
+    }
+}
+
+/// Parses a 64 character hex Ed25519 public key into a verifying key.
+pub fn parse_verifying_key_hex(hex: &str) -> Option<VerifyingKey> {
+    let bytes = hex_decode(hex.trim())?;
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut public = [0u8; 32];
+    public.copy_from_slice(&bytes);
+    VerifyingKey::from_bytes(&public).ok()
+}
+
+/// Returns the 64 character hex public key belonging to a signing key.
+pub fn verifying_key_hex_from_signing(sk: &SigningKey) -> String {
+    hex_encode(&sk.verifying_key().to_bytes())
+}
+
+/// Generates 16 random bytes from the OS RNG (caller controlled nonce source).
+pub fn random_nonce() -> [u8; 16] {
+    let mut nonce = [0u8; TICKET_NONCE_RANDOM_BYTES];
+    OsRng.fill_bytes(&mut nonce);
+    nonce
+}
+
+/// Normalizes a player name: trimmed and lowercased (case insensitive
+/// identity, exactly like the previous symmetric ticket implementation).
+fn normalize_username(username: &str) -> String {
+    username.trim().to_ascii_lowercase()
+}
+
+/// The canonical byte string that is signed / verified.
+fn ticket_payload(steam_id: u64, username: &str, timestamp: u64, nonce: &[u8]) -> String {
+    format!(
+        "{}:{}:{}:{}",
+        steam_id,
+        username,
+        timestamp,
+        hex_encode(nonce)
+    )
+}
+
+/// Prefix of a ticket REQUEST (client -> server).
+///
+/// The request carries the identity the client claims plus a fresh nonce. The
+/// SERVER signs the actual ticket with its private key; the client never
+/// holds key material, so a stolen launcher binary cannot be used to mint
+/// tickets for arbitrary accounts.
+pub const TICKET_REQUEST_PREFIX: &str = "TRMP-REQ-V1-";
+
+/// Builds a ticket request that the dedicated server signs.
+///
+/// Format:
+/// `TRMP-REQ-V1-<steam_id hex16>-<timestamp hex16>-<nonce hex>-<proof hex>-<username hex>`
+///
+/// The username is hex encoded so the request stays a single printable ASCII
+/// token with no delimiter ambiguity. The proof is the account identity proof
+/// (see [`identity_proof`]); the server verifies it BEFORE signing.
+pub fn create_ticket_request(
+    steam_id: u64,
+    username: &str,
+    timestamp: u64,
+    nonce: &[u8; 16],
+    proof: &str,
+) -> String {
+    let clean_user = normalize_username(username);
+    let ticket = format!(
+        "{}{:016X}-{:016X}-{}-{}-{}",
+        TICKET_REQUEST_PREFIX,
+        steam_id,
+        timestamp,
+        hex_encode(nonce),
+        proof,
+        hex_encode(clean_user.as_bytes())
+    );
+    ticket
+}
+
+/// Parses a ticket request produced by [`create_ticket_request`].
+///
+/// Returns `(steam_id, timestamp, nonce, proof, username)`.
+pub fn parse_ticket_request(
+    request: &str,
+) -> Result<(u64, u64, [u8; 16], String, String), &'static str> {
+    let rest = match request.strip_prefix(TICKET_REQUEST_PREFIX) {
+        Some(r) => r,
+        None => return Err("INVALID_REQUEST_PREFIX"),
+    };
+    let mut parts = rest.splitn(5, '-');
+    let steam_hex = parts.next().ok_or("MALFORMED_REQUEST")?;
+    let ts_hex = parts.next().ok_or("MALFORMED_REQUEST")?;
+    let nonce_hex = parts.next().ok_or("MALFORMED_REQUEST")?;
+    let proof = parts.next().ok_or("MALFORMED_REQUEST")?;
+    let user_hex = parts.next().ok_or("MALFORMED_REQUEST")?;
+
+    let steam_id = u64::from_str_radix(steam_hex, 16).map_err(|_| "INVALID_REQUEST_STEAM_ID")?;
+    let timestamp = u64::from_str_radix(ts_hex, 16).map_err(|_| "INVALID_REQUEST_TIMESTAMP")?;
+
+    let nonce_bytes = hex_decode(nonce_hex).ok_or("INVALID_REQUEST_NONCE")?;
+    if nonce_bytes.len() < 16 {
+        return Err("INVALID_REQUEST_NONCE");
+    }
+    let mut nonce = [0u8; 16];
+    nonce.copy_from_slice(&nonce_bytes[..16]);
+
+    let user_bytes = hex_decode(user_hex).ok_or("INVALID_REQUEST_USERNAME")?;
+    let username = String::from_utf8_lossy(&user_bytes).to_string();
+
+    Ok((steam_id, timestamp, nonce, proof.to_string(), username))
+}
+
+/// Computes the account identity proof that the ticket request carries.
+///
+/// The proof is an HMAC-SHA256 over the account identity and the request nonce,
+/// keyed with the account secret (the password hash the launcher keeps in its
+/// DPAPI protected vault; the server stores the same verifier in
+/// `accounts.json`). The password itself is never transmitted.
+pub fn identity_proof(
+    key_material: &[u8],
+    steam_id: u64,
+    username: &str,
+    nonce: &[u8; 16],
+    timestamp: u64,
+) -> String {
+    let payload = format!(
+        "{}:{}:{}:{}",
+        steam_id,
+        normalize_username(username),
+        timestamp,
+        hex_encode(nonce)
+    );
+    hex_encode(&hmac_sha256(key_material, payload.as_bytes()))
+}
+
+/// Constant time comparison of two hex encoded strings.
+pub fn constant_time_eq_hex(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Serializes the ticket fields into the wire format.
+fn encode_ticket(steam_id: u64, timestamp: u32, nonce: &[u8], signature: &[u8; 64]) -> String {
+    let mut head = [0u8; 12];
+    head[..8].copy_from_slice(&steam_id.to_be_bytes());
+    head[8..].copy_from_slice(&timestamp.to_be_bytes());
+
+    let ticket = format!(
+        "{}{}-{}-{}",
+        TICKET_PREFIX,
+        STANDARD_NO_PAD.encode(head),
+        STANDARD_NO_PAD.encode(nonce),
+        STANDARD_NO_PAD.encode(signature)
+    );
+
+    // Hard guarantee: the ticket must fit the C++ `char session_ticket[128]`
+    // buffer. A violation is a programming error, never a runtime condition.
+    assert!(
+        ticket.len() <= TICKET_MAX_LEN,
+        "TRMP-V4 ticket exceeds the {} character wire limit (got {})",
+        TICKET_MAX_LEN,
+        ticket.len()
+    );
+
+    ticket
+}
+
+/// Creates a signed session ticket.
+///
+/// The caller owns the randomness: pass [`random_nonce`] (or any other
+/// cryptographically random 16 byte value) as `nonce`.
+///
+/// The timestamp is transmitted with 32 bit precision (valid until 2106).
+pub fn create_ticket(
+    signing_key: &SigningKey,
+    steam_id: u64,
+    username: &str,
+    timestamp: u64,
+    nonce: &[u8; TICKET_NONCE_RANDOM_BYTES],
+) -> String {
+    let clean_user = normalize_username(username);
+    let wire_timestamp = timestamp as u32;
+    let wire_nonce = &nonce[..TICKET_NONCE_BYTES];
+
+    let payload = ticket_payload(steam_id, &clean_user, wire_timestamp as u64, wire_nonce);
+    let signature: Signature = signing_key.sign(payload.as_bytes());
+
+    encode_ticket(
+        steam_id,
+        wire_timestamp,
+        wire_nonce,
+        &signature.to_bytes(),
+    )
+}
+
+/// Verifies a session ticket against the server's public key.
+///
+/// Returns `Ok(())` when the ticket is authentic, belongs to
+/// `expected_steam_id`, carries `expected_username` (case insensitive) and is
+/// not expired. `max_age_secs == 0` disables the expiry check.
 pub fn verify_ticket(
-    secret: &[u8],
+    verifying_key: &VerifyingKey,
     ticket: &str,
     expected_steam_id: u64,
     expected_username: &str,
@@ -363,36 +700,121 @@ pub fn verify_ticket(
         return Err("MALFORMED_TICKET_FORMAT");
     }
 
-    let steam_id = u64::from_str_radix(parts[0], 16).map_err(|_| "INVALID_TICKET_STEAM_ID")?;
-    if steam_id != expected_steam_id {
+    let head = STANDARD_NO_PAD
+        .decode(parts[0])
+        .map_err(|_| "MALFORMED_TICKET_FORMAT")?;
+    if head.len() != 12 {
+        return Err("MALFORMED_TICKET_FORMAT");
+    }
+    let mut steam_id_bytes = [0u8; 8];
+    steam_id_bytes.copy_from_slice(&head[..8]);
+    let steam_id = u64::from_be_bytes(steam_id_bytes);
+    let timestamp = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
+
+    let nonce = STANDARD_NO_PAD
+        .decode(parts[1])
+        .map_err(|_| "INVALID_TICKET_NONCE")?;
+    if nonce.len() != TICKET_NONCE_BYTES {
+        return Err("INVALID_TICKET_NONCE");
+    }
+
+    let signature_bytes = STANDARD_NO_PAD
+        .decode(parts[2])
+        .map_err(|_| "INVALID_SIGNATURE")?;
+    if signature_bytes.len() != 64 {
+        return Err("INVALID_SIGNATURE");
+    }
+    let mut signature_array = [0u8; 64];
+    signature_array.copy_from_slice(&signature_bytes);
+    let signature = Signature::from_bytes(&signature_array);
+
+    // The payload is rebuilt from the values carried by the ticket plus the
+    // EXPECTED player name, so a modified ticket can never produce a valid
+    // signature and a different player name can never be substituted.
+    let clean_user = normalize_username(expected_username);
+    let payload = ticket_payload(steam_id, &clean_user, timestamp as u64, &nonce);
+
+    // Ed25519 verification is constant time inside ed25519-dalek.
+    verifying_key
+        .verify(payload.as_bytes(), &signature)
+        .map_err(|_| "INVALID_SIGNATURE")?;
+
+    // Constant time comparison of the authenticated SteamID.
+    if !constant_time_eq(&steam_id_bytes, &expected_steam_id.to_be_bytes()) {
         return Err("STEAM_ID_MISMATCH");
     }
 
-    let timestamp = u64::from_str_radix(parts[1], 16).map_err(|_| "INVALID_TIMESTAMP")?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
     // Allow clock skew of up to 600 seconds in the future
-    if timestamp > now + 600 {
+    if timestamp as u64 > now + TICKET_FUTURE_SKEW_SECS {
         return Err("TICKET_FROM_FUTURE");
     }
-    if max_age_secs > 0 && now > timestamp + max_age_secs {
+    if max_age_secs > 0 && now > timestamp as u64 + max_age_secs {
         return Err("TICKET_EXPIRED");
     }
 
-    let clean_user = expected_username.trim().to_ascii_lowercase();
-    let payload = format!("{}:{}:{}", steam_id, clean_user, timestamp);
-    let expected_sig = hmac_sha256(secret, payload.as_bytes());
-    let expected_hex = hex_encode(&expected_sig);
-
-    // Constant-time comparison
-    if !constant_time_eq(parts[2].as_bytes(), expected_hex.as_bytes()) {
-        return Err("INVALID_HMAC_SIGNATURE");
-    }
-
     Ok(())
+}
+
+/// Loads the server key pair from `path`, creating it when missing.
+///
+/// The file contains the private seed as 64 hex characters (or as
+/// `seed || public_key`, 128 hex characters). When the file does not exist a
+/// new random key is generated and persisted with restrictive permissions
+/// (0600 on unix; the directory ACL applies on Windows).
+pub fn load_or_create_server_key(path: &std::path::Path) -> std::io::Result<TicketKeyPair> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => {
+            let signing = parse_signing_key_hex(&content).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "invalid TRMP server key file '{}': expected 64 hex characters",
+                        path.display()
+                    ),
+                )
+            })?;
+            Ok(TicketKeyPair::from_signing_key(signing))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let key_pair = TicketKeyPair::generate();
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
+            }
+            write_secret_file(path, &key_pair.signing_key_hex())?;
+            Ok(key_pair)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Writes a secret file with restrictive permissions where the platform allows it.
+#[cfg(unix)]
+fn write_secret_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(contents.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_all()
+}
+
+/// Writes a secret file (Windows: the inherited directory ACL applies).
+#[cfg(not(unix))]
+fn write_secret_file(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    std::fs::write(path, format!("{}\n", contents))
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -427,32 +849,33 @@ mod tests {
         let username = "YAGOME";
         let now = 1750000000u64;
 
-        let ticket = create_ticket(MASTER_SECRET, steam_id, username, now);
+        let key_pair = TicketKeyPair::generate();
+        let ticket = create_ticket(&key_pair.signing, steam_id, username, now, &random_nonce());
         assert!(ticket.starts_with(TICKET_PREFIX));
 
         // Valid verification with max_age = 0 (infinite)
-        assert!(verify_ticket(MASTER_SECRET, &ticket, steam_id, username, 0).is_ok());
+        assert!(verify_ticket(&key_pair.verifying, &ticket, steam_id, username, 0).is_ok());
 
         // Username case insensitivity
-        assert!(verify_ticket(MASTER_SECRET, &ticket, steam_id, "yagome", 0).is_ok());
+        assert!(verify_ticket(&key_pair.verifying, &ticket, steam_id, "yagome", 0).is_ok());
 
         // Tamper steam_id in argument
         assert_eq!(
-            verify_ticket(MASTER_SECRET, &ticket, 76561198000000001u64, username, 0).unwrap_err(),
+            verify_ticket(&key_pair.verifying, &ticket, 76561198000000001u64, username, 0).unwrap_err(),
             "STEAM_ID_MISMATCH"
         );
 
         // Tamper username
         assert_eq!(
-            verify_ticket(MASTER_SECRET, &ticket, steam_id, "Hacker", 0).unwrap_err(),
-            "INVALID_HMAC_SIGNATURE"
+            verify_ticket(&key_pair.verifying, &ticket, steam_id, "Hacker", 0).unwrap_err(),
+            "INVALID_SIGNATURE"
         );
 
-        // Tamper secret
-        let wrong_secret = b"wrong-secret";
+        // Tamper key (a different key pair must not verify the ticket)
+        let other = TicketKeyPair::generate();
         assert_eq!(
-            verify_ticket(wrong_secret, &ticket, steam_id, username, 0).unwrap_err(),
-            "INVALID_HMAC_SIGNATURE"
+            verify_ticket(&other.verifying, &ticket, steam_id, username, 0).unwrap_err(),
+            "INVALID_SIGNATURE"
         );
     }
 

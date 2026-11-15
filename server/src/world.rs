@@ -445,6 +445,13 @@ mod tests {
             steer_angle: 0.0,
             flags: 0,
             truck_model_id: [0; 16],
+            wheel_rotation: 0.0,
+            trailer_yaw: 0.0,
+            trailer_pitch: 0.0,
+            trailer_pos_x: 0.0,
+            trailer_pos_y: 0.0,
+            trailer_pos_z: 0.0,
+            light_state: 0,
         };
 
         let now = Instant::now();

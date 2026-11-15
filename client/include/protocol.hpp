@@ -33,6 +33,10 @@ constexpr uint32_t FLAG_AIR_HORN        = 1 << 11;
 constexpr uint32_t FLAG_WIPERS          = 1 << 12;
 constexpr uint32_t FLAG_IN_NCZ          = 1 << 13; // Inside No Collision Zone (Company/Service/Port)
 constexpr uint32_t FLAG_GHOST_MODE      = 1 << 14; // Temporary Spawn/Teleport Ghost Protection
+/// The player allows the other players to collide with his vehicle. The
+/// native (engine) path uses it to enable or disable the collision between
+/// the vehicles - the same switch that TruckersMP offers per player.
+constexpr uint32_t FLAG_COLLISION_ALLOWED = 1 << 15;
 
 enum class PacketType : uint8_t {
     HandshakeRequest  = 0x01,
@@ -120,7 +124,36 @@ struct PlayerSyncPacket {
     float    steer_angle;       // Normalized steer (-1.0 to +1.0)
     uint32_t flags;             // Bitflags for lights/signals/trailer
     char     truck_model_id[16];// e.g. "scania_s"
+    // ── Extended visual state (exact remote replication) ──────────────────
+    float    wheel_rotation;    // Accumulated wheel spin angle (radians)
+    float    trailer_yaw;       // Trailer articulation vs truck heading (degrees)
+    float    trailer_pitch;     // Trailer pitch/roll (degrees)
+    double   trailer_pos_x;     // Trailer pivot position (world space)
+    double   trailer_pos_y;
+    double   trailer_pos_z;
+    uint32_t light_state;       // LSTATE_* extended light bits
 };
+
+// Extended light state (LSTATE_*). The classic FLAG_* bitmask above is kept
+// unchanged for backwards compatibility; these bits carry the additional
+// lamp states needed to reproduce a remote truck exactly.
+constexpr uint32_t LSTATE_BEACON_ON          = 1 << 0;  // rotating beacon / hazard bar
+constexpr uint32_t LSTATE_BRAKE_LIGHT        = 1 << 1;  // brake lamp lit
+constexpr uint32_t LSTATE_REVERSE           = 1 << 2;  // reverse lamps
+constexpr uint32_t LSTATE_BLINKER_LEFT_TRL   = 1 << 3;  // trailer left blinker
+constexpr uint32_t LSTATE_BLINKER_RIGHT_TRL  = 1 << 4;  // trailer right blinker
+constexpr uint32_t LSTATE_HEADLIGHT_LOW      = 1 << 5;
+constexpr uint32_t LSTATE_HEADLIGHT_HIGH     = 1 << 6;
+constexpr uint32_t LSTATE_PARKING            = 1 << 7;
+constexpr uint32_t LSTATE_HAZARD             = 1 << 8;
+constexpr uint32_t LSTATE_WIPERS             = 1 << 9;
+constexpr uint32_t LSTATE_HORN               = 1 << 10;
+constexpr uint32_t LSTATE_ENGINE_ON          = 1 << 11;
+
+// Compile-time guards: the Rust side (shared/src/packet.rs) MUST declare the
+// exact same layout. A mismatch is a wire-format break, so it fails the build
+// here instead of silently corrupting the stream.
+static_assert(sizeof(PlayerSyncPacket) == 121, "PlayerSyncPacket layout must match shared/src/packet.rs");
 
 struct PlayerSpawnPacket {
     uint32_t magic;             // 0x504D5254 ("TRMP")
@@ -155,7 +188,7 @@ struct PingPongPacket {
     uint32_t magic;             // 0x504D5254
     uint8_t  packet_type;       // 0x03 (Ping) or 0x04 (Pong)
     uint32_t sequence;
-    uint64_t timestamp_ms;
+    uint64_t timestamp_ms;      // Ping: istemci saati. Pong: SUNUCU saati (epoch ms).
 };
 
 struct AdminCommandPacket {

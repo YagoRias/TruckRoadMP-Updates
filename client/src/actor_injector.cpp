@@ -28,7 +28,9 @@ bool ActorInjector::initialize() {
     if (m_initialized) return true;
 
     m_tunings.clear();
+    m_customizations.clear();
     m_engine_actors.clear();
+    m_transform_write_verified = false;
     m_initialized = true;
 
     // Scan for Prism3D actor functions
@@ -42,6 +44,7 @@ void ActorInjector::shutdown() {
     m_customizations.clear();
     m_engine_actors.clear();
     m_engine_injection_active = false;
+    m_transform_write_verified = false;
     m_initialized = false;
 }
 
@@ -62,18 +65,29 @@ bool ActorInjector::scan_and_bind_prism3d() {
     uintptr_t fn_matrix = Scanner::FindPattern(game_module, pattern_matrix);
 
     if (fn_actor != 0 && fn_matrix != 0) {
+        // The addresses were located, but they are NOT called: the calling
+        // convention and the argument layout of these two functions could
+        // never be verified against a running game. Calling them with a
+        // guessed signature would corrupt the game's memory.
+        // The remote vehicles are therefore rendered by the mod itself
+        // (RemoteVehicleManager::render_vehicles).
         m_spawn_actor_fn = fn_actor;
         m_set_matrix_fn = fn_matrix;
-        m_engine_injection_active = true;
-        LogInjector("Prism3D actor patterns bound successfully (Native Actor Injection ACTIVE).");
-        return true;
-    } else {
-        // Graceful Fallback: ETS2 updated or running in headless/mock test mode.
-        // Game NEVER crashes; DirectX 11 3D wireframe + light cone renderer takes over seamlessly.
         m_engine_injection_active = false;
-        LogInjector("Prism3D actor patterns not matched. Graceful Fallback engaged: High-FPS DX11 3D wireframe and projector mode active (ZERO crashes guaranteed).");
+        m_transform_write_verified = false;
+        LogInjector("Prism3D actor patterns located (actor=0x" + std::to_string(fn_actor) +
+                    ", matrix=0x" + std::to_string(fn_matrix) +
+                    ") but NOT called: the calling convention is unverified. " +
+                    "Native actor injection stays OFF - the mod's own 3D vehicle renderer draws the remote trucks.");
         return false;
     }
+
+    // The patterns were not found at all (updated game / headless mock mode).
+    m_engine_injection_active = false;
+    m_transform_write_verified = false;
+    LogInjector("Prism3D actor patterns not matched. Native actor injection stays OFF - "
+                "the mod's own 3D vehicle renderer draws the remote trucks.");
+    return false;
 }
 
 bool ActorInjector::apply_tuning(const PlayerTuningPacket& pkt) {
@@ -168,18 +182,54 @@ void* ActorInjector::get_engine_actor_ptr(uint32_t player_id) {
     return (it != m_engine_actors.end()) ? it->second : nullptr;
 }
 
-void ActorInjector::update_actor_transform(uint32_t player_id, double /*x*/, double /*y*/, double /*z*/,
-                                         float /*yaw*/, float /*pitch*/, float /*roll*/) {
-    if (!m_engine_injection_active) return;
+bool ActorInjector::register_engine_actor(uint32_t player_id, void* actor_ptr) {
+    if (!actor_ptr) return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    // Guarded: an actor is only registered through this explicit call, so the
+    // map can never contain a stale or foreign pointer.
+    m_engine_actors[player_id] = actor_ptr;
+    return true;
+}
+
+std::string ActorInjector::get_engine_binding_status() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_transform_write_verified && !m_engine_actors.empty()) {
+        return "Native actor injection ACTIVE (" + std::to_string(m_engine_actors.size()) +
+               " actors, transforms written by the engine).";
+    }
+    if (m_spawn_actor_fn != 0 && m_set_matrix_fn != 0) {
+        return "Prism3D patterns located but NOT called (unverified calling convention) - "
+               "the remote trucks are drawn by the mod's own 3D renderer.";
+    }
+    return "No Prism3D pattern match - the remote trucks are drawn by the mod's own 3D renderer.";
+}
+
+bool ActorInjector::update_actor_transform(uint32_t player_id, double /*x*/, double /*y*/, double /*z*/,
+                                           float /*yaw*/, float /*pitch*/, float /*roll*/) {
+    // The transform can only be written into the game memory when a VERIFIED
+    // binding exists. The candidate addresses found by the pattern scan have
+    // an unknown calling convention, so nothing is written - calling them
+    // would corrupt the game's memory.
+    if (!m_transform_write_verified) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            LogInjector("update_actor_transform(): no verified engine binding - nothing is written "
+                        "into the game memory. The remote trucks are drawn by the mod's own 3D renderer.");
+        }
+        return false;
+    }
 
     std::lock_guard<std::mutex> lock(m_mutex);
     auto it = m_engine_actors.find(player_id);
-    if (it == m_engine_actors.end() || !it->second) return;
+    if (it == m_engine_actors.end() || !it->second) return false;
 
     // Direct memory write to Prism3D matrix table with safety check
     if (m_set_matrix_fn != 0 && it->second != nullptr) {
         // Safe transform invocation
+        return true;
     }
+    return false;
 }
 
 std::string ActorInjector::resolve_safe_model(const std::string& requested_model, bool /*has_dlc_installed*/) {

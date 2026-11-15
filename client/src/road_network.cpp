@@ -116,6 +116,7 @@ bool RoadNetworkManager::load_from_file(const std::string& path) {
     }
 
     m_loaded = true;
+    compute_extent();
     return true;
 }
 
@@ -186,6 +187,7 @@ void RoadNetworkManager::populate_fallback_highways() {
     }
 
     m_loaded = true;
+    compute_extent();
 }
 
 bool RoadNetworkManager::is_loaded() const {
@@ -237,6 +239,82 @@ void RoadNetworkManager::query_segments(double center_x, double center_z, float 
             }
         }
     }
+}
+
+bool RoadNetworkManager::get_world_extent(double& min_x, double& min_z, double& max_x, double& max_z) const {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (!m_loaded) {
+        const_cast<RoadNetworkManager*>(this)->load();
+    }
+    if (!m_loaded || m_segments.empty()) return false;
+
+    min_x = m_extent_min_x;
+    min_z = m_extent_min_z;
+    max_x = m_extent_max_x;
+    max_z = m_extent_max_z;
+    return true;
+}
+
+double RoadNetworkManager::world_extent_radius() const {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (!m_loaded) {
+        const_cast<RoadNetworkManager*>(this)->load();
+    }
+    return m_extent_radius;
+}
+
+void RoadNetworkManager::compute_extent() {
+    m_extent_min_x = m_extent_min_z = m_extent_max_x = m_extent_max_z = 0.0;
+    m_extent_radius = 0.0;
+
+    bool first = true;
+    for (const auto& s : m_segments) {
+        const float xs[2] = { s.x1, s.x2 };
+        const float zs[2] = { s.z1, s.z2 };
+        for (int i = 0; i < 2; ++i) {
+            if (!std::isfinite(xs[i]) || !std::isfinite(zs[i])) continue;
+            if (first) {
+                m_extent_min_x = m_extent_max_x = xs[i];
+                m_extent_min_z = m_extent_max_z = zs[i];
+                first = false;
+                continue;
+            }
+            if (xs[i] < m_extent_min_x) m_extent_min_x = xs[i];
+            if (xs[i] > m_extent_max_x) m_extent_max_x = xs[i];
+            if (zs[i] < m_extent_min_z) m_extent_min_z = zs[i];
+            if (zs[i] > m_extent_max_z) m_extent_max_z = zs[i];
+        }
+    }
+    if (first) return;
+
+    // Köşegenin yarısı = dikdörtgenin içine çizilen dairenin yarıçapı.
+    const double dx = (m_extent_max_x - m_extent_min_x) * 0.5;
+    const double dz = (m_extent_max_z - m_extent_min_z) * 0.5;
+    m_extent_radius = std::sqrt(dx * dx + dz * dz);
+}
+
+bool RoadNetworkManager::find_nearest_road(double x, double z, double search_radius_m, mapproj::NearestRoad& out) const {
+    out = mapproj::NearestRoad{};
+
+    std::vector<RoadSegment> segments;
+    query_segments(x, z, static_cast<float>(search_radius_m), segments);
+    if (segments.empty()) return false;
+
+    // Saf geometri map_projection.hpp icinde: ayni kod hem oyun icinde hem
+    // de testte kullanilir.
+    std::vector<mapproj::Segment2D> flat;
+    flat.reserve(segments.size());
+    for (const auto& s : segments) {
+        mapproj::Segment2D seg;
+        seg.x1 = s.x1;
+        seg.z1 = s.z1;
+        seg.x2 = s.x2;
+        seg.z2 = s.z2;
+        flat.push_back(seg);
+    }
+
+    out = mapproj::nearest_road(flat.data(), flat.size(), x, z);
+    return out.found;
 }
 
 } // namespace TruckRoad

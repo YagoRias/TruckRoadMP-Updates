@@ -117,6 +117,54 @@ uintptr_t FindFunctionStart(uintptr_t code_address) {
     return start;
 }
 
+/// True when the given code address belongs to an ASSERT STUB.
+///
+/// SCS generates a stub for every function that is not implemented in the
+/// build. The stub does not contain the function - it only reports the
+/// mangled name of the missing function to the assert handler:
+///
+///     sub rsp, 0x28
+///     lea r9,  [rip+file]
+///     mov edx, line
+///     lea r8,  [rip+mangled_name]   <- the reference the probe found
+///     lea rcx, [rip+message]
+///     call assert
+///     int3 ...
+///
+/// Binding such an address would call the assert handler instead of the
+/// function, so the probe has to recognise the pattern and refuse.
+bool IsAssertStub(uintptr_t site) {
+    if (!site) return false;
+
+    // The mangled name is loaded by "lea r8, [rip+disp]" - that instruction
+    // starts three bytes in front of the displacement.
+    const uint8_t* lea_r8 = reinterpret_cast<const uint8_t*>(site - 3);
+    const auto is_rip_lea = [](const uint8_t* q) {
+        return (q[0] == 0x4C || q[0] == 0x48) && q[1] == 0x8D && (q[2] & 0x07) == 0x05;
+    };
+    if (!is_rip_lea(lea_r8)) return false;
+
+    // In front of it stands the line number of the assert ("mov edx, imm32").
+    const uint8_t* edx = lea_r8 - 5;
+    if (edx[0] != 0xBA) return false;
+
+    // Behind it stands the message and the call of the assert handler:
+    //     lea rcx, [rip+message]      48 8D 0D
+    //     call assert                  E8
+    const uint8_t* rcx = lea_r8 + 7;
+    const uint8_t* call = rcx + 7;
+    const bool ok = is_rip_lea(rcx) && call[0] == 0xE8;
+    if (ok) return true;
+
+    // Some stubs put the file name behind the message - walk a little further
+    // and look for the same signature.
+    for (int shift = 7; shift <= 21; shift += 7) {
+        const uint8_t* q = lea_r8 + shift;
+        if (is_rip_lea(q) && q[7] == 0xE8) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 const EngineTarget* engine_probe_target_list(int& out_count) {
@@ -161,7 +209,18 @@ void EngineProbe::scan() {
         if (str_va) {
             site = FindRipReference(base, size, str_va);
             if (site) {
-                fn = FindFunctionStart(site);
+                // The reference can sit in an ASSERT STUB - SCS keeps the
+                // mangled name of every function that is not implemented in the
+                // build. Such an address is not the function: calling it would
+                // raise the assert instead of doing the work. The stub is
+                // detected and the entry stays unbound.
+                if (IsAssertStub(site)) {
+                    LogLine(std::string(entry.name) +
+                            ": the mangled name only appears in an assert stub - the function "
+                            "is not implemented in this build, it stays unbound.");
+                } else {
+                    fn = FindFunctionStart(site);
+                }
             }
         }
 

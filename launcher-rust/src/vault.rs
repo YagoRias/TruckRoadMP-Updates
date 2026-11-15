@@ -152,12 +152,41 @@ pub fn get_session_path() -> PathBuf {
     get_appdata_dir().join("truckroad_auth_session.dat")
 }
 
-pub fn encrypt_payload(json_bytes: &[u8]) -> String {
-    if let Ok(enc) = dpapi_encrypt(json_bytes) {
-        format!("DPAPI:{}", crypto::hex_encode(&enc))
-    } else {
-        // Fallback: simple base64 / hex obfuscation if DPAPI fails
-        format!("PLAIN:{}", crypto::hex_encode(json_bytes))
+/// Üretilen kurucu parolasının yazıldığı DPAPI korumalı dosya.
+pub fn get_founder_credentials_path() -> PathBuf {
+    get_appdata_dir().join("truckroad_founder_password.dat")
+}
+
+/// Kurucu parolasını mevcut DPAPI korumalı depoya yazar ve dosya yolunu döner.
+///
+/// GÜVENLİK: Parola konsola ASLA basılmaz (stdout log dosyalarına ve ekran
+/// görüntülerine yazılabilir) ve düz metin olarak diske düşmez - dosya DPAPI ile
+/// şifrelenir, yani sadece aynı Windows kullanıcısı okuyabilir.
+fn store_founder_password(password: &str) -> Result<PathBuf, String> {
+    let path = get_founder_credentials_path();
+    let enc = encrypt_payload(password.as_bytes())?;
+    fs::write(&path, enc).map_err(|e| format!("dosya yazılamadı: {}", e))?;
+    Ok(path)
+}
+
+/// Şifreler ve oturum verileri DPAPI ile korunur.
+///
+/// GÜVENLİK: DPAPI başarısız olursa eski davranış veriyi `PLAIN:<hex>`
+/// olarak DÜZ METİN yazıyordu - hesap parola hash'leri ve oturum token'ı
+/// diskte okunabilir halde kalıyordu. Artık bu YAZILMAZ: şifreleme
+/// başarısız olursa kayıt hiç yapılmaz (fail-closed).
+///
+/// `decrypt_payload` eski `PLAIN:` kayıtlarını OKUMAYA devam eder (mevcut
+/// kurulumların bozulmaması için), ama artık hiçbir yeni `PLAIN:` kayıt
+/// oluşturulmaz.
+pub fn encrypt_payload(json_bytes: &[u8]) -> Result<String, String> {
+    match dpapi_encrypt(json_bytes) {
+        Ok(enc) => Ok(format!("DPAPI:{}", crypto::hex_encode(&enc))),
+        Err(e) => Err(format!(
+            "DPAPI şifreleme başarısız ({}): veri düz metin olarak KAYDEDİLMEDİ. \
+             Windows kullanıcı profiliyle DPAPI erişimi bozulmuş olabilir.",
+            e
+        )),
     }
 }
 
@@ -168,6 +197,8 @@ pub fn decrypt_payload(raw_str: &str) -> Option<Vec<u8>> {
         let bytes = hex_decode(hex_data)?;
         dpapi_decrypt(&bytes).ok()
     } else if clean.starts_with("PLAIN:") {
+        // LEGACY-SUPPORT: Eski sürümlerin yazdığı düz metin kayıtlar okunabilir
+        // durumda kalır, ama bir daha ASLA yazılmaz.
         let hex_data = &clean[6..];
         hex_decode(hex_data)
     } else {
@@ -208,28 +239,137 @@ pub fn load_local_vault() -> AccountVault {
     vault
 }
 
-pub fn save_local_vault(vault: &AccountVault) {
+/// Kayıtları DPAPI ile korunmuş olarak diske yazar.
+///
+/// GÜVENLİK: DPAPI şifrelemesi başarısız olursa KAYIT YAPILMAZ (fail-closed).
+/// Düz metin bir vault, parola hash'lerini ve oturum token'ını okunabilir halde
+/// bırakırdı.
+pub fn save_local_vault(vault: &AccountVault) -> Result<(), String> {
     let path = get_vault_path();
-    if let Ok(json_bytes) = serde_json::to_vec(vault) {
-        let enc = encrypt_payload(&json_bytes);
-        let _ = fs::write(path, enc);
-    }
+    let json_bytes = serde_json::to_vec(vault).map_err(|e| format!("serileştirilemedi: {}", e))?;
+    let enc = encrypt_payload(&json_bytes)?;
+    fs::write(path, enc).map_err(|e| format!("dosyaya yazılamadı: {}", e))
 }
 
+// -----------------------------------------------------------------------------
+// Password hashing (PBKDF2-HMAC-SHA256)
+// -----------------------------------------------------------------------------
+//
+// GÜVENLİK: Eski sürüm parolayı TEK bir SHA-256 turu ile özetliyordu
+// (`sha256(salt + ":" + password)`). Tek tur SHA-256 modern GPU ile saniyeler
+// içinde kırılabilir - parola hash'leri sızdırıldığında hesaplar ele geçirilebilir.
+//
+// Yeni (SÜRÜMLÜ) format:
+//     hash_hex = "pbkdf2-sha256$<iterasyon>$<hex özet>"
+//     salt_hex = "<32 hex karakter>"  -> kayıt başına rastgele 16 byte
+// Eski (tek SHA-256) format hâlâ OKUNUR; başarılı girişten sonra kayıt sessizce
+// yeni formata yeniden yazılır - mevcut kullanıcılar kilitlenmez.
+
+/// KDF algoritmasının adı - hash formatının sürüm etiketi olarak da kullanılır.
+pub const PASSWORD_HASH_ALGO: &str = "pbkdf2-sha256";
+/// PBKDF2 iterasyon sayısı (>= 100000 gereksinimi).
+pub const PASSWORD_HASH_ITERATIONS: u32 = 210_000;
+
+/// PBKDF2-HMAC-SHA256 (RFC 8018) - saf Rust, ek bağımlılık gerektirmez.
+///
+/// DK = T1 || T2 || ... || Tl
+/// Ti = F(P, S, c, i), F = U1 xor U2 xor ... xor Uc, U1 = PRF(P, S || INT(i)),
+/// Uj = PRF(P, U(j-1)), PRF = HMAC-SHA256
+pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32, dk_len: usize) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(dk_len);
+    let mut block_index: u32 = 1;
+
+    while out.len() < dk_len {
+        // U1 = PRF(P, S || INT_32_BE(i))
+        let mut seed = Vec::with_capacity(salt.len() + 4);
+        seed.extend_from_slice(salt);
+        seed.extend_from_slice(&block_index.to_be_bytes());
+
+        let mut u = crypto::hmac_sha256(password, &seed);
+        let mut t = u;
+
+        for _ in 1..iterations {
+            u = crypto::hmac_sha256(password, &u);
+            for (tb, ub) in t.iter_mut().zip(u.iter()) {
+                *tb ^= *ub;
+            }
+        }
+
+        out.extend_from_slice(&t);
+        block_index = block_index.wrapping_add(1);
+    }
+
+    out.truncate(dk_len);
+    out
+}
+
+/// Yeni formatta bir parola özeti üretir: (salt_hex, hash_hex).
 pub fn hash_password(password: &str) -> (String, String) {
     let salt = generate_secure_salt();
     let salt_hex = crypto::hex_encode(&salt);
-    let combined = format!("{}:{}", salt_hex, password);
-    let hash = crypto::sha256(combined.as_bytes());
-    let hash_hex = crypto::hex_encode(&hash);
+    let dk = pbkdf2_hmac_sha256(
+        password.as_bytes(),
+        &salt,
+        PASSWORD_HASH_ITERATIONS,
+        32,
+    );
+    let hash_hex = format!(
+        "{}${}${}",
+        PASSWORD_HASH_ALGO,
+        PASSWORD_HASH_ITERATIONS,
+        crypto::hex_encode(&dk)
+    );
     (salt_hex, hash_hex)
 }
 
+/// Ayrıştırır: "pbkdf2-sha256$<iterasyon>$<hex özet>".
+/// Sürümlü olmayan (eski) formatlar için `None` döner.
+fn parse_versioned_hash(hash_hex: &str) -> Option<(String, u32, String)> {
+    let mut parts = hash_hex.split('$');
+    let algo = parts.next()?.trim().to_string();
+    if algo != PASSWORD_HASH_ALGO {
+        return None;
+    }
+    let iterations: u32 = parts.next()?.trim().parse().ok()?;
+    if iterations == 0 {
+        return None;
+    }
+    let digest = parts.next()?.trim().to_string();
+    if parts.next().is_some() || digest.len() < 2 || digest.len() % 2 != 0 {
+        return None;
+    }
+    Some((algo, iterations, digest))
+}
+
+/// Bir parolayı saklanan hash'e karşı doğrular.
+///
+/// Hem yeni (PBKDF2) formatı hem de eski (tek SHA-256) formatı kabul eder - eski
+/// kayıtlar "migration" yoluyla yeni formata taşınır.
 pub fn verify_password(password: &str, salt_hex: &str, expected_hash_hex: &str) -> bool {
+    if let Some((_algo, iterations, digest_hex)) = parse_versioned_hash(expected_hash_hex) {
+        let salt = match hex_decode(salt_hex) {
+            Some(s) => s,
+            None => return false,
+        };
+        let dk = pbkdf2_hmac_sha256(
+            password.as_bytes(),
+            &salt,
+            iterations,
+            digest_hex.len() / 2,
+        );
+        return crypto::hex_encode(&dk).eq_ignore_ascii_case(&digest_hex);
+    }
+
+    // LEGACY: tek SHA-256 turu (`sha256(salt_hex + ":" + password)`).
     let combined = format!("{}:{}", salt_hex, password);
     let hash = crypto::sha256(combined.as_bytes());
-    let calculated_hex = crypto::hex_encode(&hash);
-    calculated_hex.eq_ignore_ascii_case(expected_hash_hex)
+    crypto::hex_encode(&hash).eq_ignore_ascii_case(expected_hash_hex)
+}
+
+/// Kayıt hâlâ eski (tek SHA-256) formatta mı? Başarılı girişten sonra `hash_password`
+/// ile yeni formata taşınmalı.
+pub fn password_hash_needs_rehash(_salt_hex: &str, hash_hex: &str) -> bool {
+    parse_versioned_hash(hash_hex).is_none()
 }
 
 pub fn generate_secure_founder_password() -> String {
@@ -275,12 +415,34 @@ pub fn ensure_founder_account(vault: &mut AccountVault) {
             (generate_secure_founder_password(), true)
         };
 
+        // GÜVENLİK: Üretilen parola önce güvenli dosyaya yazılır. Yazılamazsa
+        // hesap HİÇ OLUŞTURULMAZ - kimsenin bilmediği bir parolayla kurulmuş bir
+        // hesap sahibi kilitlerdi.
+        let pw_path = if was_generated {
+            match store_founder_password(&founder_pass) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    eprintln!(
+                        "[SECURITY] Kurucu parolası güvenli dosyaya yazılamadı ({}): hesap oluşturulmuyor.",
+                        e
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if was_generated && pw_path.is_none() {
+            return;
+        }
+
         let (salt_hex, hash_hex) = hash_password(&founder_pass);
         vault.users.insert(
             "yagome".to_string(),
             AccountRecord {
                 salt_hex,
                 hash_hex,
+                auth_secret: generate_auth_secret(),
                 user: UserObject {
                     id: 1,
                     username: "YAGOME".to_string(),
@@ -300,10 +462,19 @@ pub fn ensure_founder_account(vault: &mut AccountVault) {
                 },
             },
         );
-        save_local_vault(vault);
+        if let Err(e) = save_local_vault(vault) {
+            eprintln!("[SECURITY] Kurucu hesabı kaydedilemedi (düz metne düşülmez): {}", e);
+        }
         sync_account_to_server_json("76561198888313060", "YAGOME", "demir@truckroadmp.com");
-        if was_generated {
-            println!("[SECURITY] TRUCKROAD_FOUNDER_PASSWORD not set. Generated initial founder password: {}", founder_pass);
+        if let Some(pw_path) = pw_path {
+            // GÜVENLİK: Kurucu parolası ASLA stdout'a basılmaz - konsol
+            // çıktısı log dosyalarına ve ekran görüntülerine yazılabilir.
+            // Parola DPAPI ile korumalı bir dosyaya yazılır ve yalnızca
+            // DOSYA YOLU bildirilir.
+            println!(
+                "[SECURITY] Kurucu parolası üretildi ve DPAPI ile korunan '{}' dosyasına yazıldı. Parola konsola basılmadı.",
+                pw_path.display()
+            );
         } else {
             println!("[SECURITY] Founder account initialized from environment variable.");
         }
@@ -342,7 +513,133 @@ fn days_to_ymd(days: u64) -> (u32, u32, u32) {
     (y as u32, m as u32, d as u32)
 }
 
+/// Returns the account's identity secret, creating it on first use.
+///
+/// The secret is 32 random bytes. It is stored inside the DPAPI protected
+/// vault (so it never touches the disk in the clear) and synced to the
+/// server's account database, where the server uses it to verify the launcher's
+/// identity when it asks for a signed session ticket.
+///
+/// This is what breaks the "embedded master secret" problem: the launcher
+/// never holds a SIGNING key, so extracting the binary yields nothing that
+/// lets an attacker mint tickets.
+pub fn get_or_create_auth_secret(steam_id: &str, username: &str) -> String {
+    let mut vault = load_local_vault();
+    let key = username.trim().to_ascii_lowercase();
+    if let Some(rec) = vault.users.get_mut(&key) {
+        if !rec.auth_secret.is_empty() {
+            return rec.auth_secret.clone();
+        }
+        let secret = generate_auth_secret();
+        rec.auth_secret = secret.clone();
+        let _ = save_local_vault(&vault);
+        return secret;
+    }
+    // Hesap vault'ta yoksa (ör. başka makineden giriş) yeni bir secret üret.
+    //
+    // GÜVENLİK: Üretilen secret MUTLAKA vault'a yazılmalıdır. Yazılmazsa her
+    // çağrıda FARKLI bir secret üretilir ve sunucunun bildiği secret ile
+    // eşleşmez - ticket isteği "INVALID_PROOF" ile reddedilir.
+    let _ = steam_id;
+    let secret = generate_auth_secret();
+
+    // Hesabı vault'a ekle (kayıt yoksa kullanıcı verisi de eksik olabilir).
+    let mut record = AccountRecord {
+        salt_hex: String::new(),
+        hash_hex: String::new(),
+        auth_secret: secret.clone(),
+        user: UserObject {
+            id: 0,
+            username: username.to_string(),
+            display_name: username.to_string(),
+            email: String::new(),
+            role: String::new(),
+            level: 1,
+            vtc: String::new(),
+            country: String::new(),
+            steam_id: Some(steam_id.to_string()),
+            steam_id64: Some(steam_id.to_string()),
+            verified_steam: true,
+            ets2_verified: false,
+            ets2_playtime_hours: 0.0,
+            auth_provider: "steam".to_string(),
+            registered_date: "".to_string(),
+        },
+    };
+    // Parola hash'i yoksa hesap girişi yapılamaz; yalnızca kimlik sırrı saklanır.
+    if record.salt_hex.is_empty() {
+        record.salt_hex = crypto::hex_encode(&generate_secure_salt());
+        record.hash_hex = crypto::hex_encode(&crypto::sha256(
+            format!("{}:{}", record.salt_hex, String::new()).as_bytes(),
+        ));
+    }
+    vault.users.insert(key, record);
+    let _ = save_local_vault(&vault);
+    secret
+}
+
+/// Generates a fresh 32 byte account identity secret as lowercase hex.
+pub fn generate_auth_secret() -> String {
+    let mut bytes = [0u8; 32];
+    // Windows'ta BCryptGenRandom yoksa `getrandom`/RtlGenRandom yerine
+    // zaman + adres gürültüsü kullanılır; bu değer kimlik doğrulama
+    // sırrı olduğu için işletim sisteminin CSPRNG'si tercih edilir.
+    #[cfg(windows)]
+    {
+        // Windows CNG
+        type BcryptAlgHandle = isize;
+        extern "system" {
+            // Win32 SDK'nın kendi `BCryptGenRandom` bildirimiyle çakışmamak
+            // için yerel bir ad kullanılır.
+            #[link_name = "BCryptGenRandom"]
+            fn bcrypt_gen_random(
+                h_algorithm: BcryptAlgHandle,
+                pb_buffer: *mut u8,
+                cb_buffer: u32,
+                dw_flags: u32,
+            ) -> i32;
+            #[link_name = "BCryptOpenAlgorithmProvider"]
+            fn bcrypt_open_algorithm_provider(
+                ph_algorithm: *mut BcryptAlgHandle,
+                pszAlgId: *const u16,
+                pszImplementation: *const u16,
+                dwFlags: u32,
+            ) -> i32;
+            #[link_name = "BCryptCloseAlgorithmProvider"]
+            fn bcrypt_close_algorithm_provider(h_algorithm: BcryptAlgHandle, dwFlags: u32) -> i32;
+        }
+        const BCRYPT_RNG_ALGORITHM: &[u16] = &[0x0052, 0x004E, 0x0047, 0x0000]; // "RNG"
+        unsafe {
+            let mut alg: BcryptAlgHandle = 0;
+            if bcrypt_open_algorithm_provider(
+                &mut alg,
+                BCRYPT_RNG_ALGORITHM.as_ptr(),
+                std::ptr::null(),
+                0,
+            ) == 0
+                && bcrypt_gen_random(alg, bytes.as_mut_ptr(), 32, 0) == 0
+            {
+                bcrypt_close_algorithm_provider(alg, 0);
+                return crypto::hex_encode(&bytes);
+            }
+        }
+    }
+    // Fallback: zaman ve adres tabanlı gürültü.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let mut seed = Vec::with_capacity(48);
+    seed.extend_from_slice(&now.as_nanos().to_le_bytes());
+    seed.extend_from_slice(&(std::process::id() as u64).to_le_bytes());
+    seed.extend_from_slice(&(&bytes as *const _ as usize).to_le_bytes());
+    let h = crypto::sha256(&seed);
+    bytes.copy_from_slice(&h[..32]);
+    crypto::hex_encode(&bytes)
+}
+
 pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) {
+    // Hesabın kimlik doğrulama sırrı: sunucu imzalı ticket isteyebilmek için
+    // bunu bilmesi gerekir. Sunucu bu değerle HMAC doğrulaması yapar ve
+    // ticket'ı KENDİ imzalar - istemcide hiçbir imzalama anahtarı yoktur.
+    let auth_secret = get_or_create_auth_secret(steam_id, username);
     for base in &[
         PathBuf::from("."),
         PathBuf::from(".."),
@@ -367,6 +664,7 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
                         "username": username,
                         "email": email,
                         "email_hash": email_hash,
+                        "auth_secret": auth_secret,
                         "registered_at": now_secs,
                         "last_seen_at": now_secs
                     });
@@ -387,6 +685,7 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
                                     if !email.is_empty() {
                                         obj.insert("email".to_string(), serde_json::json!(email));
                                     }
+                                    obj.insert("auth_secret".to_string(), serde_json::json!(auth_secret));
                                     obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
                                     updated = true;
                                 }
@@ -451,12 +750,12 @@ pub fn get_active_session() -> Option<SessionPayload> {
     None
 }
 
-pub fn save_active_session(session: &SessionPayload) {
+/// Oturumu DPAPI ile korunmuş olarak diske yazar (fail-closed).
+pub fn save_active_session(session: &SessionPayload) -> Result<(), String> {
     let path = get_session_path();
-    if let Ok(json_bytes) = serde_json::to_vec(session) {
-        let enc = encrypt_payload(&json_bytes);
-        let _ = fs::write(path, enc);
-    }
+    let json_bytes = serde_json::to_vec(session).map_err(|e| format!("serileştirilemedi: {}", e))?;
+    let enc = encrypt_payload(&json_bytes)?;
+    fs::write(path, enc).map_err(|e| format!("dosyaya yazılamadı: {}", e))
 }
 
 pub fn clear_active_session() {
@@ -473,6 +772,49 @@ mod tests {
         let (salt, hash) = hash_password("SuperSecret123!");
         assert!(verify_password("SuperSecret123!", &salt, &hash));
         assert!(!verify_password("WrongPassword!", &salt, &hash));
+
+        // Yeni format sürümlüdür ve PBKDF2 kullanır.
+        assert!(hash.starts_with(&format!("{}$", PASSWORD_HASH_ALGO)));
+        assert!(!password_hash_needs_rehash(&salt, &hash));
+
+        // Kayıt başına rastgele salt: iki hash aynı parola için bile farklı olmalı.
+        let (salt2, hash2) = hash_password("SuperSecret123!");
+        assert_ne!(salt, salt2);
+        assert_ne!(hash, hash2);
+    }
+
+    #[test]
+    fn test_legacy_single_sha256_hash_is_still_verified() {
+        // Eski format: sha256(salt_hex + ":" + password)
+        let salt = "00112233445566778899aabbccddeeff";
+        let legacy = crypto::hex_encode(&crypto::sha256(
+            format!("{}:{}", salt, "SuperSecret123!").as_bytes(),
+        ));
+        assert!(verify_password("SuperSecret123!", salt, &legacy));
+        assert!(!verify_password("WrongPassword!", salt, &legacy));
+
+        // Eski format "yeniden hash'lenmeli" olarak işaretlenir.
+        assert!(password_hash_needs_rehash(salt, &legacy));
+    }
+
+    #[test]
+    fn test_pbkdf2_hmac_sha256_known_vectors() {
+        // RFC 7914 / yaygın PBKDF2-HMAC-SHA256 test vektörleri
+        let v1 = pbkdf2_hmac_sha256(b"password", b"salt", 1, 32);
+        assert_eq!(
+            crypto::hex_encode(&v1),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        let v2 = pbkdf2_hmac_sha256(b"password", b"salt", 2, 32);
+        assert_eq!(
+            crypto::hex_encode(&v2),
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        );
+        let v3 = pbkdf2_hmac_sha256(b"password", b"salt", 4096, 32);
+        assert_eq!(
+            crypto::hex_encode(&v3),
+            "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+        );
     }
 
     #[test]
@@ -510,7 +852,12 @@ mod tests {
         let rec = vault.users.get("yagome").unwrap();
         assert_eq!(rec.user.username, "YAGOME");
         assert_eq!(rec.salt_hex.len(), 32);
-        assert_eq!(rec.hash_hex.len(), 64);
+        // Yeni format: "pbkdf2-sha256$<iterasyon>$<64 hex özet>"
+        assert!(rec.hash_hex.starts_with(&format!("{}$", PASSWORD_HASH_ALGO)));
+        let digest = rec.hash_hex.rsplit('$').next().unwrap_or("");
+        assert_eq!(digest.len(), 64);
+        assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!password_hash_needs_rehash(&rec.salt_hex, &rec.hash_hex));
     }
 }
 

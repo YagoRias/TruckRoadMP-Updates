@@ -8,6 +8,7 @@
 #include "voice_chat.hpp"
 #include "dynamic_scanner.hpp"
 #include "console_command.hpp"
+#include "cheat_command.hpp"
 #include "engine_probe.hpp"
 #include "vehicle_customization.hpp"
 
@@ -48,7 +49,14 @@ static void HookLog(const std::string& msg) {
     auto now = std::chrono::system_clock::now();
     std::time_t tt = std::chrono::system_clock::to_time_t(now);
     char timeBuf[32] = { 0 };
-    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+    // std::localtime returns a pointer to a SHARED static buffer -> it is not thread safe
+    // and the timestamps of two threads interleave. localtime_s writes into a caller
+    // owned buffer and is therefore safe to use from the Present / WndProc / network
+    // threads at the same time.
+    struct tm localTime = {};
+    if (localtime_s(&localTime, &tt) == 0) {
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", &localTime);
+    }
 
     std::string formatted = "[" + std::string(timeBuf) + "] [Hook] " + msg;
 
@@ -81,14 +89,27 @@ static GetRawInputBuffer_t oGetRawInputBuffer = nullptr;
 static SetCursorPos_t oSetCursorPos = nullptr;
 static ClipCursor_t oClipCursor = nullptr;
 static ShowCursor_t oShowCursor = nullptr;
-static WNDPROC oWndProc = nullptr;
+
+// The window procedure that was installed by the GAME. It is captured exactly once -
+// only when the current procedure is NOT our own hook. The re-initialisation path
+// (device removal -> g_initialized = false -> HookedPresent runs again) would
+// otherwise capture HookedWndProc as the "original" procedure, which turns every
+// window message into an infinite recursion (0xC00000FD stack overflow).
+static WNDPROC g_original_wndproc = nullptr;
 
 static HWND g_hwnd = nullptr;
 static ID3D11Device* g_d3d_device = nullptr;
 static ID3D11DeviceContext* g_d3d_context = nullptr;
 static ID3D11RenderTargetView* g_main_render_target = nullptr;
 
-static bool g_initialized = false;
+// Read from the Present thread, the WndProc thread and the network thread and
+// written from the Present thread and the uninstall path -> atomic to avoid the
+// data race (and to avoid the render path observing a half torn down context).
+static std::atomic<bool> g_initialized = false;
+// The ImGui context and its backends are created ONCE. On a device recovery only the
+// device objects are re-created - a second ImGui::CreateContext() would leak the
+// first context and re-run the backend initialisation on top of it.
+static std::atomic<bool> g_imgui_context_created = false;
 static GuiOverlay g_gui;
 static NetworkClient g_net_client;
 static TelemetryReader g_telemetry_reader;
@@ -785,7 +806,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
     }
 
-    return oWndProc ? CallWindowProc(oWndProc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
+    return g_original_wndproc ? CallWindowProc(g_original_wndproc, hWnd, uMsg, wParam, lParam) : DefWindowProc(hWnd, uMsg, wParam, lParam);
 }
 
 static void CreateRenderTarget(IDXGISwapChain* pSwapChain) {
@@ -912,20 +933,65 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         if (SUCCEEDED(pSwapChain->GetDevice(IID_PPV_ARGS(&g_d3d_device)))) {
             g_d3d_device->GetImmediateContext(&g_d3d_context);
 
-            DXGI_SWAP_CHAIN_DESC sd;
-            pSwapChain->GetDesc(&sd);
+            // The swap chain description MUST be value initialised and the HRESULT has to be
+            // checked: an uninitialised `sd` would give us a garbage OutputWindow and the
+            // following SetWindowLongPtr / PostMessage calls would silently target a random
+            // window handle.
+            DXGI_SWAP_CHAIN_DESC sd{};
+            HRESULT descHr = pSwapChain->GetDesc(&sd);
+            if (FAILED(descHr) || sd.OutputWindow == nullptr) {
+                HookLog("DirectXHook: GetDesc failed (HRESULT 0x" + std::to_string(descHr) +
+                        ") or no output window - aborting initialisation.");
+                if (g_d3d_context) { g_d3d_context->Release(); g_d3d_context = nullptr; }
+                if (g_d3d_device) { g_d3d_device->Release(); g_d3d_device = nullptr; }
+                return oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : E_FAIL;
+            }
+
+            HWND prevHwnd = g_hwnd;
             g_hwnd = sd.OutputWindow;
+
+            // If the game re-created its window we have to detach the hook from the OLD
+            // window first, otherwise that window would keep calling into this DLL.
+            if (prevHwnd && prevHwnd != g_hwnd && g_original_wndproc) {
+                SetWindowLongPtr(prevHwnd, GWLP_WNDPROC, (LONG_PTR)g_original_wndproc);
+            }
 
             CreateRenderTarget(pSwapChain);
 
-            ImGui::CreateContext();
-            g_gui.initialize();
-            RemoteVehicleManager::get().initialize();
+            if (!g_imgui_context_created) {
+                // ONE TIME: the ImGui context, the Win32/DX11 backends and the overlay
+                // (fonts, theme) are created exactly once for the lifetime of the DLL.
+                ImGui::CreateContext();
+                g_imgui_context_created = true;
+                g_gui.initialize();
+                RemoteVehicleManager::get().initialize();
 
-            ImGui_ImplWin32_Init(g_hwnd);
-            ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context);
+                ImGui_ImplWin32_Init(g_hwnd);
+                ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context);
+            } else {
+                // DEVICE RECOVERY: the ImGui context and the overlay (fonts, theme) stay
+                // alive - only the renderer backend has to be re-bound to the NEW device.
+                // ImGui_ImplDX11_CreateDeviceObjects() takes no arguments and always works
+                // on the device that was passed to ImGui_ImplDX11_Init(), so the backend
+                // itself has to be re-initialised; it re-creates its device objects and the
+                // font texture internally.
+                ImGui_ImplDX11_Shutdown();
+                if (!ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context)) {
+                    HookLog("DirectXHook: ImGui_ImplDX11_Init failed after device recovery.");
+                }
+            }
 
-            oWndProc = (WNDPROC)SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)HookedWndProc);
+            // Capture the game's window procedure ONLY when it is not our own hook.
+            // After a device removal the window already points to HookedWndProc - storing
+            // that as the "original" procedure would create an infinite recursion.
+            WNDPROC currentProc = (WNDPROC)GetWindowLongPtr(g_hwnd, GWLP_WNDPROC);
+            if (currentProc != HookedWndProc) {
+                g_original_wndproc = currentProc;
+                if (SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)HookedWndProc) == 0) {
+                    HookLog("DirectXHook: SetWindowLongPtr(GWLP_WNDPROC) failed, error " +
+                            std::to_string(GetLastError()));
+                }
+            }
 
             // Read authenticated session data from gamehelper.exe via shared memory
             std::string serverHost = "olivia.hidencloud.com";
@@ -950,7 +1016,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 if (pSession) UnmapViewOfFile(pSession);
                 CloseHandle(hMap);
             } else {
-                // Fallback to environment variables
+                // Fallback to environment variables.
+                // GÜVENLİK: `TRMP_AUTH_TICKET` ortam değişkeni normalde AYARLANMAZ -
+                // launcher'lar ticket'ı paylaşılan bellek üzerinden verir. Ortam
+                // değişkenleri `NtQueryInformationProcess` ile okunabildiği için bu
+                // okuma yalnızca ESKİ launcher ikilileriyle uyumluluk için vardır.
                 char buf[256];
                 if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
                 if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
@@ -1050,6 +1120,9 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         }
     }
     ConsoleCommand::get().process_pending();
+    // The cheat commands (the vehicle definition export) are executed on the
+    // same thread - the game's command handlers may only be called there.
+    CheatCommand::get().process_pending();
 
     // 1. Read game telemetry & position (and apply any authoritative server rollback)
     g_telemetry_reader.update(g_telemetry_data);
@@ -1401,6 +1474,20 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
         g_gui.render(g_net_client, g_telemetry_data);
 
+        // 3D uzak araç render'ı (tır kasası, tekerlekler, dorse, ışıklar).
+        //
+        // Çizim ImGui'nin ARKA PLAN çizim listesine eklenir, böylece isim etiketleri
+        // ve HUD ile aynı geçişte, ETS2'nin kendi çizimi ÜZERİNE çizilir.
+        // Araçlar uzakdan yakına sıralanır (painter's algorithm) ve kamera
+        // arkasında kalanlar atlanır.
+        if (ImGui::GetCurrentContext()) {
+            ImDrawList* bg = ImGui::GetBackgroundDrawList();
+            RemoteVehicleManager::get().render_vehicles(
+                bg, g_telemetry_data, g_gui.get_camera_yaw_offset(),
+                g_gui.get_missing_dlc_neutral() ? vrm::StandInStyle::Neutral
+                                                : vrm::StandInStyle::LikeTheOriginal);
+        }
+
         ImGui::Render();
 
         g_d3d_context->OMSetRenderTargets(1, &g_main_render_target, nullptr);
@@ -1557,21 +1644,73 @@ bool DirectXHook::install() {
     return true;
 }
 
+// Restores the window procedure that was installed by the game. The procedure is stored in
+// g_original_wndproc and is captured ONLY when the current procedure is not our own hook.
+static void RestoreOriginalWndProc() {
+    if (g_hwnd && g_original_wndproc) {
+        if (SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)g_original_wndproc) == 0) {
+            HookLog("DirectXHook: failed to restore the original window procedure, error " +
+                    std::to_string(GetLastError()));
+        }
+    }
+    g_original_wndproc = nullptr;
+}
+
 void DirectXHook::uninstall() {
+    // Stop the injector thread first: it must not install the hook while the teardown is
+    // running. This is the FULL teardown and it joins threads - it therefore must never be
+    // called from DllMain (the loader lock would be held while joining).
+    TruckRoad::ClientJoinInjectorThread();
+
     VoiceEngine::get().shutdown();
     g_net_client.stop();
 
-    if (g_initialized) {
-        SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)oWndProc);
+    // The window procedure MUST be restored unconditionally. It used to be guarded by
+    // `g_initialized`, but that flag is cleared when the device is removed - after that
+    // the game window would keep pointing into this DLL and the next mouse/keyboard
+    // event would jump into freed memory once the DLL is unloaded.
+    RestoreOriginalWndProc();
+
+    if (g_imgui_context_created) {
         ImGui_ImplDX11_Shutdown();
         ImGui_ImplWin32_Shutdown();
         ImGui::DestroyContext();
-        CleanupRenderTarget();
-        g_initialized = false;
+        g_imgui_context_created = false;
+    }
+    CleanupRenderTarget();
+    g_initialized = false;
+
+    MH_STATUS dis_stat = MH_DisableHook(MH_ALL_HOOKS);
+    if (dis_stat != MH_OK && dis_stat != MH_ERROR_DISABLED) {
+        HookLog(std::string("MH_DisableHook failed! Code: ") + std::to_string(dis_stat));
     }
 
-    MH_DisableHook(MH_ALL_HOOKS);
-    MH_Uninitialize();
+    MH_STATUS uninit_stat = MH_Uninitialize();
+    if (uninit_stat != MH_OK && uninit_stat != MH_ERROR_NOT_INITIALIZED) {
+        HookLog(std::string("MH_Uninitialize failed! Code: ") + std::to_string(uninit_stat));
+    }
+}
+
+void DirectXHook::detach_for_unload() {
+    // This runs inside DllMain, i.e. while the LOADER LOCK is held. Only operations that
+    // are safe under the loader lock are allowed here:
+    //   * restoring a window procedure (a plain user32 call),
+    //   * disabling/removing the MinHook hooks (they only restore the original bytes and
+    //     free their own trampoline memory).
+    // Joining the network thread, shutting down the voice engine or calling FreeLibrary
+    // (ImGui_ImplWin32_Shutdown unloads the XInput DLL!) is NOT allowed here - it can
+    // deadlock the process. That work lives in DirectXHook::uninstall().
+    RestoreOriginalWndProc();
+
+    MH_STATUS dis_stat = MH_DisableHook(MH_ALL_HOOKS);
+    if (dis_stat != MH_OK && dis_stat != MH_ERROR_DISABLED) {
+        HookLog(std::string("MH_DisableHook failed! Code: ") + std::to_string(dis_stat));
+    }
+
+    MH_STATUS uninit_stat = MH_Uninitialize();
+    if (uninit_stat != MH_OK && uninit_stat != MH_ERROR_NOT_INITIALIZED) {
+        HookLog(std::string("MH_Uninitialize failed! Code: ") + std::to_string(uninit_stat));
+    }
 }
 
 HWND DirectXHook::get_game_hwnd() {
@@ -1579,7 +1718,7 @@ HWND DirectXHook::get_game_hwnd() {
 }
 
 bool DirectXHook::is_ready() {
-    return g_initialized;
+    return g_initialized.load();
 }
 
 } // namespace TruckRoad

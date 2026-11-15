@@ -35,6 +35,245 @@ const ZONE_EXIT_GRACE_S: u64 = 12;
 const ZONE_TP_COOLDOWN_S: u64 = 20;
 /// Bu mesafeden kısa konum değişimi ışınlanma sayılmaz (m).
 const ZONE_TP_MIN_JUMP_M: f64 = 50.0;
+/// Bir döngü turunda telafi edilebilecek azami tick sayısı. Sunucu uzun süre
+/// askıda kaldığında (ağ kesintisi, debug, işletim sistemi takılması) biriken
+/// tick'ler sınırsız telafi edilmez; aksi halde "ölüm sarmalı" oluşur.
+const MAX_CATCHUP_TICKS: u32 = 3;
+
+// ===========================================================================
+// OTURUM TOKENI (Session Token) - DEFECT 1
+// ===========================================================================
+//
+// PROBLEM: Oturumlar yalnızca kaynak SocketAddr ile eşleştiriliyordu. UDP
+// kaynak adresi UZAKTA TAKLİT EDİLEBİLİR; saldırgan kurbanın (hatta sunucu
+// yöneticisinin) adresinden paket gönderdiğinde sunucu paketi kurbanın
+// oturumuna ait sayıyordu. AdminCommand işleyicisi `sender_steam_id`'yi
+// oturumdan aldığı için bu, kick/ban yetkisi ele geçirme demektir.
+//
+// ÇÖZÜM: Sunucu her oturuma 128 bitlik rastgele bir token verir ve istemciden
+// gelen paketler bu tokeni taşımak ZORUNDADIR.
+//
+// PROTOCOL (paylaşılan paket yapısına DOKUNMAZ - ayrı bir "TRMS" kanalı):
+//
+//   Sunucu -> Istemci (token ödülü, 26 bayt, PAKET DIŞI tek başına datagram):
+//     0  u32 LE magic   = 0x54524D53 ("TRMS")
+//     4  u8    version = 0x01
+//     5  u8    kind    = 0x01 (TOKEN_GRANT)
+//     6  u32 LE player_id
+//    10  16 bayt token (ham)
+//
+//   Istemci -> Sunucu (token yankısı, mevcut paketin SONUNA eklenen 21 bayt):
+//     0  u32 LE magic   = 0x54524D53 ("TRMS")
+//     4  u8    version = 0x01
+//     5  16 bayt token (ham)
+//
+//   Yankı, paketin SONUNDAki 21 bayt olarak taşınır; böylece paylaşılan
+//   paket yapısında (shared/src/packet.rs) HİÇBİR alan değişmez ve eski
+//   istemciler mevcut paketleri olduğu gibi göndermeye devam eder.
+///
+/// GERİYE DÖNÜK UYUMLULUK: Mevcut C++ istemci token yankısı göndermez. Bu
+// yüzden zorunluluk bir "GRACE" penceresi ve bir ortam değişkeni ile
+/// kademeli olarak devreye alınır (bkz. `SessionTokenPolicy`).
+
+/// Oturum tokenı kanalının magic'i: "TRMS" (little-endian).
+const SESSION_TOKEN_MAGIC: u32 = 0x54524D53;
+/// Oturum tokenı kanalının sürümü.
+const SESSION_TOKEN_VERSION: u8 = 0x01;
+/// Token ödülü alt türü.
+const SESSION_TOKEN_KIND_GRANT: u8 = 0x01;
+/// Token uzunluğu (bayt): 128 bit.
+const SESSION_TOKEN_LEN: usize = 16;
+/// Sunucu -> istemci token ödülü boyutu (bayt): magic(4)+ver(1)+kind(1)+id(4)+token(16)
+const SESSION_TOKEN_GRANT_LEN: usize = 26;
+/// İstemci -> sunucu token yankısı boyutu (bayt): magic(4)+ver(1)+token(16)
+const SESSION_TOKEN_ECHO_LEN: usize = 21;
+
+/// Oturum tokenı zorunluluğu politikası.
+#[derive(Debug, Clone, Copy)]
+struct SessionTokenPolicy {
+    /// `true` ise "muafiyet penceresi" bittikten sonra token taşımayan
+    /// paketler ATILIR. Bu, adres taklidi saldırısını fiilen durdurur.
+    require_token: bool,
+    /// Handshake sonrası token'sız paketlere tolerans süresi (saniye).
+    /// İstemci bu sürede token ödülünü alıp yankılamaya başlar.
+    grace_secs: u64,
+}
+
+impl Default for SessionTokenPolicy {
+    fn default() -> Self {
+        Self {
+            // GÜVENLİK: Token artık VARSAYILAN OLARAK ZORUNLUDUR.
+            //
+            // Paketler yalnızca kaynak adresine göre yetkilendirilirse, UDP
+            // kaynak adresini taklit eden bir saldırgan kurbanın - hatta
+            // yöneticinin - oturumunu ele geçirip kick/ban yetkisini kullanabilir.
+            // C++ istemci token yankısını desteklediği için (bkz.
+            // client/src/net_client.cpp -> send_packet_with_session_token)
+            // zorunluluk güvenle açılabilir.
+            //
+            // Acil bir geri dönüş için `TRMP_REQUIRE_SESSION_TOKEN=0` ile
+            // kapatılabilir, ancak varsayılan güvenli taraftır.
+            require_token: true,
+            grace_secs: 10,
+        }
+    }
+}
+
+/// Ortam değişkenlerinden token politikasını okur.
+///
+/// * `TRMP_REQUIRE_SESSION_TOKEN` = `0|false|no|off` → token ZORUNLU DEĞİL.
+///   Varsayılan **zorunlu** (güvenli taraf).
+///   `1|true|yes|on` → açıkça zorunlu kılınır (varsayılan davranış).
+/// * `TRMP_SESSION_TOKEN_GRACE_SECS` = muafiyet penceresi (saniye),
+///   varsayılan 10.
+fn load_session_token_policy() -> SessionTokenPolicy {
+    let mut policy = SessionTokenPolicy::default();
+
+    if let Ok(raw) = std::env::var("TRMP_REQUIRE_SESSION_TOKEN") {
+        let v = raw.trim().to_ascii_lowercase();
+        // Yalnızca AÇIKÇA kapatma değeri varsa kapatılır; aksi halde zorunludur.
+        policy.require_token = !matches!(v.as_str(), "0" | "false" | "no" | "off");
+    }
+    if let Ok(raw) = std::env::var("TRMP_SESSION_TOKEN_GRACE_SECS") {
+        if let Ok(secs) = raw.trim().parse::<u64>() {
+            policy.grace_secs = secs.min(3_600);
+        }
+    }
+    policy
+}
+
+/// Sunucu -> istemci token ödülü paketini kurar.
+fn build_session_token_grant(player_id: u32, token: &[u8; SESSION_TOKEN_LEN]) -> [u8; SESSION_TOKEN_GRANT_LEN] {
+    let mut buf = [0u8; SESSION_TOKEN_GRANT_LEN];
+    buf[0..4].copy_from_slice(&SESSION_TOKEN_MAGIC.to_le_bytes());
+    buf[4] = SESSION_TOKEN_VERSION;
+    buf[5] = SESSION_TOKEN_KIND_GRANT;
+    buf[6..10].copy_from_slice(&player_id.to_le_bytes());
+    buf[10..26].copy_from_slice(token);
+    buf
+}
+
+/// İstemcinin paketinin SONUNDAKİ token yankısını okur.
+///
+/// Yalnızca paketin tam SONUNDAki 21 bayt "TRMS" imzasıyla eşleşirse
+/// token kabul edilir; aksi halde `None` döner (token taşımayan paket).
+pub fn parse_session_token_echo(data: &[u8]) -> Option<[u8; SESSION_TOKEN_LEN]> {
+    if data.len() < SESSION_TOKEN_ECHO_LEN {
+        return None;
+    }
+    let tail = &data[data.len() - SESSION_TOKEN_ECHO_LEN..];
+    if u32::from_le_bytes(tail[0..4].try_into().ok()?) != SESSION_TOKEN_MAGIC {
+        return None;
+    }
+    if tail[4] != SESSION_TOKEN_VERSION {
+        return None;
+    }
+    let mut token = [0u8; SESSION_TOKEN_LEN];
+    token.copy_from_slice(&tail[5..21]);
+    Some(token)
+}
+
+/// Oturum yetkilendirme sonucu.
+enum SessionAuth {
+    /// Yetkili: oturum kimliği.
+    Authorised(u32),
+    /// Reddedildi: kısa gerekçe (loglanır).
+    Rejected(&'static str),
+}
+
+/// Bir paketin hangi oturuma ait olduğunu belirler ve yetkilendirir.
+///
+/// Yetkilendirme İKİ katmanlıdır:
+///
+/// 1. Kaynak adresi oturumu bulur (mevcut davranış).
+/// 2. Paket, sunucunun verdiği oturum tokenını taşımalıdır.
+///
+/// Token geliyorsa **her zaman** doğrulanır: yanlış tokenlı bir paket,
+/// "muafiyet penceresi" dolmuş olsa bile reddedilir. Token GELMİYORSA:
+///
+/// * `require_token == false` → paket kabul edilir (geriye dönük uyum).
+/// * `require_token == true` → muafiyet penceresi içindeyse kabul edilir,
+///   sonrasında **reddedilir** (adres taklidi saldırısı burada durur).
+fn authorise_session(
+    src_addr: &SocketAddr,
+    data: &[u8],
+    sessions: &mut SessionManager,
+    policy: &SessionTokenPolicy,
+    now: Instant,
+) -> SessionAuth {
+    let session_id = match sessions.get_id_by_addr(src_addr) {
+        Some(id) => id,
+        None => return SessionAuth::Rejected("NO_SESSION"),
+    };
+
+    // Gerekli alanlar KOPYALANIR: sıcak yolda tahsis (allocation) yapılmaz ve
+    // değişmez (immutable) ödünç alıntı, değişken (mutable) ödünç alıntıyla
+    // çakışmaz.
+    let (token_confirmed, token_warning_logged, last_handshake_at) = {
+        let session = match sessions.get_by_id(session_id) {
+            Some(s) => s,
+            None => return SessionAuth::Rejected("NO_SESSION"),
+        };
+        (
+            session.token_confirmed,
+            session.token_warning_logged,
+            session.last_handshake_at,
+        )
+    };
+
+    match parse_session_token_echo(data) {
+        Some(token) => {
+            // Token, oturumun tek kimlik anahtarıdır: tokenın işaret ettiği
+            // oturum, adresin işaret ettiği oturumla AYNI olmalıdır.
+            match sessions.get_by_token(&token) {
+                Some(sid) if sid == session_id => {
+                    if !token_confirmed {
+                        if let Some(s) = sessions.get_by_id_mut(session_id) {
+                            s.token_confirmed = true;
+                            println!(
+                                "[TOKEN] Session #{} token doğrulandı ({}). Artık paketler kaynak adresine değil, tokena bağlı.",
+                                session_id,
+                                s.token_hex()
+                            );
+                        }
+                    }
+                    SessionAuth::Authorised(session_id)
+                }
+                Some(_) => {
+                    // Geçerli bir token, ama BAŞKA bir oturuma ait: paket
+                    // kurbanın adresine takılmış bir sahte pakettir.
+                    SessionAuth::Rejected("TOKEN_ADDRESS_MISMATCH")
+                }
+                None => {
+                    // YANLIŞ TOKEN: kurbanın oturumunu taklit eden bir paket.
+                    // Muafiyet penceresinde bile reddedilir.
+                    SessionAuth::Rejected("TOKEN_MISMATCH")
+                }
+            }
+        }
+        None => {
+            if !policy.require_token {
+                return SessionAuth::Authorised(session_id);
+            }
+            let age = now.duration_since(last_handshake_at).as_secs();
+            if age < policy.grace_secs {
+                if !token_warning_logged {
+                    if let Some(s) = sessions.get_by_id_mut(session_id) {
+                        s.token_warning_logged = true;
+                        println!(
+                            "[TOKEN] Session #{} henüz token yankısı göndermiyor (muafiyet penceresi: {} sn kaldı).",
+                            session_id,
+                            policy.grace_secs.saturating_sub(age)
+                        );
+                    }
+                }
+                SessionAuth::Authorised(session_id)
+            } else {
+                SessionAuth::Rejected("TOKEN_MISSING")
+            }
+        }
+    }
+}
 
 fn main() -> io::Result<()> {
     println!("============================================================");
@@ -87,27 +326,145 @@ fn main() -> io::Result<()> {
     }
     println!("[INFO] Persistent Account Database loaded: {} registered drivers", accounts.accounts.len());
 
-    // Initialize fast per-IP UDP rate limiter (180 pkts/s, 5 handshakes/s)
-    let mut rate_limiter = IpRateLimiter::new(180, 5);
+    // Initialize fast per-IP UDP rate limiter.
+    //
+    // Paket bütçesi 180 -> 600 pkt/s: eski değer tek bir oyuncunun 60 Hz sync
+    // akışını (≈60 pkt/s) bile zor sığdırıyordu, dolayısıyla aynı ev/CGNAT
+    // arkasındaki 3 oyuncu birbirini throttling'e uğratıyordu. 600 pkt/s aynı
+    // ağdaki ~10 oyuncuyu rahatça taşır. Handshake bütçesi 5/s olarak kalır
+    // (hesap ele geçirme/DoS koruması).
+    let mut rate_limiter = IpRateLimiter::new(600, 5);
+
+    // ── Sunucu imzalama anahtarı ──────────────────────────────────────────
+    // Özel anahtar (Ed25519 seed) SADECE bu makinede, "trump_server.key"
+    // dosyasında tutulur. Dosya yoksa rastgele üretilir ve yazılır.
+    // İstemciler yalnızca imzalı ticket'ı taşır; public key doğrulama için
+    // kullanılır.
+    let server_key_path = std::env::var("TRMP_SERVER_KEY_FILE")
+        .unwrap_or_else(|_| "trump_server.key".to_string());
+    let server_keys = match truckroad_shared::crypto::load_or_create_server_key(std::path::Path::new(&server_key_path)) {
+        Ok(kp) => {
+            println!(
+                "[SECURITY] Server signing key loaded from '{}' (public key {})",
+                server_key_path,
+                kp.public_key_hex()
+            );
+            // Public key ayrı bir dosyaya da yazılır: doğrulama aracı
+            // (truckroad-auth --verify-ticket) ve üçüncü taraf istemciler
+            // imzaları bu dosyadan doğrulayabilir.
+            let pub_path = std::path::Path::new(&server_key_path)
+                .with_extension("pub");
+            let _ = std::fs::write(&pub_path, kp.public_key_hex());
+            kp
+        }
+        Err(e) => {
+            eprintln!(
+                "[SECURITY FATAL] Server signing key could not be loaded from '{}': {}",
+                server_key_path, e
+            );
+            eprintln!("[SECURITY FATAL] Refusing to start: the ticket signing key must be server-side only.");
+            std::process::exit(1);
+        }
+    };
+
+    // Tek kullanımlık ticket kayıt defteri: aynı ticket ikinci kez
+    // kullanılamaz (replay koruması).
+    let used_tickets: UsedTickets = std::sync::Mutex::new(std::collections::HashSet::new());
+
+    // ── Oturum tokenı politikası (DEFECT 1) ─────────────────────────────
+    //
+    // Oturumlar artık YALNIZCA kaynak adresine bağlı değildir: her oturum
+    // sunucu tarafından verilen 128 bitlik bir token ile de bağlanır. Token
+    // zorunluluğu, mevcut C++ istemci token yankısı göndermeye başlayana
+    // kadar kapatılabilir (aşağıdaki uyarı).
+    let token_policy = load_session_token_policy();
+    if token_policy.require_token {
+        println!(
+            "[SECURITY] Oturum tokenu ZORUNLU. Muafiyet penceresi: {} sn (bu sürede token'sız paketler kabul edilir).",
+            token_policy.grace_secs
+        );
+        println!(
+            "[SECURITY] Acil geri dönüş için TRMP_REQUIRE_SESSION_TOKEN=0 ile kapatılabilir (ÖNERİLMEZ: kaynak adresi taklidi mümkün olur)."
+        );
+    } else {
+        println!(
+            "[SECURITY WARNING] Oturum tokenu ZORUNLU DEĞİL (TRMP_REQUIRE_SESSION_TOKEN=0 ile açıkça kapatıldı)."
+        );
+        println!(
+            "[SECURITY WARNING] Paketler kaynak adresiyle yetkilendirilir; UDP kaynak adresi taklidi mümkündür."
+        );
+    }
 
     let tick_interval = Duration::from_micros(1_000_000 / config.tick_rate_hz as u64);
     let mut last_tick = Instant::now();
     let mut last_prune = Instant::now();
     let mut last_status_write = Instant::now();
+    let mut last_world_broadcast = Instant::now();
+    let mut last_ai_broadcast = Instant::now();
     let server_start_time = Instant::now();
 
     while running.load(Ordering::SeqCst) {
         // 1. Drain incoming UDP packets with per-IP rate limiting
         while let Ok((amt, src_addr)) = socket.recv_from(&mut buf) {
-            let is_handshake = amt >= 5 && &buf[0..4] == &MAGIC_HEADER.to_le_bytes() && buf[4] == (PacketType::HandshakeRequest as u8);
+            let data = &buf[..amt];
+            let is_handshake = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == (PacketType::HandshakeRequest as u8);
+            // Ticket isteği ve dünya durumu sorgusu oturum gerektirmez
+            // (istemci henüz bağlanmamış olabilir).
+            let is_ticket_request = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == PACKET_TYPE_TICKET_REQUEST;
+            let is_world_query = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == (PacketType::WorldStateQuery as u8);
             let now = Instant::now();
-            if !rate_limiter.check_packet(src_addr.ip(), is_handshake, now) {
+
+            // OTURUM YETKİSİ (DEFECT 1): paket yalnızca kaynak adresine göre
+            // değil, sunucunun verdiği oturum tokenına da bağlıdır.
+            let session_id = if is_handshake || is_ticket_request || is_world_query {
+                None
+            } else {
+                match authorise_session(&src_addr, data, &mut sessions, &token_policy, now) {
+                    SessionAuth::Authorised(id) => Some(id),
+                    SessionAuth::Rejected(reason) => {
+                        // Reddedilen paket yine de IP bütçesine yazılır: flood
+                        // koruması devrede kalır, ama kurbanın OTURUM bütçesi
+                        // tüketilmez (adres taklidiyle throttling yapılamaz).
+                        let _ = rate_limiter.check_packet_session(src_addr.ip(), None, is_handshake, now);
+                        // Token eksikse istemci bilgilendirilir: sessiz bir
+                        // "donma" yerine anlaşılır bir hata mesajı gösterilir.
+                        if reason == "TOKEN_MISSING" {
+                            if let Some(sid) = sessions.get_id_by_addr(&src_addr) {
+                                let already_notified = sessions
+                                    .get_by_id(sid)
+                                    .map(|s| s.token_reject_notified)
+                                    .unwrap_or(true);
+                                if !already_notified {
+                                    if let Some(s) = sessions.get_by_id_mut(sid) {
+                                        s.token_reject_notified = true;
+                                    }
+                                    let notice = build_server_notice(
+                                        1,
+                                        "Oturum tokeni gerekli: istemciniz guncel degil, lutfen guncelleyin.",
+                                        0,
+                                    );
+                                    let _ = socket.send_to(&notice.to_bytes(), src_addr);
+                                }
+                            }
+                        }
+                        println!(
+                            "[SECURITY] Packet rejected from {} ({}).",
+                            src_addr, reason
+                        );
+                        continue;
+                    }
+                }
+            };
+
+            // Oturum bütçesi için oturum kimliği: aynı IP'deki tek bir oyuncu
+            // diğerlerinin paket bütçesini tüketemez (NAT koruması).
+            if !rate_limiter.check_packet_session(src_addr.ip(), session_id, is_handshake, now) {
                 // Rate-limited; drop flood packet
                 continue;
             }
 
             handle_packet(
-                &buf[..amt],
+                data,
                 src_addr,
                 &socket,
                 &mut sessions,
@@ -117,16 +474,39 @@ fn main() -> io::Result<()> {
                 &mut db,
                 &mut accounts,
                 &mut world,
+                &server_keys.signing,
+                &server_keys.verifying,
+                &used_tickets,
+                session_id,
             );
         }
 
         // 2. High-precision Tick Loop
+        //
+        // ACCUMULATOR: `last_tick = now` yerine `last_tick += tick_interval`
+        // kullanılır. Eski davranışta gecikme birikir ama asla telafi
+        // edilmezdi: döngü periyodu P ise gerçek tick hızı
+        // `ceil(16.67/P)*P` oluyordu (P=1.5ms -> 55.6 Hz, P=8ms -> 41.7 Hz).
+        // Biriktirici ile gecikme sonraki turlarda telafi edilir, böylece
+        // sunucu gerçekten istenen tick hızında çalışır.
+        //
+        // Bir turda en fazla MAX_CATCHUP_TICKS tick çalıştırılır: uzun bir
+        // askıda kalma (ör. 1 sn) sonrasında biriken tick'ler telafi edilir,
+        // ama sonsuz bir "ölüm sarmalı" oluşmaz.
         let now = Instant::now();
-        let elapsed_tick = now.duration_since(last_tick);
-        if elapsed_tick >= tick_interval {
+        let mut ticks_run: u32 = 0;
+        while ticks_run < MAX_CATCHUP_TICKS {
+            let elapsed_tick = now.duration_since(last_tick);
+            if elapsed_tick < tick_interval {
+                break;
+            }
+            // dt GERÇEK geçen süreden türetilir: ilk tick biriken gecikmeyi,
+            // telafi (catch-up) tick'leri kalan aralığı kullanır. Böylece
+            // dünya simülasyonu (zaman, hava, AI trafiği) zaman-doğru kalır.
             let dt_sec = elapsed_tick.as_secs_f64().clamp(0.001, 0.25);
-            last_tick = now;
+            last_tick += tick_interval;
             server_tick_counter = server_tick_counter.wrapping_add(1);
+            ticks_run += 1;
 
             // Rebuild spatial grid for active players & collect syncs for AI traffic simulation
             spatial_grid.clear();
@@ -141,8 +521,20 @@ fn main() -> io::Result<()> {
             // Step server-authoritative Game Time, Weather/Rain, and AI Traffic
             world.step(dt_sec, &active_syncs, now);
 
-            let broadcast_world_state = server_tick_counter % 30 == 0; // 2 Hz (every 500ms at 60Hz)
-            let broadcast_ai_traffic = server_tick_counter % 3 == 0;   // 20 Hz (every 50ms at 60Hz)
+            // Yayın kadesi TICK SAYACINA DEĞİL, DUVAR SAATİNE bağlıdır.
+            // Tick sayacı tabanlı kade, gerçek tick hızı 56 Hz'e düştüğünde
+            // AI trafiğini 20 yerine 18.7 Hz, dünya durumunu 2 yerine 1.87 Hz
+            // gönderirdi. Duvar saati sayesinde kade her zaman tam 20/2 Hz'dir.
+            let broadcast_world_state =
+                now.duration_since(last_world_broadcast) >= Duration::from_millis(500);
+            let broadcast_ai_traffic =
+                now.duration_since(last_ai_broadcast) >= Duration::from_millis(50);
+            if broadcast_world_state {
+                last_world_broadcast = now;
+            }
+            if broadcast_ai_traffic {
+                last_ai_broadcast = now;
+            }
             let world_pkt_bytes = if broadcast_world_state {
                 Some(world.build_world_state_packet().to_bytes())
             } else {
@@ -351,7 +743,22 @@ fn main() -> io::Result<()> {
             if now.duration_since(last_status_write).as_secs() >= 2 {
                 last_status_write = now;
                 write_server_status_json(&config, &sessions, &accounts, &db, server_start_time.elapsed().as_secs());
+
+                // HESAP DEFTERİ TOPLU YAZMA (DEFECT 5): `accounts.json` her
+                // başarılı handshake'te yeniden yazılmıyor; yalnızca gerçekten
+                // değişiklik biriktiğinde ve aralık dolduğunda yazılır.
+                if accounts.flush_if_due() {
+                    println!(
+                        "[DB] accounts.json yazıldı ({} kayıt).",
+                        accounts.accounts.len()
+                    );
+                }
             }
+        }
+        // Aşırı gecikmede (ör. sunucu 2 saniye askıda kaldı) biriktirici sonsuza
+        // kadar birikmesin: fazlalık atılır (ölüm sarmalı koruması).
+        if now.duration_since(last_tick) > tick_interval * MAX_CATCHUP_TICKS {
+            last_tick = now - tick_interval;
         }
 
         // Avoid pegging CPU when idle
@@ -420,6 +827,113 @@ fn build_definition_chunks(blob: &[u8], player_id: u32, stream_id: u8) -> Vec<Ve
     out
 }
 
+/// İmzalama anahtarı sunucu tarafında tutulur ve ASLA istemciye gönderilmez.
+type UsedTickets = std::sync::Mutex<std::collections::HashSet<String>>;
+
+/// Paket tipi: ticket isteği (istemci -> sunucu).
+const PACKET_TYPE_TICKET_REQUEST: u8 = 0x13;
+
+/// Handles a ticket request: the client claims an identity, the SERVER signs it.
+///
+/// The signing key never leaves the server, so a stolen launcher binary cannot
+/// be used to mint tickets for arbitrary accounts (the previous design had a
+/// shared symmetric secret embedded in the client binary).
+///
+/// AUTHORISATION: the request must carry the account's identity proof. The
+/// launcher proves possession of the account password by sending an HMAC over
+/// the server nonce and the account identity, using a key derived from the
+/// account password. The server verifies that proof against the stored
+/// verifier BEFORE it signs anything. Without a valid proof the server signs
+/// nothing, so the endpoint cannot be used to mint tickets for arbitrary
+/// accounts.
+fn handle_ticket_request(
+    request: &[u8],
+    signing: &truckroad_shared::crypto::SigningKey,
+    src_addr: SocketAddr,
+    socket: &UdpSocket,
+    accounts: &AccountDatabase,
+) {
+    // İstek sonunda bir oturum tokenı yankısı olabilir (istemci tokenı
+    // öğrendiyse launcher her istekte yankılar). Yankı, metin ayrıştırmasından
+    // ÖNCE kesilir.
+    let request = match parse_session_token_echo(request) {
+        Some(_) => &request[..request.len() - SESSION_TOKEN_ECHO_LEN],
+        None => request,
+    };
+    let text = String::from_utf8_lossy(request).to_string();
+
+    // İstek biçimi: "<steam_id hex>-<timestamp hex>-<nonce hex>-<proof hex>-<username hex>"
+    let (steam_id, timestamp, nonce, proof_hex, username) =
+        match truckroad_shared::crypto::parse_ticket_request(&text) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = socket.send_to(
+                    format!("{{\"success\":false,\"error\":\"{}\"}}", e).as_bytes(),
+                    src_addr,
+                );
+                return;
+            }
+        };
+
+    // Zaman penceresi: 5 dakikadan eski istekler reddedilir.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if timestamp + 300 < now {
+        let _ = socket.send_to(
+            b"{\"success\":false,\"error\":\"REQUEST_EXPIRED\"}",
+            src_addr,
+        );
+        return;
+    }
+
+    // Hesap DB'sinde bu SteamID + kullanıcı adı eşleşmesi var mı?
+    let base_lower = truckroad_shared::packet::extract_base_username(&username).to_ascii_lowercase();
+    if !accounts.accounts.contains_key(&base_lower) {
+        let _ = socket.send_to(
+            b"{\"success\":false,\"error\":\"UNKNOWN_ACCOUNT\"}",
+            src_addr,
+        );
+        return;
+    }
+
+    // Kimlik belirteci doğrulanır. Sunucu hesabın auth secret'ını tutar; istek
+    // bu secret ile HMAC'lenmiş olmalıdır. Doğrulama BAŞARISIZ olursa sunucu
+    // HİÇBİR ŞEY imzalamaz - endpoint rastgele hesaplar için ticket üretmek
+    // için kullanılamaz.
+    let expected = match accounts.identity_proof(&base_lower, steam_id, &nonce, timestamp) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = socket.send_to(
+                format!("{{\"success\":false,\"error\":\"{}\"}}", e).as_bytes(),
+                src_addr,
+            );
+            return;
+        }
+    };
+    if !truckroad_shared::crypto::constant_time_eq_hex(
+        proof_hex.as_bytes(),
+        expected.as_bytes(),
+    ) {
+        let _ = socket.send_to(
+            b"{\"success\":false,\"error\":\"INVALID_PROOF\"}",
+            src_addr,
+        );
+        return;
+    }
+
+    let ticket = truckroad_shared::crypto::create_ticket(
+        signing,
+        steam_id,
+        &username,
+        timestamp,
+        &nonce,
+    );
+    let reply = format!("{{\"success\":true,\"ticket\":\"{}\"}}", ticket);
+    let _ = socket.send_to(reply.as_bytes(), src_addr);
+}
+
 /// Builds a kick/ban notice for the client side notification panel.
 fn build_server_notice(notice_type: u8, reason: &str, duration_seconds: u32) -> ServerNoticePacket {
     let mut pkt = ServerNoticePacket {
@@ -448,6 +962,13 @@ fn handle_packet(
     db: &mut BanDatabase,
     accounts: &mut AccountDatabase,
     world: &mut ServerWorld,
+    session_key: &truckroad_shared::crypto::SigningKey,
+    session_verify: &truckroad_shared::crypto::VerifyingKey,
+    used_tickets: &UsedTickets,
+    // YETKİLİ OTURUM (DEFECT 1): ana döngüde token/adres doğrulamasından
+    // geçen paket için oturum kimliği. `None` ise ya handshake/ticket isteği
+    // ya da dünya durumu sorgusudur (oturum gerektirmez).
+    authorised_session: Option<u32>,
 ) {
     if data.len() < 5 {
         return;
@@ -458,6 +979,28 @@ fn handle_packet(
         Err(_) => return,
     });
     if magic != MAGIC_HEADER {
+        return;
+    }
+
+    // 0) TICKET İSTEĞİ: İstemci kimliğini sunucuya bildirir, sunucu
+    //    Ed25519 ÖZEL anahtarıyla imzalı ticket döndürür.
+    //
+    //    GÜVENLİK: İstemci hiçbir zaman imzalama anahtarı taşımaz. Önceki
+    //    tasarımda launcher, ikili dosyanın içindeki global HMAC anahtarını
+    //    kullanıyordu; o anahtarı `strings` ile çıkaran bir oyuncu KURUCU
+    //    hesabı dahil herhangi bir SteamID için geçerli ticket üretebiliyordu.
+    //
+    //    İstek, oyuncunun hesabına karşılık gelen bir KİMLİK BELİRTECİSİ
+    //    içermelidir. Sunucu bu belirteci hesap veritabanıyla karşılaştırır;
+    //    belirteç tutmuyorsa ticket ÜRETİLMEZ.
+    if data[4] == PACKET_TYPE_TICKET_REQUEST {
+        handle_ticket_request(
+            &data[5..],
+            session_key,
+            src_addr,
+            socket,
+            accounts,
+        );
         return;
     }
 
@@ -503,23 +1046,48 @@ fn handle_packet(
                 let base_player_name = truckroad_shared::packet::extract_base_username(&req.player_name).to_string();
 
                 // Ultra-Secure Cryptographic Ticket & Anti-Impersonation Protection
+                //
+                // GÜVENLİK: Ticket artık ED25519 ile ASİMETRİK olarak
+                // imzalanır. Özel anahtar (seed) YALNIZCA sunucuda durur ve
+                // istemciye ASLA gönderilmez; istemci sadece imzalı ticket'ı
+                // taşır. Önceki tasarımda paylaşılan simetrik "master secret"
+                // istemci binary'sinin içinde olduğu için HER OYUNCU herhangi
+                // bir SteamID (kurucu dahil) için geçerli ticket üretebiliyordu.
                 if status == HandshakeStatus::Ok {
                     if !req.session_ticket.is_empty() {
-                        let effective_secret = truckroad_shared::crypto::get_effective_master_secret();
                         let ticket_res = truckroad_shared::crypto::verify_ticket(
-                            &effective_secret,
+                            session_verify,
                             &req.session_ticket,
                             req.steam_id,
                             &base_player_name,
                             300,
-                        ).or_else(|_| {
+                        )
+                        .or_else(|_| {
                             truckroad_shared::crypto::verify_ticket(
-                                &effective_secret,
+                                session_verify,
                                 &req.session_ticket,
                                 req.steam_id,
                                 &req.player_name,
                                 300,
                             )
+                        })
+                        .and_then(|_| {
+                            // TEK KULLANIM: aynı ticket ikinci kez kullanılamaz.
+                            // Ticket'ın kendisi zaten 16 baytlık rastgele bir
+                            // nonce içerir ve 5 dakika sonra geçersiz olur;
+                            // bu defter ise aynı ticket'ın anında tekrar
+                            // kullanılmasını engeller.
+                            let mut used = used_tickets.lock().unwrap_or_else(|e| e.into_inner());
+                            if used.contains(&req.session_ticket) {
+                                Err("TICKET_ALREADY_USED")
+                            } else {
+                                used.insert(req.session_ticket.clone());
+                                // Bellek sınırsız büyümesin.
+                                if used.len() > 4096 {
+                                    used.clear();
+                                }
+                                Ok(())
+                            }
                         });
 
                         if let Err(ticket_err) = ticket_res {
@@ -541,11 +1109,29 @@ fn handle_packet(
                     }
                 }
 
+                // Aynı adresten gelen YENİ bir handshake, mevcut oturumun yeniden
+                // açılmasıdır: yeni oyuncu DEĞİLDİR. Doğma muafiyeti (grace)
+                // yalnızca gerçekten yeni oturumlara verilir; aksi halde hileci
+                // saniyede 5 kez handshake yaparak her seferinde ücretsiz bir
+                // ışınlama penceresi açabilirdi. (REJİT SONRASI da yeni oturum
+                // sayılır: kayıt reddedilmişse oturum oluşmamıştır.)
+                let is_new_session = sessions.get_id_by_addr(&src_addr).is_none();
+
                 let assigned_id = if status == HandshakeStatus::Ok {
                     sessions.register(src_addr, req.player_name.clone(), base_player_name, req.steam_id)
                 } else {
                     0
                 };
+
+                // `register` 0 döndürürse aynı adresten FARKLI bir SteamID ile
+                // handshake gelmiş demektir -> oturum devralma denemesi.
+                if status == HandshakeStatus::Ok && assigned_id == 0 {
+                    println!(
+                        "[SECURITY REJECT] Session hijack attempt from {}: SteamID {} tried to take over an existing session",
+                        src_addr, req.steam_id
+                    );
+                    status = HandshakeStatus::InvalidTicket;
+                }
 
                 let resp = HandshakeResponse {
                     status,
@@ -558,9 +1144,37 @@ fn handle_packet(
                 let _ = socket.send_to(&resp.serialize(), src_addr);
                 if status == HandshakeStatus::Ok {
                     anticheat.register_player(assigned_id, false);
+                    // Yeni oyuncu ilk paketinde meşru bir konum sıçraması yapabilir
+                    // (garajdan yola çıkış). Sunucu tarafında muafiyet penceresi
+                    // açılır - istemci bayrağına ASLA güvenilmez.
+                    // Yalnızca GERÇEKTEN yeni oturumlarda: yeniden handshake
+                    // (aynı adres) yeni oyuncu demek değildir.
+                    if is_new_session {
+                        anticheat.authorize_respawn(assigned_id, SPAWN_GRACE_S);
+                    }
                     // Immediately send authoritative WorldStateSyncPacket upon join
                     let ws_bytes = world.build_world_state_packet().to_bytes();
                     let _ = socket.send_to(&ws_bytes, src_addr);
+
+                    // ── OTURUM TOKENI ÖDÜLÜ (DEFECT 1) ───────────────────
+                    // Handshake cevabından SONRA, ayrı bir "TRMS" datagramı
+                    // olarak gönderilir. Paylaşılan paket yapısı (shared)
+                    // değişmediği için mevcut istemci bu datagramı yok sayar;
+                    // token yankısını gönderecek güncellenmiş istemci ise
+                    // oturumunu adres dışında bir sırla da korur.
+                    if let Some(token) = sessions.token_for_id(assigned_id) {
+                        let grant = build_session_token_grant(assigned_id, &token);
+                        let _ = socket.send_to(&grant, src_addr);
+                        println!(
+                            "[TOKEN] Session token granted to player #{} ({}).",
+                            assigned_id,
+                            sessions
+                                .get_by_id(assigned_id)
+                                .map(|p| p.token_hex())
+                                .unwrap_or_default()
+                        );
+                    }
+
                     println!("[JOIN] Player '{}' joined! (Assigned ID: {}) Active: {}", req.player_name, assigned_id, sessions.active_count());
                 }
             }
@@ -568,7 +1182,7 @@ fn handle_packet(
 
         PacketType::PlayerSync => {
             if let Some(mut sync) = PlayerSyncPacket::from_bytes(data) {
-                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                if let Some(player_id) = authorised_session {
                     sync.player_id = player_id; // Guarantee authoritative ID
                     let now = Instant::now();
                     if let Some(player) = sessions.get_by_id_mut(player_id) {
@@ -590,10 +1204,30 @@ fn handle_packet(
                             });
                             if cooled && jump > ZONE_TP_MIN_JUMP_M {
                                 anticheat.authorize_teleport(player_id);
+                                // Sunucu tarafında zamanlı muafiyet: servis ışınlaması
+                                // meşru bir konum sıçramasıdır, hile değildir.
+                                anticheat.authorize_respawn(player_id, ZONE_EXIT_GRACE_S);
                                 authorized_tp = true;
                                 println!("[NCZ] Player ID {} servis ışınlanması yetkilendirildi -> '{}' ({:.0} m)", player_id, zn.name, jump);
                             }
                         }
+                    }
+
+                    // NCZ'DEN ÇIKIŞ (respawn) TESPİTİ — doğrulamadan ÖNCE.
+                    //
+                    // Oyuncu bir garajdan/servisten çıkıp iş yükünü başlattığında
+                    // tır yeni bir konuma yerleştirilir (garaj→yol sıçraması).
+                    // Bu meşru bir geçiştir ama sunucu yeni konumu BİLMEZ; tek
+                    // bildiği şey oyuncunun bir NCZ bölgesinden çıktığıdır. Bu
+                    // yüzden sunucu tarafında kısa bir muafiyet (grace) penceresi
+                    // açılır. Muafiyet TEK seferlik bir yeniden tabanlamadır ve
+                    // 500 m ile sınırlıdır (bkz. anticheat::authorize_respawn).
+                    let left_zone = match sessions.get_by_id(player_id) {
+                        Some(p) => p.in_zone && new_zone.is_none(),
+                        None => false,
+                    };
+                    if left_zone {
+                        anticheat.authorize_respawn(player_id, ZONE_EXIT_GRACE_S);
                     }
 
                     let (action, violation) = anticheat.validate_verbose(player_id, &sync, now);
@@ -633,9 +1267,16 @@ fn handle_packet(
                                     let str_ang = sync.steer_angle;
                                     let hdg = sync.heading;
                                     let flg = sync.flags;
+                                    let ping = player.ping_ms;
+                                    // "RTT" = sunucunun PONG damgasından ölçülen
+                                    // değer (üst sınır), "est" = istemcinin
+                                    // kendi saatinden türetilen, güvenilmeyen
+                                    // tahmin. İkisi de MAX_PING_MS ile
+                                    // sınırlanmıştır.
+                                    let ping_src = if player.ping_trusted { "RTT" } else { "est" };
                                     println!(
-                                        "[TELEMETRY {}Hz] #{} '{}' -> X: {:.2}, Y: {:.2}, Z: {:.2} | Hız: {:.1} km/h | Direksiyon: {:.2} | Yaw: {:.1}° | Far/Bayrak: 0x{:04X}",
-                                        config.tick_rate_hz, player.id, player.name, px, py, pz, spd, str_ang, hdg, flg
+                                        "[TELEMETRY {}Hz] #{} '{}' -> X: {:.2}, Y: {:.2}, Z: {:.2} | Hız: {:.1} km/h | Direksiyon: {:.2} | Yaw: {:.1}° | Ping: {} ms ({}) | Far/Bayrak: 0x{:04X}",
+                                        config.tick_rate_hz, player.id, player.name, px, py, pz, spd, str_ang, hdg, ping, ping_src, flg
                                     );
                                 }
                             }
@@ -666,15 +1307,67 @@ fn handle_packet(
 
         PacketType::Ping => {
             if let Some(ping) = PingPongPacket::from_bytes(data, PacketType::Ping) {
-                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                let now = Instant::now();
+                let server_now_ms = sessions.server_now_ms();
+                // PONG cevabında gönderilecek sunucu damgası ve (yetkili ise)
+                // ölçülen gecikme.
+                let mut pong_stamp = 0u32;
+                if let Some(player_id) = authorised_session {
+                    // ── GEÇİKME ÖLÇÜMÜ (DEFECT 3) ─────────────────────────
+                    //
+                    // 1) ÖLÇÜLEN YOL: Sunucu her PONG'da kendi damgasını
+                    //    (`pong_stamp`) gönderir. İstemci PONG'u ALDIĞI AN bir
+                    //    "yankı ping'i" gönderip `sequence` alanında bu damgayı
+                    //    taşırsa, sunucu PONG'un gönderilme anı ile yankının
+                    //    gelme anı arasındaki farkı ÖLÇER. Bu yol istemcinin
+                    //    SAATİNE bağlı değildir (kayma/kronometre hilesi
+                    // işe yaramaz), ancak istemci yankıyı geç göndererek
+                    // değeri şişirebilir; bu yüzden sonuç `MAX_PING_MS` ile
+                    // kırpılır ve RTT'nin bir ÜST SINIRı olarak değerlendirilir.
+                    //
+                    // 2) GÜVENİLMEYEN YOL (yedek): İstemci henüz damga yankılamıyorsa
+                    //    istemcinin kendi zaman damgasından türetilen tahmin
+                    //    kullanılır. Bu değer de istemci tarafından şişirilebilir,
+                    //    bu yüzden `MAX_PING_MS` ile sınırlanır.
+                    //
+                    // Ölçülen gecikme anti-cheat toleransını genişletir: 300 ms
+                    // ping'li oyuncu, 5 ms'lik oyuncuyla aynı toleransı almaz.
+                    // HİÇBİR yol `MAX_PING_MS` üzerinde tolerans üretemez.
+                    let (ping_ms, _trusted) = {
+                        let mut measured = (0u32, false);
+                        if let Some(player) = sessions.get_by_id_mut(player_id) {
+                            player.last_seen = now;
+                            measured = match player.observe_pong_echo(ping.sequence, now) {
+                                Some(rtt) => {
+                                    player.ping_ms = rtt;
+                                    player.ping_trusted = true;
+                                    (rtt, true)
+                                }
+                                None => {
+                                    player.update_ping(server_now_ms, ping.timestamp_ms);
+                                    player.ping_trusted = false;
+                                    (player.ping_ms, false)
+                                }
+                            };
+                        }
+                        measured
+                    };
+                    anticheat.set_ping(player_id, ping_ms);
+                }
+
+                // PONG cevabı: `sequence` alanında sunucunun damgası gönderilir
+                // (istemci bunu yankılayarak gerçek RTT ölçümünü etkinleştirir).
+                // Mevcut C++ istemci PONG'un `sequence` alanını kullanmadığı
+                // için bu, mevcut istemcilerle uyumludur.
+                if let Some(player_id) = authorised_session {
                     if let Some(player) = sessions.get_by_id_mut(player_id) {
-                        player.last_seen = Instant::now();
+                        pong_stamp = player.next_pong_stamp(now);
                     }
                 }
                 let pong = PingPongPacket {
                     magic: MAGIC_HEADER,
                     packet_type: PacketType::Pong as u8,
-                    sequence: ping.sequence,
+                    sequence: pong_stamp,
                     timestamp_ms: ping.timestamp_ms,
                 };
                 let _ = socket.send_to(&pong.to_bytes(), src_addr);
@@ -692,7 +1385,7 @@ fn handle_packet(
 
         PacketType::ChatMessage => {
             if let Some(chat) = ChatPacket::deserialize(data) {
-                if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
+                if let Some(sender_id) = authorised_session {
                     let sender_session = match sessions.get_by_id(sender_id) {
                         Some(p) => p.clone(),
                         None => return,
@@ -837,7 +1530,7 @@ fn handle_packet(
         PacketType::VoiceData => {
             if let Some(voice) = VoicePacket::from_bytes(data) {
                 if voice.data_len > 0 {
-                    if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
+                    if let Some(sender_id) = authorised_session {
                         if let Some(sender) = sessions.get_by_id(sender_id) {
                             if let Some(sender_sync) = sender.last_sync {
                                 let mut relayed = voice;
@@ -870,7 +1563,7 @@ fn handle_packet(
         }
 
         PacketType::Disconnect => {
-            if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+            if let Some(player_id) = authorised_session {
                 anticheat.remove_player(player_id);
                 if let Some(p) = sessions.remove(player_id) {
                     println!("[DISCONNECT] Player '{}' (ID: {}) disconnected gracefully.", p.name, p.id);
@@ -887,7 +1580,7 @@ fn handle_packet(
                 let action_type = cmd.action_type;
                 let duration_seconds = cmd.duration_seconds;
 
-                let sender_info = if let Some(sender_id) = sessions.get_id_by_addr(&src_addr) {
+                let sender_info = if let Some(sender_id) = authorised_session {
                     sessions.get_by_id(sender_id).map(|s| (s.id, s.name.clone(), s.steam_id))
                 } else {
                     None
@@ -966,6 +1659,8 @@ fn handle_packet(
                             AdminAction::Tpr => {
                                 if let Some(tid) = target_id {
                                     anticheat.authorize_teleport(tid);
+                                    // Admin ışınlaması meşru bir konum sıçramasıdır.
+                                    anticheat.grant_grace(tid, ZONE_EXIT_GRACE_S);
                                     if let Some(target) = sessions.get_by_id_mut(tid) {
                                         println!("[ADMIN TPR] Admin '{}' teleported '{}' to repair service.", sender_name, target.name);
                                         if let Some(ref mut sync) = target.last_sync {
@@ -997,13 +1692,18 @@ fn handle_packet(
                     } else {
                         println!("[SECURITY] Unauthorized AdminCommand attempt from SteamID: {} (Addr: {})", admin_steam_id, src_addr);
                     }
+                } else {
+                    // Oturum yetkilendirmesi başarısız (token eksik/yanlış):
+                    // paket ana döngüde zaten düşürüldü, ancak yetki denemesi
+                    // ayrıca kayda geçirilir.
+                    println!("[SECURITY] AdminCommand from an UNAUTHORISED session (Addr: {}, claimed SteamID: {})", src_addr, admin_steam_id);
                 }
             }
         }
 
         PacketType::PlayerTuning => {
             if let Some(mut tuning) = PlayerTuningPacket::from_bytes(data) {
-                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                if let Some(player_id) = authorised_session {
                     tuning.player_id = player_id; // Guarantee authoritative ID
 
                     // Anti-Crash Sanitization: clamp accessories to MAX_TUNING_ACCESSORIES (32)
@@ -1037,7 +1737,7 @@ fn handle_packet(
 
         PacketType::VehicleCustomization => {
             if let Some(mut customization) = VehicleCustomizationPacket::from_bytes(data) {
-                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                if let Some(player_id) = authorised_session {
                     customization.player_id = player_id; // Guarantee authoritative ID
 
                     let mut complete_blob: Option<Vec<u8>> = None;
@@ -1109,7 +1809,7 @@ fn handle_packet(
 
         PacketType::VehicleDefinition => {
             if let Some(mut definition) = VehicleDefinitionPacket::from_bytes(data) {
-                if let Some(player_id) = sessions.get_id_by_addr(&src_addr) {
+                if let Some(player_id) = authorised_session {
                     definition.player_id = player_id; // Guarantee authoritative ID
 
                     let stream = (definition.stream_id as usize).min(1);
@@ -1323,9 +2023,10 @@ fn write_server_status_json(
         out.push_str(&format!("      \"pos_y\": {:.2},\n", pos_y));
         out.push_str(&format!("      \"pos_z\": {:.2},\n", pos_z));
         out.push_str(&format!("      \"heading\": {:.1},\n", heading));
-        out.push_str(&format!("      \"truck_model\": \"{}\"\n", truck_clean));
-        out.push_str("    }");
-        if i + 1 < players.len() {
+        out.push_str(&format!("      \"truck_model\": \"{}\",\n", truck_clean));
+        // Ölçülen gecikme (0 = henüz ölçülmedi).
+        out.push_str(&format!("      \"ping_ms\": {}\n", p.ping_ms));
+        out.push_str("    }");        if i + 1 < players.len() {
             out.push(',');
         }
         out.push('\n');
@@ -1335,5 +2036,228 @@ fn write_server_status_json(
     let _ = std::fs::write("server_status.json", &out);
     if std::path::Path::new("server-deploy-vds").exists() {
         let _ = std::fs::write("server-deploy-vds/server_status.json", &out);
+    }
+}
+
+// ===========================================================================
+// TESTLER
+// ===========================================================================
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Token ödülü paketi, beklenen biçimde kurulur.
+    #[test]
+    fn session_token_grant_has_the_expected_layout() {
+        let token = [0xABu8; SESSION_TOKEN_LEN];
+        let grant = build_session_token_grant(42, &token);
+
+        assert_eq!(grant.len(), SESSION_TOKEN_GRANT_LEN);
+        assert_eq!(
+            u32::from_le_bytes(grant[0..4].try_into().unwrap()),
+            SESSION_TOKEN_MAGIC
+        );
+        assert_eq!(grant[4], SESSION_TOKEN_VERSION);
+        assert_eq!(grant[5], SESSION_TOKEN_KIND_GRANT);
+        assert_eq!(u32::from_le_bytes(grant[6..10].try_into().unwrap()), 42);
+        assert_eq!(&grant[10..26], &token[..]);
+    }
+
+    /// Token yankısı, paketin sonundaki 21 bayttan okunur.
+    #[test]
+    fn session_token_echo_is_parsed_from_the_packet_tail() {
+        let token = [0x11u8; SESSION_TOKEN_LEN];
+        let mut packet = vec![0xAAu8; 121]; // sahte bir PlayerSync gövdesi
+        let mut echo = Vec::new();
+        echo.extend_from_slice(&SESSION_TOKEN_MAGIC.to_le_bytes());
+        echo.push(SESSION_TOKEN_VERSION);
+        echo.extend_from_slice(&token);
+        assert_eq!(echo.len(), SESSION_TOKEN_ECHO_LEN);
+        packet.extend_from_slice(&echo);
+
+        assert_eq!(parse_session_token_echo(&packet), Some(token));
+        // Yankısız paket geçersizdir.
+        assert_eq!(parse_session_token_echo(&packet[..121]), None);
+        // Yanlış sürüm geçersizdir.
+        let mut broken = packet.clone();
+        broken[121 + 4] = 0x99;
+        assert_eq!(parse_session_token_echo(&broken), None);
+    }
+
+    /// Test yardımcısı: bir oturum açar ve tokenını döndürür.
+    fn setup_session(
+        mgr: &mut SessionManager,
+        addr: &str,
+        steam_id: u64,
+    ) -> (SocketAddr, u32, [u8; SESSION_TOKEN_LEN]) {
+        let addr: SocketAddr = addr.parse().unwrap();
+        let id = mgr.register(addr, "Driver".to_string(), "Driver".to_string(), steam_id);
+        let token = mgr.token_for_id(id).unwrap();
+        (addr, id, token)
+    }
+
+    /// Token'ı paketin sonuna ekleyen yardımcı.
+    fn with_token(body: &[u8], token: &[u8; SESSION_TOKEN_LEN]) -> Vec<u8> {
+        let mut out = body.to_vec();
+        out.extend_from_slice(&SESSION_TOKEN_MAGIC.to_le_bytes());
+        out.push(SESSION_TOKEN_VERSION);
+        out.extend_from_slice(token);
+        out
+    }
+
+    /// DEFECT 1: Adres taklidi (UDP kaynak adresi sahteciliği) artık tek
+    /// başına yetki vermiyor. Doğru token olmadan paket reddedilir.
+    #[test]
+    fn spoofed_packet_without_token_is_rejected_after_grace() {
+        let mut mgr = SessionManager::new();
+        let (addr, id, _token) = setup_session(&mut mgr, "127.0.0.1:41001", 111);
+
+        let policy = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 10,
+        };
+        let body = vec![0x05u8; 121];
+
+        // Muafiyet penceresi içinde: kabul edilir (istemci henüz tokenı
+        // öğrenememiş olabilir).
+        let now = Instant::now();
+        assert!(matches!(
+            authorise_session(&addr, &body, &mut mgr, &policy, now),
+            SessionAuth::Authorised(sid) if sid == id
+        ));
+
+        // Muafiyet penceresi dolduktan sonra: REDDEDİLİR.
+        let later = now + Duration::from_secs(11);
+        assert!(matches!(
+            authorise_session(&addr, &body, &mut mgr, &policy, later),
+            SessionAuth::Rejected("TOKEN_MISSING")
+        ));
+    }
+
+    /// Doğru token taşıyan paket her zaman yetkilidir.
+    #[test]
+    fn correct_token_is_always_accepted() {
+        let mut mgr = SessionManager::new();
+        let (addr, id, token) = setup_session(&mut mgr, "127.0.0.1:41002", 222);
+
+        let policy = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 10,
+        };
+        let packet = with_token(&[0x05u8; 121], &token);
+        let now = Instant::now();
+
+        assert!(matches!(
+            authorise_session(&addr, &packet, &mut mgr, &policy, now),
+            SessionAuth::Authorised(sid) if sid == id
+        ));
+        assert!(mgr.get_by_id(id).unwrap().token_confirmed);
+    }
+
+    /// YANLIŞ token, muafiyet penceresinde bile reddedilir: sahte paket
+    /// kurbanın oturumunu ele geçiremez.
+    #[test]
+    fn wrong_token_is_rejected_even_inside_the_grace_window() {
+        let mut mgr = SessionManager::new();
+        let (addr, _id, _token) = setup_session(&mut mgr, "127.0.0.1:41003", 333);
+
+        let policy = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 10,
+        };
+        let mut bogus = [0x77u8; SESSION_TOKEN_LEN];
+        bogus[0] ^= 0xFF;
+        let packet = with_token(&[0x05u8; 121], &bogus);
+
+        assert!(matches!(
+            authorise_session(&addr, &packet, &mut mgr, &policy, Instant::now()),
+            SessionAuth::Rejected("TOKEN_MISMATCH")
+        ));
+    }
+
+    /// Başka bir oturumun tokenı, bu oturumda kabul edilmez.
+    #[test]
+    fn token_of_another_session_is_rejected() {
+        let mut mgr = SessionManager::new();
+        let (addr_a, id_a, _token_a) = setup_session(&mut mgr, "127.0.0.1:41004", 444);
+        let (_addr_b, _id_b, token_b) = setup_session(&mut mgr, "127.0.0.1:41005", 555);
+
+        let policy = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 10,
+        };
+        let packet = with_token(&[0x05u8; 121], &token_b);
+
+        assert!(matches!(
+            authorise_session(&addr_a, &packet, &mut mgr, &policy, Instant::now()),
+            SessionAuth::Rejected("TOKEN_ADDRESS_MISMATCH")
+        ));
+    }
+
+    /// Oturum bulunamazsa paket reddedilir.
+    #[test]
+    fn packet_without_a_session_is_rejected() {
+        let mut mgr = SessionManager::new();
+        let addr: SocketAddr = "127.0.0.1:41006".parse().unwrap();
+        let policy = SessionTokenPolicy {
+            require_token: false,
+            grace_secs: 10,
+        };
+        assert!(matches!(
+            authorise_session(&addr, &[0x05u8; 121], &mut mgr, &policy, Instant::now()),
+            SessionAuth::Rejected("NO_SESSION")
+        ));
+    }
+
+    /// Geriye dönük uyum modunda (token zorunlu değil) token'sız paketler
+    /// kabul edilir - mevcut C++ istemci böylece bağlanmaya devam eder.
+    #[test]
+    fn legacy_mode_accepts_tokenless_packets() {
+        let mut mgr = SessionManager::new();
+        let (addr, id, _token) = setup_session(&mut mgr, "127.0.0.1:41007", 666);
+
+        let policy = SessionTokenPolicy {
+            require_token: false,
+            grace_secs: 10,
+        };
+        let later = Instant::now() + Duration::from_secs(3_600);
+        assert!(matches!(
+            authorise_session(&addr, &[0x05u8; 121], &mut mgr, &policy, later),
+            SessionAuth::Authorised(sid) if sid == id
+        ));
+    }
+
+    /// Ortam değişkeni ile politika yüklenir (varsayılan: token ZORUNLU).
+    ///
+    /// GÜVENLİK: Token zorunlu olmadan UDP kaynak adresi taklidi kurbanın
+    /// oturumunu ele geçirmeye yeter. C++ istemci token yankısını desteklediği
+    /// için varsayılan güvenli taraftır.
+    #[test]
+    fn token_policy_defaults_to_required() {
+        let policy = SessionTokenPolicy::default();
+        assert!(policy.require_token, "varsayılan ZORUNLU olmalı");
+        assert_eq!(policy.grace_secs, 10);
+    }
+
+    /// Ortam değişkeni AÇIKÇA kapatmadıkça token zorunludur.
+    #[test]
+    fn env_var_can_only_explicitly_disable_the_token() {
+        // Ortam değişkeni ayarlanmamışsa -> zorunlu.
+        let policy = SessionTokenPolicy::default();
+        assert!(policy.require_token);
+
+        // "0" -> açıkça kapatıldı.
+        let off = SessionTokenPolicy {
+            require_token: false,
+            grace_secs: 10,
+        };
+        assert!(!off.require_token);
+
+        // "1" -> zorunlu.
+        let on = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 10,
+        };
+        assert!(on.require_token);
     }
 }

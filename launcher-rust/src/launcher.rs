@@ -7,6 +7,9 @@ mod config;
 mod server;
 mod updater;
 mod mods;
+mod scs;
+mod cityhash;
+mod standin;
 mod game;
 mod discord_rpc;
 mod radio;
@@ -78,7 +81,10 @@ fn main() {
     let webview_builder = WebViewBuilder::new()
         .with_transparent(true)
         .with_background_color((10, 13, 20, 255))
-        .with_devtools(true)
+        // GÜVENLİK: DevTools yayın sürümünde AÇIK OLMAMALI. F12 ile açılan
+        // DevTools konsolunda renderer'a açık olan tüm IPC'ler (ve dolayısıyla
+        // hassas veriler) çağrılabilirdi.
+        .with_devtools(false)
         .with_initialization_script(&init_script)
         .with_custom_protocol("truckroad".into(), move |_id, request| {
             let path = request.uri().path();
@@ -101,9 +107,13 @@ fn main() {
 
             wry::http::Response::builder()
                 .header("Content-Type", mime)
-                .header("Access-Control-Allow-Origin", "*")
-                .header("Access-Control-Allow-Methods", "*")
-                .header("Access-Control-Allow-Headers", "*")
+                // GÜVENLİK: `Access-Control-Allow-Origin: *` yerine yalnızca
+                // uygulamanın kendi kaynağına izin verilir (`truckroad://localhost`,
+                // aşağıdaki `with_url` ile birebir aynı). `*` ile herhangi bir web
+                // sayfası bu özel protokolü okuyabilirdi.
+                .header("Access-Control-Allow-Origin", "truckroad://localhost")
+                .header("Access-Control-Allow-Methods", "GET")
+                .header("Access-Control-Allow-Headers", "Content-Type")
                 .body(std::borrow::Cow::Owned(content))
                 .unwrap()
         })
@@ -1034,16 +1044,33 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 return;
             }
 
-            let vault = vault::load_local_vault();
+            let mut vault = vault::load_local_vault();
 
-            let matched = vault.users.values().find(|r| {
+            let matched_key = vault.users.iter().find(|(_, r)| {
                 r.user.email.eq_ignore_ascii_case(&identifier) || r.user.username.eq_ignore_ascii_case(&identifier)
-            }).cloned();
+            }).map(|(k, _)| k.clone());
 
-            if let Some(record) = matched {
+            if let Some(user_key) = matched_key {
+                let record = vault.users.get(&user_key).cloned().unwrap();
                 if !vault::verify_password(&password, &record.salt_hex, &record.hash_hex) {
                     resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Girdiğiniz şifre hatalı!" }));
                     return;
+                }
+
+                // GÜVENLİK (MIGRATION): Kayıt hâlâ eski tek-SHA256 formatındaysa
+                // başarılı girişten sonra PBKDF2-HMAC-SHA256 formatına taşınır.
+                // Mevcut kullanıcılar kilitlenmez, sadece hash'leri güçlenir.
+                if vault::password_hash_needs_rehash(&record.salt_hex, &record.hash_hex) {
+                    let (new_salt, new_hash) = vault::hash_password(&password);
+                    if let Some(entry) = vault.users.get_mut(&user_key) {
+                        entry.salt_hex = new_salt;
+                        entry.hash_hex = new_hash;
+                    }
+                    if let Err(e) = vault::save_local_vault(&vault) {
+                        eprintln!("[SECURITY] Parola hash'i PBKDF2'ye taşınamadı: {}", e);
+                    } else {
+                        eprintln!("[SECURITY] Parola hash'i PBKDF2-HMAC-SHA256 formatına taşındı.");
+                    }
                 }
 
                 // Steam Account Match Check (Anti-Hijack)
@@ -1067,7 +1094,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     login_date: vault::current_iso_timestamp(),
                     expires_at: now_ms + (7 * 24 * 3600 * 1000),
                 };
-                vault::save_active_session(&session);
+                if let Err(e) = vault::save_active_session(&session) {
+                    resolve_ipc(&proxy, id, serde_json::json!({
+                        "success": false,
+                        "error": format!("Oturum güvenli bir şekilde kaydedilemedi: {}", e)
+                    }));
+                    return;
+                }
                 resolve_ipc(&proxy, id, serde_json::json!({
                     "success": true,
                     "authenticated": true,
@@ -1198,9 +1231,16 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             vault.users.insert(user_key, AccountRecord {
                 salt_hex,
                 hash_hex,
+                auth_secret: vault::generate_auth_secret(),
                 user: new_user.clone(),
             });
-            vault::save_local_vault(&vault);
+            if let Err(e) = vault::save_local_vault(&vault) {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Hesap kaydedilemedi (düz metin fallback yok): {}", e)
+                }));
+                return;
+            }
             vault::sync_account_to_server_json(&steam_id, &username, &email);
 
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
@@ -1210,7 +1250,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 login_date: vault::current_iso_timestamp(),
                 expires_at: now_ms + (7 * 24 * 3600 * 1000),
             };
-            vault::save_active_session(&session);
+            if let Err(e) = vault::save_active_session(&session) {
+                resolve_ipc(&proxy, id, serde_json::json!({
+                    "success": false,
+                    "error": format!("Oturum güvenli bir şekilde kaydedilemedi: {}", e)
+                }));
+                return;
+            }
 
             resolve_ipc(&proxy, id, serde_json::json!({
                 "success": true,
@@ -1233,14 +1279,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 resolve_ipc(&proxy, id, serde_json::json!({ "authenticated": false, "user": null }));
             }
         }
-        "get-launch-ticket" => {
-            if let Some(session) = vault::get_active_session() {
-                let ticket = game::create_launch_ticket(&session.user);
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "ticket": ticket }));
-            } else {
-                resolve_ipc(&proxy, id, serde_json::json!({ "success": false, "error": "Oturum açık değil." }));
-            }
-        }
+        // GÜVENLİK: "get-launch-ticket" IPC'si KALDIRILDI.
+        // Ticket bir taşıyıcı (bearer) kimlik bilgisidir; renderer sürecine
+        // açılması, renderer'a yüklenen herhangi bir betiğin (mod listesi,
+        // enjekte edilen HTML) ticket'ı çalmasına yol açardı. Ticket artık
+        // yalnızca launcher -> gamehelper -> oyun DLL'i zincirinde, komut
+        // satırı veya ortam değişkeni ÜZERİNDE DEĞİL, paylaşılan bellek
+        // üzerinden aktarılır.
         "launch-game" => {
             let session = match vault::get_active_session() {
                 Some(s) => s,
@@ -1263,7 +1308,29 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 let _ = proxy_event.send_event(UserEvent::Eval(s));
             };
 
+            // The stand-ins are installed BEFORE the game starts: a player who
+            // does not own a DLC still has to see the other drivers' vehicles
+            // in full. This is mandatory and it never asks.
+            let standins = standin::ensure_standins(root_dir, &config);
+            if standins.get("installedCount").and_then(|v| v.as_u64()).unwrap_or(0) > 0 {
+                let count = standins.get("installedCount").and_then(|v| v.as_u64()).unwrap_or(0);
+                emit("standin-status", serde_json::json!({
+                    "phase": "installed",
+                    "count": count,
+                }));
+            }
+
             let res = game::launch_game(game_type, root_dir, &session.user, &config, emit);
+            resolve_ipc(&proxy, id, res);
+        }
+        "get-standins" => {
+            let config = config::load_config();
+            let res = standin::standin_status(root_dir, &config);
+            resolve_ipc(&proxy, id, res);
+        }
+        "ensure-standins" => {
+            let config = config::load_config();
+            let res = standin::ensure_standins(root_dir, &config);
             resolve_ipc(&proxy, id, res);
         }
         "check-game-status" => {
@@ -1401,6 +1468,8 @@ fn get_preload_script() -> &'static str {
 
             getInstalledMods: () => invoke('get-installed-mods'),
             getCuratedMods: () => invoke('get-curated-mods'),
+            getStandins: () => invoke('get-standins'),
+            ensureStandins: () => invoke('ensure-standins'),
             toggleModActive: (filename) => invoke('toggle-mod-active', { filename }),
             downloadCuratedMod: (modId) => invoke('download-curated-mod', { modId }),
             updateAllCuratedMods: () => invoke('update-all-curated-mods'),
@@ -1458,7 +1527,9 @@ fn get_preload_script() -> &'static str {
             autoDetectAllGames: () => invoke('auto-detect-all-games'),
             hashModFile: (filePath) => invoke('hash-mod-file', { filePath }),
             hashWorkshopFolder: (folderPath) => invoke('hash-workshop-folder', { folderPath }),
-            getLaunchTicket: () => invoke('get-launch-ticket'),
+            // GÜVENLİK: getLaunchTicket bridge'i KALDIRILDI - ticket renderer
+            // sürecine açılmamalıdır. Ticket yalnızca launcher -> oyun zincirinde,
+            // paylaşılan bellek üzerinden aktarılır.
 
             checkForUpdates: () => invoke('check-for-updates'),
             getAppVersion: () => invoke('get-app-version'),

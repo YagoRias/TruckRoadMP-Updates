@@ -8,8 +8,18 @@
 #include <vector>
 #include <iomanip>
 #include <sstream>
+#include <atomic>
 
 static HMODULE g_module = nullptr;
+
+// Set as soon as the module starts to unload. The injector thread checks it before it
+// touches any code of this module - otherwise a thread that is still inside the 2 second
+// startup sleep would resume inside an unmapped module when the DLL is unloaded.
+static std::atomic<bool> g_shutting_down{false};
+
+// Handle of the injector thread. The handle is kept so the thread can be joined on a
+// safe path (never from DllMain - joining under the loader lock can deadlock).
+static HANDLE g_injector_thread = NULL;
 
 static std::vector<std::string> GetClientLogPaths() {
     std::vector<std::string> paths;
@@ -32,7 +42,13 @@ static void LogClient(const std::string& msg) {
     auto now = std::chrono::system_clock::now();
     std::time_t tt = std::chrono::system_clock::to_time_t(now);
     char timeBuf[32] = { 0 };
-    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+    // std::localtime returns a pointer to a SHARED static buffer -> it is not thread safe
+    // and the timestamps of two threads interleave. localtime_s writes into a caller
+    // owned buffer and is therefore safe to use from several threads at once.
+    struct tm localTime = {};
+    if (localtime_s(&localTime, &tt) == 0) {
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", &localTime);
+    }
 
     std::string formatted = "[" + std::string(timeBuf) + "] " + msg;
 
@@ -75,11 +91,11 @@ static LONG WINAPI TruckRoadCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
         ss << "Registers (x64):\n";
         ss << "  RAX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rax;
         ss << "  RBX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rbx << "\n";
-        ss << "  RCX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rcx;
+        ss << "  RCX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rcx << "\n";
         ss << "  RDX: 0x" << std::hex << pExceptionInfo->ContextRecord->Rdx << "\n";
-        ss << "  RSI: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsi;
+        ss << "  RSI: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsi << "\n";
         ss << "  RDI: 0x" << std::hex << pExceptionInfo->ContextRecord->Rdi << "\n";
-        ss << "  RSP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsp;
+        ss << "  RSP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rsp << "\n";
         ss << "  RBP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rbp << "\n";
         ss << "  RIP: 0x" << std::hex << pExceptionInfo->ContextRecord->Rip << "\n";
 #endif
@@ -99,14 +115,53 @@ static LONG WINAPI TruckRoadCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Client lifecycle helpers (implemented here, used by hook.cpp).
+
+void TruckRoad::ClientRequestShutdown() {
+    g_shutting_down.store(true);
+}
+
+bool TruckRoad::ClientIsShuttingDown() {
+    return g_shutting_down.load();
+}
+
+void TruckRoad::ClientJoinInjectorThread() {
+    if (!g_injector_thread) {
+        return;
+    }
+    // Bounded wait: the injector thread checks the shutdown flag on every step, so it
+    // terminates quickly. The timeout only exists so that a stuck thread can never block
+    // the teardown forever.
+    DWORD waitRes = WaitForSingleObject(g_injector_thread, 5000);
+    if (waitRes != WAIT_OBJECT_0) {
+        LogClient("[Client] Injector thread did not finish within 5s - continuing with the teardown.");
+    } else {
+        LogClient("[Client] Injector thread joined.");
+    }
+    CloseHandle(g_injector_thread);
+    g_injector_thread = NULL;
+}
+
 DWORD WINAPI MainThread(LPVOID lpParam) {
     LogClient("[Client] MainThread started in game process! PID: " + std::to_string(GetCurrentProcessId()));
 
-    // Wait for the game's DirectX 11 pipeline to settle
-    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    // Wait for the game's DirectX 11 pipeline to settle. The wait is split into small
+    // slices so a shutdown request is noticed immediately - the DLL must not be resumed
+    // into unmapped memory after it was unloaded.
+    for (int i = 0; i < 20; ++i) {
+        if (TruckRoad::ClientIsShuttingDown()) {
+            LogClient("[Client] MainThread: shutdown requested during startup - aborting.");
+            return 0;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
 
     // Install DirectX 11 Present hook
     LogClient("[Client] Installing DirectX 11 hook...");
+    if (TruckRoad::ClientIsShuttingDown()) {
+        LogClient("[Client] MainThread: shutdown requested before hook installation - aborting.");
+        return 0;
+    }
     bool ok = TruckRoad::DirectXHook::install();
     LogClient(std::string("[Client] DirectXHook::install result: ") + (ok ? "SUCCESS" : "FAILED"));
 
@@ -134,20 +189,37 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         DisableThreadLibraryCalls(hModule);
         SetUnhandledExceptionFilter(TruckRoadCrashHandler);
         LogClient("[Client] DllMain: DLL_PROCESS_ATTACH - Module loaded successfully (Crash Guard active)!");
-        CreateThread(nullptr, 0, MainThread, hModule, 0, nullptr);
+        g_injector_thread = CreateThread(nullptr, 0, MainThread, hModule, 0, nullptr);
+        if (!g_injector_thread) {
+            LogClient("[Client] DllMain: Failed to create the injector thread.");
+        }
         break;
     }
 
-    case DLL_PROCESS_DETACH:
+    case DLL_PROCESS_DETACH: {
+        (void)lpReserved;
+
+        // Tell the injector thread to stop. It checks the flag before every step that
+        // touches the code of this module.
+        TruckRoad::ClientRequestShutdown();
+
         LogClient("[Client] DllMain: DLL_PROCESS_DETACH - Unloading module");
         if (g_singleton_mutex) {
             CloseHandle(g_singleton_mutex);
             g_singleton_mutex = NULL;
         }
-        if (!lpReserved) {
-            TruckRoad::DirectXHook::uninstall();
-        }
+
+        // DllMain runs while the LOADER LOCK is held. Joining a thread here can deadlock
+        // the process (the joined thread may need the very same lock to finish its CRT or
+        // Winsock cleanup) and calling FreeLibrary from here is forbidden as well.
+        // Therefore only the loader-lock safe minimum is done here: the window procedure
+        // is restored and the hooks are disabled. The heavy teardown (stopping the network
+        // thread, joining it, shutting down the ImGui backends) lives in
+        // DirectXHook::uninstall() and has to be called BEFORE FreeLibrary() - never from
+        // inside DllMain.
+        TruckRoad::DirectXHook::detach_for_unload();
         break;
+    }
     }
     return TRUE;
 }
