@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.360000 , 0.340000 , 0.320000 }
+	reflection : 0.000000
+	shininess : 36.000000
+	specular : { 0.550000 , 0.500000 , 0.440000 }
+	texture : "texture_base" {
+		source : "/material/building/metal/generic_metal_04_difspec.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/building/metal/generic_metal_04_nrm.tobj"
+		sampler : default
+	}
+}

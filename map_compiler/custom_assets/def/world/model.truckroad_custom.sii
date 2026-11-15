@@ -1,0 +1,34 @@
+SiiNunit
+{
+
+model_def : model.tr_bridge_01
+{
+	model_desc: "/model/truckroad_custom/wood_log_bridge_36m.pmd"
+}
+
+model_def : model.tr_bridge_02
+{
+	model_desc: "/model/truckroad_custom/wood_truss_bridge_44m.pmd"
+}
+
+model_def : model.tr_bridge_03
+{
+	model_desc: "/model/truckroad_custom/wood_gorge_bridge_30m.pmd"
+}
+
+model_def : model.tr_trench_40
+{
+	model_desc: "/model/truckroad_custom/excavated_trench_segment.pmd"
+}
+
+model_def : model.tr_ramp_25m
+{
+	model_desc: "/model/truckroad_custom/excavated_ramp_25m.pmd"
+}
+
+model_def : model.tr_arrest_60
+{
+	model_desc: "/model/truckroad_custom/runaway_arrestor_bed.pmd"
+}
+
+}

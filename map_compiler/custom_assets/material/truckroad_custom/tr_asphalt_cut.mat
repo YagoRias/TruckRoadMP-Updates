@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.860000 , 0.860000 , 0.860000 }
+	reflection : 0.000000
+	shininess : 16.000000
+	specular : { 0.080000 , 0.080000 , 0.080000 }
+	texture : "texture_base" {
+		source : "/material/terrain/asphalt_old_01_fr.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/terrain/asphalt_old_01_fr_nrm.tobj"
+		sampler : default
+	}
+}

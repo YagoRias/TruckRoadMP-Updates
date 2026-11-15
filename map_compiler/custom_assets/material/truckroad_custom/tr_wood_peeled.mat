@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.920000 , 0.850000 , 0.740000 }
+	reflection : 0.000000
+	shininess : 14.000000
+	specular : { 0.070000 , 0.060000 , 0.050000 }
+	texture : "texture_base" {
+		source : "/material/nature/wood/log_no_bark_01_difspec.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/nature/wood/log_no_bark_01_nrm.tobj"
+		sampler : default
+	}
+}

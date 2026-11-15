@@ -26,13 +26,16 @@ if (fs.existsSync(envPath)) {
   }
 }
 
-let TOKEN = process.env.DISCORD_BOT_TOKEN || 'MTU2ODg1NDA5NjI5ODExOTMxOQ.GLHI93.i2rdJX-PeV9bkgs4xbplKbe-5CVHz8gDLrsRWA';
+// GÜVENLİK: Discord bot token'ı düz metin olarak KODDA bulunmaz.
+// Yalnızca .env dosyasından (veya ortam değişkeninden) okunur. Sabit bir
+// fallback değeri token'ı kaynak koda gömerek tüm kopyalarda sızdırıyordu.
+let TOKEN = process.env.DISCORD_BOT_TOKEN || '';
 if (!TOKEN) {
   const rootCfgPath = path.join(__dirname, '..', 'discord_bot', 'config.json');
   if (fs.existsSync(rootCfgPath)) {
     try {
       const cfg = JSON.parse(fs.readFileSync(rootCfgPath, 'utf-8'));
-      TOKEN = cfg.bot_token;
+      TOKEN = cfg.bot_token || '';
     } catch (e) {}
   }
 }

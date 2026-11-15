@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.920000 , 0.900000 , 0.860000 }
+	reflection : 0.000000
+	shininess : 14.000000
+	specular : { 0.080000 , 0.080000 , 0.080000 }
+	texture : "texture_base" {
+		source : "/material/building/stone/stones_15_02_difspec.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/building/stone/generic_stones_15_nrm.tobj"
+		sampler : default
+	}
+}

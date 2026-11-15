@@ -2,6 +2,31 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+// -----------------------------------------------------------------------------
+// Load .env BEFORE spawning the server.
+//
+// The server reads TRMP_REQUIRE_SESSION_TOKEN / TRMP_SESSION_TOKEN_GRACE_SECS /
+// TRMP_SERVER_KEY_FILE from its environment. The .env file must therefore be
+// loaded here, before the child process is created - otherwise the session
+// token would silently stay optional.
+// -----------------------------------------------------------------------------
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const match = trimmed.match(/^([\w.-]+)\s*=\s*(.*)$/);
+        if (!match) continue;
+        const key = match[1];
+        let val = (match[2] || '').trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+            val = val.slice(1, -1);
+        }
+        if (!process.env[key]) process.env[key] = val;
+    }
+}
+
 console.log(`[VDS RUNNER] Detected Node.js platform: ${process.platform}, architecture: ${process.arch}`);
 
 // Select binary based on host architecture (ARM64 vs x64)

@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.400000 , 0.400000 , 0.420000 }
+	reflection : 0.000000
+	shininess : 14.000000
+	specular : { 0.100000 , 0.100000 , 0.100000 }
+	texture : "texture_base" {
+		source : "/material/building/rubber/generic_rubber_01_difspec.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/building/rubber/generic_rubber_01_nrm.tobj"
+		sampler : default
+	}
+}

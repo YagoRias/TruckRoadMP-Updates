@@ -1,0 +1,112 @@
+{
+  "map_title": "TruckRoadMP: Karadeniz & Fjord Pass (C-D Heritage) - 20x20 Sectors (v4.0 SCS Standard)",
+  "grid_size": "20x20 (400 Sectors, 2400m x 2400m)",
+  "zero_dead_ends": true,
+  "cities": [
+    "Fjordhaven / Kuzeykent (North City & Industrial District)",
+    "Karadenizdere (South Valley Town)"
+  ],
+  "escape_ramps": [
+    "Escape_Ramp_Kacis_01_South",
+    "Escape_Ramp_Kacis_02_North"
+  ],
+  "tunnels": [
+    "Tunnel_Mountain_Pass_East",
+    "Tunnel_Highway_Fjord_SW"
+  ],
+  "wooden_bridges_count": 4,
+  "concrete_viaducts_count": 3,
+  "ncz_zones": [
+    {
+      "id": "NCZ_01_LARGE_HIGHWAY_PLAZA_AND_REPAIR",
+      "type": "LARGE_GAS_REST_REPAIR",
+      "scs_prefab": "25 + at_0j00c",
+      "x": -120.0,
+      "y": 760.0,
+      "z": 14.0,
+      "radius": 56.0,
+      "description": "Large 2x2 Highway Service Plaza (8 Diesel Pumps, Highway Restaurant, 2-Bay RepairShop_Large_Highway with Hydraulic Lift, 8 Angled Truck Rest Slots with 3D Euro Semi-Trucks)"
+    },
+    {
+      "id": "NCZ_02_NORTH_CITY_INDUSTRIAL_HUB_AND_REPAIR",
+      "type": "CITY_GAS_REST_REPAIR_DEPOTS",
+      "scs_prefab": "39",
+      "x": 480.0,
+      "y": 760.0,
+      "z": 10.0,
+      "radius": 140.0,
+      "description": "Fjordhaven / Kuzeykent City & Industrial District (35+ City Buildings, Trameri/Stokes/EuroGoodies Depots, Medium Fuel Station & Repair Shop)"
+    },
+    {
+      "id": "NCZ_03_SOUTH_TOWN_AND_SMALL_MOUNTAIN_STATION",
+      "type": "TOWN_GAS_REST_REPAIR",
+      "scs_prefab": "14 + 81",
+      "x": 60.0,
+      "y": -760.0,
+      "z": 8.0,
+      "radius": 95.0,
+      "description": "Karadenizdere South Valley Town + Small Mountain Gas Station, Yayla Cafe, and 1-Bay RepairShop_Small_Mountain"
+    },
+    {
+      "id": "NCZ_04_TIMBER_LOGGING_CAMP",
+      "type": "LOGGING_DEPOT_NCZ",
+      "scs_company": "tree_et",
+      "x": -540.0,
+      "y": -480.0,
+      "z": 30.0,
+      "radius": 38.0,
+      "description": "Drive-Through Mountain Timber Logging Camp & Loading Yard on Road_Dirt_Mountain_Pass"
+    },
+    {
+      "id": "NCZ_05_HIGHWAY_WEIGH_STATION",
+      "type": "WEIGH_STATION_POCKET",
+      "scs_prefab": "custom_weigh",
+      "x": 90.0,
+      "y": 725.0,
+      "z": 12.0,
+      "radius": 24.0,
+      "description": "Highway M1 Truck Weighbridge Scale & Inspection Booth"
+    },
+    {
+      "id": "NCZ_06_SUMMIT_SCENIC_VIEWPOINT",
+      "type": "VIEWPOINT_REST_POCKET",
+      "scs_prefab": "custom_viewpoint",
+      "x": 915.0,
+      "y": 340.0,
+      "z": 64.0,
+      "radius": 24.0,
+      "description": "Karadeniz & Fjord High-Alpine Summit Panoramic Viewpoint Overlook (Z=64m)"
+    }
+  ],
+  "layby_parking_pockets": [
+    "Layby_Parking_Pocket_01_Highway_SW",
+    "Layby_Parking_Pocket_02_Highway_CanyonView",
+    "Layby_Parking_Pocket_03_CD_North",
+    "Layby_Parking_Pocket_04_CD_SouthForest",
+    "Layby_Parking_Pocket_05_Switchbacks_Cliff",
+    "Layby_Parking_Pocket_06_DirtPass_Overlook",
+    "Layby_Parking_Pocket_07_Switchbacks_Alpine",
+    "Layby_Parking_Pocket_08_Town_Boulevard"
+  ],
+  "interconnected_roads_count": 18,
+  "interconnected_roads": [
+    "cd_road_north",
+    "cd_road",
+    "highway",
+    "highway_sw",
+    "switchbacks",
+    "switchbacks_ne",
+    "dirt_mountain",
+    "dirt_mountain_branch",
+    "street_town_main",
+    "street_town_cross_1",
+    "street_town_cross_2",
+    "street_industrial_conn",
+    "street_town_south_ring",
+    "street_north_foothills",
+    "street_valley_south",
+    "street_west_bypass",
+    "road_west_center",
+    "road_east_center"
+  ]
+}

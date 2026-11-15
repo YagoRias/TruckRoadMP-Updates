@@ -15,6 +15,7 @@
 #include <sstream>
 #include <iomanip>
 #include <chrono>
+#include <cwctype>
 
 #include "../client/include/session_shared.hpp"
 
@@ -30,7 +31,12 @@ struct LaunchConfig {
     std::wstring mode = L"auto"; // auto, suspend, attach
     std::wstring username = L"Trucker_01";
     uint64_t steamId = 76561198000000000ULL;
-    std::wstring sessionTicket = L"TRMP_DEV_TICKET";
+    // GÜVENLİK: Ticket artık komut satırından GELMİYOR. Normal yol, launcher'ın
+    // paylaşılan belleğe (`Local\TruckRoadMP_Session_SharedMem`) yazdığı ticket'dır.
+    // Bu alan yalnızca ESKİ launcher sürümleriyle geriye dönük uyumluluk için
+    // kullanılır ve varsayılan olarak BOŞTUR - hazır bir geliştirme ticket'ı
+    // üretmek kimlik doğrulamayı sessizce atlamaya yol açabilirdi.
+    std::wstring sessionTicket;
     std::wstring serverHost = L"olivia.hidencloud.com";
     uint16_t serverPort = 24699;
     bool enableVacBypassWarn = false;
@@ -61,14 +67,87 @@ static std::vector<std::wstring> GetHelperLogPaths() {
     return paths;
 }
 
+// GÜVENLİK: Log satırlarından kimlik bilgileri temizlenir.
+// Session ticket bir taşıyıcı (bearer) kimlik bilgisidir; log dosyaları
+// (AppData, Desktop, kurulum dizini) kullanıcı tarafından okunabilir ve
+// hata raporlarıyla birlikte paylaşılabilir. Redaksiyon TEK bir noktada
+// (HelperLog) uygulanır, böylece hiçbir çağrı yeri bunu atlayamaz.
+std::wstring RedactSecrets(const std::wstring& text) {
+    static const wchar_t* kPatterns[] = {
+        L"TRMP_TICKET_",
+        L"TRMP-V3-RUST-",
+        L"TRMP-V4-ED25519-",
+    };
+
+    std::wstring out = text;
+    for (const wchar_t* pattern : kPatterns) {
+        size_t pos = 0;
+        while ((pos = out.find(pattern, pos)) != std::wstring::npos) {
+            size_t end = pos;
+            while (end < out.size() &&
+                   (iswalnum(out[end]) || out[end] == L'_' || out[end] == L'-')) {
+                ++end;
+            }
+            out.replace(pos, end - pos, L"[REDACTED_TICKET]");
+            pos += 16;
+        }
+    }
+
+    // "-ticket <deger>" komut satırı argümanı
+    size_t pos = 0;
+    while ((pos = out.find(L"-ticket", pos)) != std::wstring::npos) {
+        size_t valueStart = pos + 7;
+        while (valueStart < out.size() && (out[valueStart] == L' ' || out[valueStart] == L'\t')) {
+            ++valueStart;
+        }
+        size_t valueEnd = valueStart;
+        while (valueEnd < out.size() && out[valueEnd] != L' ' && out[valueEnd] != L'\t' &&
+               out[valueEnd] != L'"' && out[valueEnd] != L'\r' && out[valueEnd] != L'\n') {
+            ++valueEnd;
+        }
+        if (valueEnd > valueStart) {
+            out.replace(valueStart, valueEnd - valueStart, L"[REDACTED_TICKET]");
+        }
+        pos = valueStart + 16;
+    }
+
+    // TRMP_AUTH_TICKET=<deger> ortam değişkeni biçimi
+    pos = 0;
+    while ((pos = out.find(L"TRMP_AUTH_TICKET", pos)) != std::wstring::npos) {
+        size_t valueStart = pos + 15;
+        while (valueStart < out.size() &&
+               (out[valueStart] == L' ' || out[valueStart] == L'\t' || out[valueStart] == L'=' ||
+                out[valueStart] == L':' || out[valueStart] == L'"' || out[valueStart] == L'\'')) {
+            ++valueStart;
+        }
+        size_t valueEnd = valueStart;
+        while (valueEnd < out.size() && out[valueEnd] != L' ' && out[valueEnd] != L'\t' &&
+               out[valueEnd] != L'"' && out[valueEnd] != L'\'' && out[valueEnd] != L',' &&
+               out[valueEnd] != L'\r' && out[valueEnd] != L'\n') {
+            ++valueEnd;
+        }
+        if (valueEnd > valueStart) {
+            out.replace(valueStart, valueEnd - valueStart, L"[REDACTED_TICKET]");
+        }
+        pos = valueStart + 16;
+    }
+
+    return out;
+}
+
 void HelperLog(const std::wstring& msg) {
     auto now = std::chrono::system_clock::now();
     std::time_t tt = std::chrono::system_clock::to_time_t(now);
     char timeBuf[32] = { 0 };
-    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
+    // std::localtime returns a pointer to a SHARED static buffer -> it is not thread
+    // safe. localtime_s writes into a caller owned buffer.
+    struct tm localTime = {};
+    if (localtime_s(&localTime, &tt) == 0) {
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", &localTime);
+    }
 
     std::wstringstream wss;
-    wss << L"[" << timeBuf << L"] " << msg;
+    wss << L"[" << timeBuf << L"] " << RedactSecrets(msg);
     std::wstring line = wss.str();
 
     std::wcout << line << std::endl;
@@ -229,34 +308,166 @@ std::wstring FindClientDllPath() {
     return L"";
 }
 
-// Setup Shared Memory for session ticket transmission
+// Reads the session ticket from STDIN.
+//
+// GÜVENLİK: Ticket'ın komut satırında veya ortam değişkeninde taşınması
+// güvenli değildir (her ikisi de diğer süreçler tarafından okunabilir). Launcher,
+// ticket'ı bu boruya yazar ve boruyu kapatır - boru yalnızca launcher ile
+// gamehelper arasında paylaşılır.
+//
+// Boru 5 saniye içinde veri gelmezse vazgeçilir (bloklanmadan kaçın), böylece
+// gamehelper asla sonsuza kadar beklemez.
+std::wstring ReadTicketFromStdin(DWORD timeoutMs) {
+    HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
+    if (!hIn || hIn == INVALID_HANDLE_VALUE) {
+        return L"";
+    }
+
+    std::string out;
+    DWORD deadline = GetTickCount() + timeoutMs;
+
+    for (;;) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(hIn, NULL, 0, NULL, &avail, NULL)) {
+            // Boru değil (konsol / dosya) ya da yazan taraf kapattı (EOF).
+            DWORD err = GetLastError();
+            if (err == ERROR_BROKEN_PIPE) {
+                break;
+            }
+            // Konsol girdisi: tek seferlik okuma dene.
+            char chunk[512];
+            DWORD read = 0;
+            if (!ReadFile(hIn, chunk, sizeof(chunk), &read, NULL) || read == 0) {
+                break;
+            }
+            out.append(chunk, read);
+            break;
+        }
+
+        if (avail > 0) {
+            char chunk[512];
+            DWORD toRead = (avail < sizeof(chunk)) ? avail : (DWORD)sizeof(chunk);
+            DWORD read = 0;
+            if (!ReadFile(hIn, chunk, toRead, &read, NULL) || read == 0) {
+                break;
+            }
+            out.append(chunk, read);
+            if (out.size() > 4096) {
+                break;
+            }
+            continue;
+        }
+
+        if (GetTickCount() >= deadline) {
+            HelperLog(L"[Ticket] STDIN borusundan zaman aşımı - ticket alınamadı.");
+            break;
+        }
+        Sleep(10);
+    }
+
+    // Sondaki bosluk / satir sonu karakterlerini kirp.
+    while (!out.empty() && (out.back() == '\r' || out.back() == '\n' || out.back() == ' ' || out.back() == '\t')) {
+        out.pop_back();
+    }
+    size_t start = 0;
+    while (start < out.size() && (out[start] == ' ' || out[start] == '\t')) {
+        start += 1;
+    }
+
+    if (out.size() <= start) {
+        return L"";
+    }
+    return std::wstring(out.begin() + start, out.end());
+}
+
+// Setup Shared Memory for session ticket transmission.
+//
+// GÜVENLİK: Ticket artık komut satırından GELMİYOR. Launcher, ticket'ı doğrudan
+// `Local\TruckRoadMP_Session_SharedMem` eşlemesine yazar (bkz.
+// launcher-rust/src/game.rs -> publish_session_shared_mem) ve burada sadece
+// okunur. Bu yüzden:
+//   * eşleme ÖNCE açılır (CreateFileMappingW değil OpenFileMappingW) - eşleme
+//     zaten launcher tarafından oluşturulmuştur,
+//   * `ZeroMemory` ÇAĞRILMAZ: bu, launcher'ın yazdığı ticket'ı silerdi.
+//
+// Launcher paylaşılan belleği yazamazsa (ör. eski launcher sürümü), gamehelper
+// komut satırındaki `-ticket` değerine DÜŞER - bu, geriye dönük uyumluluk
+// içindir ve eski sürümlerde de çalışmayı sağlar.
 HANDLE SetupSharedSession(const LaunchConfig& cfg) {
-    HANDLE hMap = CreateFileMappingW(
-        INVALID_HANDLE_VALUE,
-        NULL,
-        PAGE_READWRITE,
-        0,
-        sizeof(TruckRoadSharedSession),
-        TRMP_SHARED_MEM_NAME
-    );
+    HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, TRMP_SHARED_MEM_NAME);
+    bool launcherProvided = (hMap != NULL);
 
     if (!hMap) {
-        HelperLog(L"[SharedMem Error] CreateFileMappingW failed. Error: " + std::to_wstring(GetLastError()));
-        return NULL;
+        // Geriye dönük uyumluluk: launcher paylaşılan belleği yazmadıysa
+        // (eski launcher sürümü) eşlemeyi kendimiz oluştururuz.
+        hMap = CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            NULL,
+            PAGE_READWRITE,
+            0,
+            sizeof(TruckRoadSharedSession),
+            TRMP_SHARED_MEM_NAME
+        );
+        if (!hMap) {
+            HelperLog(L"[SharedMem Error] CreateFileMappingW failed. Error: " + std::to_wstring(GetLastError()));
+            return NULL;
+        }
     }
 
     auto* pData = (TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TruckRoadSharedSession));
     if (pData) {
-        ZeroMemory(pData, sizeof(TruckRoadSharedSession));
-        pData->magic = TRMP_MAGIC;
-        pData->version = 2;
-        pData->steam_id = cfg.steamId;
-        pData->server_port = cfg.serverPort;
-        pData->flags = 5; // active | rust_verified
+        // "launcherProvided" sadece eşlemenin VAR olduğunu anlatır. İçinde gerçek
+        // bir ticket olup olmadığı ayrıca kontrol edilir: aksi halde eski bir
+        // eşleme (launcher olmadan çalışan oyun gibi) sessizce boş ticket ile
+        // doldurulur ve kimlik doğrulama sunucuda başarısız olur.
+        bool hasTicket = (pData->magic == TRMP_MAGIC && pData->session_ticket[0] != '\0');
 
-        WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
-        WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
-        WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
+        if (launcherProvided) {
+            // Launcher alanları doldurdu - SADECE eksik alanları tamamla, mevcut
+            // ticket'a DOKUNMA.
+            if (pData->magic != TRMP_MAGIC) {
+                pData->magic = TRMP_MAGIC;
+                pData->version = 2;
+            }
+            if (pData->username[0] == L'\0') {
+                WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
+            }
+            if (pData->server_host[0] == L'\0') {
+                WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
+            }
+            if (pData->steam_id == 0) {
+                pData->steam_id = cfg.steamId;
+            }
+            if (pData->server_port == 0) {
+                pData->server_port = cfg.serverPort;
+            }
+            pData->flags |= 5; // active | rust_verified
+            if (hasTicket) {
+                HelperLog(L"[SharedMem] Session data provided by launcher (shared memory).");
+            } else {
+                // Eşleme var ama ticket yok - eski launcher yolu (komut satırı /
+                // ortam değişkeni) denenir.
+                if (!cfg.sessionTicket.empty()) {
+                    WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
+                    HelperLog(L"[SharedMem] Ticket, eski launcher kanalindan alindi (legacy).");
+                } else {
+                    HelperLog(L"[SharedMem Warning] Hicbir kanaldan ticket alinamadi - oyun kimlik dogrulamadan baglanacak.");
+                }
+            }
+        } else {
+            // Geriye dönük uyumluluk yolu: launcher paylaşılan belleği yazmadı.
+            ZeroMemory(pData, sizeof(TruckRoadSharedSession));
+            pData->magic = TRMP_MAGIC;
+            pData->version = 2;
+            pData->steam_id = cfg.steamId;
+            pData->server_port = cfg.serverPort;
+            pData->flags = 5; // active | rust_verified
+
+            WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
+            WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
+            WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
+            HelperLog(L"[SharedMem] Session data written by gamehelper (legacy fallback).");
+        }
 
         // Also duplicate to Local\TruckRoadMP_LaunchConfig
         HANDLE hMapConfig = CreateFileMappingW(
@@ -549,6 +760,7 @@ int wmain(int argc, wchar_t* argv[]) {
     EnableDebugPrivilege();
 
     LaunchConfig cfg;
+    bool readTicketFromStdin = false;
 
     // Parse CLI arguments
     for (int i = 1; i < argc; ++i) {
@@ -566,11 +778,45 @@ int wmain(int argc, wchar_t* argv[]) {
         } else if (arg == L"-steamid" && i + 1 < argc) {
             cfg.steamId = _wcstoui64(argv[++i], NULL, 10);
         } else if (arg == L"-ticket" && i + 1 < argc) {
+            // LEGACY: eski launcher sürümleri ticket'ı komut satırından geçiyordu.
+            // Komut satırı herhangi bir yerel süreç tarafından okunabildiği için
+            // bu yol artık ÖNERİLMEZ - yeni launcher'lar ticket'ı paylaşılan
+            // belleğe yazar. Buradaki destek sadece geriye dönük uyumluluktur.
             cfg.sessionTicket = argv[++i];
+            HelperLog(L"[Legacy] -ticket komut satiri argumani kullanildi (geriye donuk uyumluluk).");
+        } else if (arg == L"-ticket-stdin") {
+            // Ticket, STDIN borusu üzerinden okunacak (güvenli kanal).
+            readTicketFromStdin = true;
         } else if (arg == L"-server" && i + 1 < argc) {
             cfg.serverHost = argv[++i];
         } else if (arg == L"-port" && i + 1 < argc) {
             cfg.serverPort = static_cast<uint16_t>(_wtoi(argv[++i]));
+        }
+    }
+
+    // LEGACY: eski launcher sürümleri ticket'ı `TRMP_AUTH_TICKET` ortam değişkeni
+    // ile de geçiriyordu. Alt süreçlerin ortam blokları `NtQueryInformationProcess`
+    // ile okunabildiği için bu kanal de kapatıldı; yeni launcher'lar bu değişkeni
+    // HİÇ ayarlamaz. Yalnızca eski launcher ikilileriyle uyumluluk için okunur.
+    if (cfg.sessionTicket.empty()) {
+        wchar_t envTicket[256] = { 0 };
+        DWORD envLen = GetEnvironmentVariableW(L"TRMP_AUTH_TICKET", envTicket, 256);
+        if (envLen > 0 && envLen < 256) {
+            cfg.sessionTicket = envTicket;
+            HelperLog(L"[Legacy] TRMP_AUTH_TICKET ortam degiskeni kullanildi (geriye donuk uyumluluk).");
+        }
+    }
+
+    // Ticket, launcher tarafından STDIN borusu üzerinden gönderiliyorsa burada al.
+    // Boru yalnızca launcher ile gamehelper arasında paylaşılır - komut satırı
+    // ve ortam değişkeni gibi diğer süreçlerin okuyabildiği kanallar değildir.
+    if (readTicketFromStdin && cfg.sessionTicket.empty()) {
+        std::wstring fromStdin = ReadTicketFromStdin(5000);
+        if (!fromStdin.empty()) {
+            cfg.sessionTicket = fromStdin;
+            HelperLog(L"[Ticket] Ticket STDIN borusundan alindi.");
+        } else {
+            HelperLog(L"[Ticket] STDIN borusundan ticket alinamadi.");
         }
     }
 

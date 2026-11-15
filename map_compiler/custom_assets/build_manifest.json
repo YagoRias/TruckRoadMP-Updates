@@ -1,0 +1,266 @@
+{
+  "sii_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\def\\world\\model.truckroad_custom.sii",
+  "materials_count": 18,
+  "assets": [
+    {
+      "slug": "wood_log_bridge_36m",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmc",
+      "pmd_bytes": 481,
+      "pmg_bytes": 5329456,
+      "pmc_bytes": 588,
+      "materials": [
+        "/material/truckroad_custom/tr_stone_masonry.mat",
+        "/material/truckroad_custom/tr_wood_peeled.mat",
+        "/material/truckroad_custom/tr_wood_logs.mat",
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_wood_planks.mat",
+        "/material/truckroad_custom/tr_coll_wood.mat"
+      ],
+      "vis_pieces": 6,
+      "vis_verts": 94914,
+      "vis_tris": 62644,
+      "coll_pieces": 1,
+      "coll_verts": 455,
+      "coll_tris": 744,
+      "pmc_shapes": 8,
+      "pmc_meshes": 0,
+      "ets2_bb_min": [
+        -6.11,
+        -11.015,
+        -18.472
+      ],
+      "ets2_bb_max": [
+        6.034,
+        1.18,
+        18.477
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_log_bridge_36m_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_log_bridge_36m_detail.png"
+      ],
+      "unit": "model.tr_bridge_01"
+    },
+    {
+      "slug": "wood_truss_bridge_44m",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmc",
+      "pmd_bytes": 481,
+      "pmg_bytes": 5168864,
+      "pmc_bytes": 460,
+      "materials": [
+        "/material/truckroad_custom/tr_stone_masonry.mat",
+        "/material/truckroad_custom/tr_wood_peeled.mat",
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_wood_planks.mat",
+        "/material/truckroad_custom/tr_wood_logs.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_coll_wood.mat"
+      ],
+      "vis_pieces": 6,
+      "vis_verts": 92418,
+      "vis_tris": 56940,
+      "coll_pieces": 1,
+      "coll_verts": 543,
+      "coll_tris": 904,
+      "pmc_shapes": 6,
+      "pmc_meshes": 0,
+      "ets2_bb_min": [
+        -6.713,
+        -12.019,
+        -22.521
+      ],
+      "ets2_bb_max": [
+        6.651,
+        6.81,
+        22.524
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_truss_bridge_44m_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_truss_bridge_44m_portal.png"
+      ],
+      "unit": "model.tr_bridge_02"
+    },
+    {
+      "slug": "wood_gorge_bridge_30m",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmc",
+      "pmd_bytes": 429,
+      "pmg_bytes": 5513764,
+      "pmc_bytes": 520,
+      "materials": [
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_wood_logs.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_wood_peeled.mat",
+        "/material/truckroad_custom/tr_wood_planks.mat",
+        "/material/truckroad_custom/tr_coll_wood.mat"
+      ],
+      "vis_pieces": 5,
+      "vis_verts": 96022,
+      "vis_tris": 84204,
+      "coll_pieces": 1,
+      "coll_verts": 389,
+      "coll_tris": 624,
+      "pmc_shapes": 7,
+      "pmc_meshes": 0,
+      "ets2_bb_min": [
+        -6.274,
+        -12.022,
+        -15.441
+      ],
+      "ets2_bb_max": [
+        6.274,
+        1.05,
+        15.427
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_gorge_bridge_30m_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_gorge_bridge_30m_crib.png"
+      ],
+      "unit": "model.tr_bridge_03"
+    },
+    {
+      "slug": "excavated_trench_segment",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmc",
+      "pmd_bytes": 389,
+      "pmg_bytes": 1079740,
+      "pmc_bytes": 400,
+      "materials": [
+        "/material/truckroad_custom/tr_dirt_excavated.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_asphalt_cut.mat",
+        "/material/truckroad_custom/tr_coll_road_dirt.mat"
+      ],
+      "vis_pieces": 4,
+      "vis_verts": 19169,
+      "vis_tris": 11704,
+      "coll_pieces": 1,
+      "coll_verts": 323,
+      "coll_tris": 504,
+      "pmc_shapes": 5,
+      "pmc_meshes": 0,
+      "ets2_bb_min": [
+        -7.25,
+        -0.75,
+        -20.091
+      ],
+      "ets2_bb_max": [
+        7.25,
+        0.962,
+        20.09
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_trench_segment_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_trench_segment_curb.png"
+      ],
+      "unit": "model.tr_trench_40"
+    },
+    {
+      "slug": "excavated_ramp_25m",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmc",
+      "pmd_bytes": 443,
+      "pmg_bytes": 486648,
+      "pmc_bytes": 508,
+      "materials": [
+        "/material/truckroad_custom/tr_gravel_arrestor.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_asphalt_cut.mat",
+        "/material/truckroad_custom/tr_dirt_excavated.mat",
+        "/material/truckroad_custom/tr_coll_road_dirt.mat"
+      ],
+      "vis_pieces": 5,
+      "vis_verts": 8235,
+      "vis_tris": 5888,
+      "coll_pieces": 1,
+      "coll_verts": 587,
+      "coll_tris": 984,
+      "pmc_shapes": 4,
+      "pmc_meshes": 1,
+      "ets2_bb_min": [
+        -7.02,
+        -0.75,
+        -12.51
+      ],
+      "ets2_bb_max": [
+        7.02,
+        0.781,
+        12.511
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_ramp_25m_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_ramp_25m_side.png"
+      ],
+      "unit": "model.tr_ramp_25m"
+    },
+    {
+      "slug": "runaway_arrestor_bed",
+      "pmd_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmd",
+      "pmg_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmg",
+      "pmc_path": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmc",
+      "pmd_bytes": 697,
+      "pmg_bytes": 1846900,
+      "pmc_bytes": 404,
+      "materials": [
+        "/material/truckroad_custom/tr_asphalt_cut.mat",
+        "/material/truckroad_custom/tr_gravel_arrestor.mat",
+        "/material/truckroad_custom/tr_concrete_curb.mat",
+        "/material/truckroad_custom/tr_chevron_stripe.mat",
+        "/material/truckroad_custom/tr_metal_iron.mat",
+        "/material/truckroad_custom/tr_tire_rubber.mat",
+        "/material/truckroad_custom/tr_wood_peeled.mat",
+        "/material/truckroad_custom/tr_wood_dark.mat",
+        "/material/truckroad_custom/tr_dirt_excavated.mat",
+        "/material/truckroad_custom/tr_coll_gravel.mat",
+        "/material/truckroad_custom/tr_coll_concrete.mat"
+      ],
+      "vis_pieces": 9,
+      "vis_verts": 32761,
+      "vis_tris": 34564,
+      "coll_pieces": 2,
+      "coll_verts": 711,
+      "coll_tris": 1156,
+      "pmc_shapes": 5,
+      "pmc_meshes": 0,
+      "ets2_bb_min": [
+        -5.0,
+        -0.45,
+        -30.0
+      ],
+      "ets2_bb_max": [
+        5.0,
+        2.244,
+        30.0
+      ],
+      "previews": [
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\runaway_arrestor_bed_hero.png",
+        "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\runaway_arrestor_bed_tirewall.png"
+      ],
+      "unit": "model.tr_arrest_60"
+    }
+  ],
+  "previews": [
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_log_bridge_36m_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_log_bridge_36m_detail.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_truss_bridge_44m_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_truss_bridge_44m_portal.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_gorge_bridge_30m_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\wood_gorge_bridge_30m_crib.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_trench_segment_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_trench_segment_curb.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_ramp_25m_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\excavated_ramp_25m_side.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\runaway_arrestor_bed_hero.png",
+    "D:\\TruckRoadMP\\map_compiler\\custom_assets\\previews\\runaway_arrestor_bed_tirewall.png"
+  ]
+}

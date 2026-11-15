@@ -1,0 +1,189 @@
+{
+  "base_roundtrip_passed": 29,
+  "sii_units": 6,
+  "mats_verified": 18,
+  "tobjs_verified_in_base": {
+    "/material/terrain/asphalt_old_01_fr.tobj": "base.scs",
+    "/material/terrain/asphalt_old_01_fr_nrm.tobj": "base.scs",
+    "/material/sign/flag/stripes_01.tobj": "base_share.scs",
+    "/material/tiled/concrete/generic_concrete_02_difspec.tobj": "base.scs",
+    "/material/tiled/concrete/generic_concrete_02_nrm.tobj": "base.scs",
+    "/material/ground/ground/construction_chalky_soil_excavator_marks_01_stones_01_difspec.tobj": "base_share.scs",
+    "/material/ground/ground/construction_chalky_soil_excavator_marks_01_stones_01_nrm.tobj": "base_share.scs",
+    "/material/ground/ground/generic_chalky_soil_dry_gravel_01_01_difspec.tobj": "base_share.scs",
+    "/material/ground/ground/generic_chalky_soil_dry_gravel_01_01_nrm.tobj": "base_share.scs",
+    "/material/building/metal/generic_metal_04_difspec.tobj": "base_share.scs",
+    "/material/building/metal/generic_metal_04_nrm.tobj": "base_share.scs",
+    "/material/building/stone/stones_15_02_difspec.tobj": "base_share.scs",
+    "/material/building/stone/generic_stones_15_nrm.tobj": "base_share.scs",
+    "/material/building/rubber/generic_rubber_01_difspec.tobj": "base_share.scs",
+    "/material/building/rubber/generic_rubber_01_nrm.tobj": "base_share.scs",
+    "/material/building/wood/generic_wood_02_difspec.tobj": "base_share.scs",
+    "/material/building/wood/generic_wood_02_nrm.tobj": "base_share.scs",
+    "/material/nature/wood/pine_bark_01_damaged_difspec.tobj": "base_share.scs",
+    "/material/nature/wood/pine_bark_01_damaged_nrm.tobj": "base_share.scs",
+    "/material/nature/wood/log_no_bark_01_difspec.tobj": "base_share.scs",
+    "/material/nature/wood/log_no_bark_01_nrm.tobj": "base_share.scs",
+    "/material/building/wood/wood_06_03_difspec.tobj": "base_share.scs",
+    "/material/building/wood/generic_wood_06_nrm.tobj": "base_share.scs"
+  },
+  "missing_tobjs": [],
+  "assets": [
+    {
+      "unit": "model.tr_arrest_60",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\runaway_arrestor_bed.pmc",
+      "vis_verts": 32761,
+      "vis_tris": 34564,
+      "coll_verts": 711,
+      "coll_tris": 1156,
+      "pmc_shapes": 5,
+      "pmc_meshes": 0,
+      "bb_min": [
+        -5.0,
+        -0.45,
+        -30.0
+      ],
+      "bb_max": [
+        5.0,
+        2.244,
+        30.0
+      ],
+      "drive_coll_y": [
+        -0.085,
+        -0.0
+      ]
+    },
+    {
+      "unit": "model.tr_bridge_01",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_log_bridge_36m.pmc",
+      "vis_verts": 94914,
+      "vis_tris": 62644,
+      "coll_verts": 455,
+      "coll_tris": 744,
+      "pmc_shapes": 8,
+      "pmc_meshes": 0,
+      "bb_min": [
+        -6.11,
+        -11.015,
+        -18.472
+      ],
+      "bb_max": [
+        6.034,
+        1.18,
+        18.477
+      ],
+      "drive_coll_y": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "unit": "model.tr_bridge_02",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_truss_bridge_44m.pmc",
+      "vis_verts": 92418,
+      "vis_tris": 56940,
+      "coll_verts": 543,
+      "coll_tris": 904,
+      "pmc_shapes": 6,
+      "pmc_meshes": 0,
+      "bb_min": [
+        -6.713,
+        -12.019,
+        -22.521
+      ],
+      "bb_max": [
+        6.651,
+        6.81,
+        22.524
+      ],
+      "drive_coll_y": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "unit": "model.tr_bridge_03",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\wood_gorge_bridge_30m.pmc",
+      "vis_verts": 96022,
+      "vis_tris": 84204,
+      "coll_verts": 389,
+      "coll_tris": 624,
+      "pmc_shapes": 7,
+      "pmc_meshes": 0,
+      "bb_min": [
+        -6.274,
+        -12.022,
+        -15.441
+      ],
+      "bb_max": [
+        6.274,
+        1.05,
+        15.427
+      ],
+      "drive_coll_y": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "unit": "model.tr_ramp_25m",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_ramp_25m.pmc",
+      "vis_verts": 8235,
+      "vis_tris": 5888,
+      "coll_verts": 587,
+      "coll_tris": 984,
+      "pmc_shapes": 4,
+      "pmc_meshes": 1,
+      "bb_min": [
+        -7.02,
+        -0.75,
+        -12.51
+      ],
+      "bb_max": [
+        7.02,
+        0.781,
+        12.511
+      ],
+      "drive_coll_y": [
+        -0.4,
+        -0.0
+      ]
+    },
+    {
+      "unit": "model.tr_trench_40",
+      "pmd": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmd",
+      "pmg": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmg",
+      "pmc": "D:\\TruckRoadMP\\map_compiler\\custom_assets\\model\\truckroad_custom\\excavated_trench_segment.pmc",
+      "vis_verts": 19169,
+      "vis_tris": 11704,
+      "coll_verts": 323,
+      "coll_tris": 504,
+      "pmc_shapes": 5,
+      "pmc_meshes": 0,
+      "bb_min": [
+        -7.25,
+        -0.75,
+        -20.091
+      ],
+      "bb_max": [
+        7.25,
+        0.962,
+        20.09
+      ],
+      "drive_coll_y": [
+        -0.4,
+        -0.4
+      ]
+    }
+  ]
+}

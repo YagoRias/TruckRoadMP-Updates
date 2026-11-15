@@ -1,0 +1,15 @@
+effect : "eut2.dif.spec.tsnmapuv.rfx" {
+	additional_ambient : 0.000000
+	diffuse : { 0.950000 , 0.900000 , 0.820000 }
+	reflection : 0.000000
+	shininess : 8.000000
+	specular : { 0.030000 , 0.030000 , 0.030000 }
+	texture : "texture_base" {
+		source : "/material/ground/ground/construction_chalky_soil_excavator_marks_01_stones_01_difspec.tobj"
+		sampler : default
+	}
+	texture : "texture_nmap" {
+		source : "/material/ground/ground/construction_chalky_soil_excavator_marks_01_stones_01_nrm.tobj"
+		sampler : default
+	}
+}
