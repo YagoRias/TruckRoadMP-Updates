@@ -27,6 +27,30 @@ PKT_DESPAWN = 0x07
 PKT_CHAT = 0x08
 PKT_DISCONNECT = 0x09
 PKT_VOICE = 0x0A
+PKT_WORLD_STATE = 0x0C
+
+# ── Oturum tokenı (client/include/net_client.hpp) ───────────────────────────
+# Sunucu 26 baytlık ayrı bir çerçeveyle token verir:
+#     magic(4) | version(1) | kind(1) | player_id(4) | token(16)
+# İstemci her paketin SONUNA 21 bayt yankı ekler:
+#     magic(4) | version(1) | token(16)
+SESSION_TOKEN_MAGIC = 0x54524D53      # "TRMS"
+SESSION_TOKEN_VERSION = 0x01
+SESSION_TOKEN_LEN = 16
+SESSION_TOKEN_ECHO_LEN = 21
+SESSION_TOKEN_GRANT_LEN = 26
+
+# HandshakeStatus (shared/src/packet.rs)
+HS_STATUS = {
+    0: "OK",
+    1: "VERSION_MISMATCH",
+    2: "SERVER_FULL",
+    3: "BANNED",
+    4: "INVALID_NAME",
+    5: "INVALID_TICKET",
+    6: "STEAM_MISMATCH",
+    7: "ACCOUNT_HIJACK_BLOCKED",
+}
 
 FLAG_LIGHTS_BEAM_LOW  = 1 << 3
 FLAG_LIGHTS_BRAKE     = 1 << 6
@@ -56,6 +80,8 @@ class TestBot:
         self.target_pos = None
         self.target_heading = 0.0
         self.mirror_mode = False
+        self.session_token = None
+        self.has_session_token = False
 
     def start(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -64,23 +90,49 @@ class TestBot:
         
         print(f"[*] Connecting to TruckRoadMP server at {self.host}:{self.port} as '{self.name}'...")
         
-        # Send Handshake Request: <I (magic), B (type=1), H (ver=1), Q (steam_id), 32s (name)
-        req = struct.pack('<IBHQ32s', MAGIC, PKT_HANDSHAKE_REQ, 1, self.steam_id, self.name.encode('utf-8'))
+        # ── Handshake Request (TRMP-V4) ──────────────────────────────────────
+        # <I (magic), B (type=1), H (version), Q (steam_id), 32s (name),
+        # 128s (session_ticket)   = 175 bayt
+        #
+        # V1 istemcisi 47 baytlık istek gönderiyordu; sunucu V4 bekliyor ve
+        # eksik alanı NO_SESSION olarak reddediyordu.
+        ticket = (getattr(self, 'ticket', '') or '').encode('utf-8')[:127]
+        ticket = ticket + b'\x00' * (128 - len(ticket))
+        name = self.name.encode('utf-8')[:31]
+        name = name + b'\x00' * (32 - len(name))
+        req = struct.pack('<IBHQ32s128s', MAGIC, PKT_HANDSHAKE_REQ, 1,
+                          self.steam_id, name, ticket)
         self.sock.sendto(req, (self.host, self.port))
-        
-        # Wait for Handshake Response: <I (magic), B (type=2), B (status), I (assigned_id), B (tick_rate), H (aoi_radius), 48s (server_name)
+
+        # ── Handshake Response (TRMP-V4) ────────────────────────────────────
+        # <I (magic), B (type=2), B (status), I (assigned_id), B (tick_rate),
+        #  H (aoi_radius), 48s (server_name)   = 61 bayt
+        #
+        # Eski cozumleme 'H' ile tick_rate'i okuyordu (dogru olan 'B') ve
+        # 59 baytlik tamponu 62 baytlik bir kaydi acmaya calisiyordu.
         try:
             data, _ = self.sock.recvfrom(2048)
-            if len(data) >= 13:
-                magic, ptype, status, assigned_id, tick_rate, aoi_radius, server_name = struct.unpack('<IBBIH48s', data[:59])
+            if len(data) >= 61:
+                magic, ptype, status, assigned_id, tick_rate, aoi_radius, server_name = \
+                    struct.unpack_from('<IBBIBH48s', data, 0)
                 if magic == MAGIC and ptype == PKT_HANDSHAKE_RESP:
                     self.player_id = assigned_id
                     s_name = server_name.decode('utf-8', errors='ignore').strip('\x00')
-                    print(f"[+] Connected successfully! Server: '{s_name}', Assigned Player ID: #{self.player_id}, Status: {status}")
+                    if status == 0:
+                        print(f"[+] Connected successfully! Server: '{s_name}', "
+                              f"Assigned Player ID: #{self.player_id}, "
+                              f"tick: {tick_rate} Hz, AOI: {aoi_radius} m")
+                    else:
+                        print(f"[!] Handshake REJECTED (status={status} - "
+                              f"{HS_STATUS.get(status, 'unknown')})")
+                        self.running = False
+            else:
+                print(f"[!] Handshake response too short ({len(data)} bytes, 61 expected)")
         except socket.timeout:
-            print(f"[!] Server handshake timeout! Operating in autonomous simulation mode (Player ID: #{self.player_id})")
+            print("[!] Server handshake timeout! (sunucu yanit vermiyor - "
+                  "ticket'siz baglanti 10 sn sonra reddedilir)")
         except Exception as e:
-            print(f"[!] Handshake warning: {e}. Continuing with simulation...")
+            print(f"[!] Handshake warning: {e}")
             
         self.sock.settimeout(0.1)
         
@@ -96,6 +148,22 @@ class TestBot:
         time.sleep(0.5)
         self.send_chat(1, "Selam! Test arkadasiniz [BOT] konvoy icin sunucuya baglandi.")
 
+    def send_raw(self, payload):
+        """Paketi gonderir; oturum tokeni varsa sonuna 21 bayt yanki ekler.
+
+        Bu yanki olmadan sunucu (TRMP_REQUIRE_SESSION_TOKEN=1) "NO_SESSION"
+        diye paketleri dusurur: oturum kaynak adresine baglanir ve token
+        yankisi o adresi kanitlar.
+        """
+        if getattr(self, 'has_session_token', False):
+            frame = bytearray(payload)
+            frame += struct.pack('<I', SESSION_TOKEN_MAGIC)
+            frame += bytes([SESSION_TOKEN_VERSION])
+            frame += self.session_token
+            assert len(frame) == len(payload) + SESSION_TOKEN_ECHO_LEN
+            payload = bytes(frame)
+        self.sock.sendto(payload, (self.host, self.port))
+
     def _recv_loop(self):
         while self.running:
             try:
@@ -103,6 +171,19 @@ class TestBot:
                 if len(data) < 5:
                     continue
                 magic, ptype = struct.unpack_from('<IB', data, 0)
+
+                # ── Oturum tokenı çerçevesi (TRMS) ──────────────────────────
+                # Sunucu token'i 26 baytlık ayrı bir paketle verir; client
+                # bundan sonra her paketin sonuna 21 bayt yankı ekler.
+                if magic == SESSION_TOKEN_MAGIC and len(data) >= SESSION_TOKEN_GRANT_LEN:
+                    if (data[4] == SESSION_TOKEN_VERSION and data[5] == 0x01):
+                        granted_for = struct.unpack_from('<I', data, 6)[0]
+                        if granted_for == self.player_id:
+                            self.session_token = data[10:10 + SESSION_TOKEN_LEN]
+                            self.has_session_token = True
+                            print(f"[+] Oturum tokeni alindi ({self.session_token.hex()})")
+                    continue
+
                 if magic != MAGIC:
                     continue
                 
@@ -110,7 +191,7 @@ class TestBot:
                     # Echo Pong: <I (magic), B (type=4), I (sequence), Q (timestamp_ms)
                     _, _, p_seq, p_time = struct.unpack_from('<IBIQ', data, 0)
                     pong = struct.pack('<IBIQ', MAGIC, PKT_PONG, p_seq, p_time)
-                    self.sock.sendto(pong, (self.host, self.port))
+                    self.send_raw(pong)
                     
                 elif ptype == PKT_CHAT:
                     # <I (magic), B (type=8), B (channel), I (sender_id), 24s (sender_name), 128s (message)
@@ -128,13 +209,21 @@ class TestBot:
                                 self.send_chat(ch, f"Aleykum selam @{sender}, konvoydayim! Takip mesafesindeyim.")
                                 
                 elif ptype == PKT_SYNC:
-                    # Remote player sync
-                    if len(data) >= struct.calcsize('<IBIIIdddfffffI16s'):
-                        _, _, p_id, _, _, px, py, pz, hdg, _, _, spd, _, flg, _ = struct.unpack_from('<IBIIIdddfffffI16s', data, 0)
+                    # Uzak oyuncunun senkron paketi (121 bayt, V4).
+                    if len(data) >= 121:
+                        (_, _, p_id, _, _, px, py, pz, hdg, _pitch, _roll, spd,
+                         _steer, _flags, _model, _wheel, trl_yaw, _trl_pitch,
+                         tpx, tpy, tpz, _lights) = struct.unpack_from(
+                            '<IBIIIdddfffffI16sfffdddI', data, 0)
                         if p_id != self.player_id:
-                            self.target_player_id = p_id
+                            if getattr(self, 'target_player_id', None) != p_id:
+                                self.target_player_id = p_id
+                                print(f"[+] SENKRON: uzak oyuncu #{p_id} goruldu "
+                                      f"({px:.0f}, {py:.0f}, {pz:.0f}) hdg={hdg:.1f} spd={spd:.0f}")
                             self.target_pos = (px, py, pz)
                             self.target_heading = hdg
+                            self.trailer_pos = (tpx, tpy, tpz)
+                            self.trailer_yaw = trl_yaw
                             if self.mirror_mode:
                                 # Maintain 18m forward formation in front of target
                                 rad = math.radians(hdg)
@@ -164,16 +253,23 @@ class TestBot:
                     self.pos_x += math.sin(orbit_rad) * 0.15
                     self.pos_z -= math.cos(orbit_rad) * 0.15
                 
-                # PlayerSyncPacket: <I (magic), B (type=5), I (player_id), I (sequence), I (timestamp_ms),
-                #                     d (pos_x), d (pos_y), d (pos_z),
-                #                     f (heading), f (pitch), f (roll), f (speed_kph), f (steer_angle),
-                #                     I (flags), 16s (truck_model_id)
+                # PlayerSyncPacket (TRMP-V4) - TAM 121 bayt:
+                # <I magic, B type, I player_id, I sequence, I timestamp_ms,
+                #  d pos_x, d pos_y, d pos_z,
+                #  f heading, f pitch, f roll, f speed_kph, f steer_angle,
+                #  I flags, 16s truck_model_id,
+                #  f wheel_rotation, f trailer_yaw, f trailer_pitch,
+                #  d trailer_pos_x, d trailer_pos_y, d trailer_pos_z,
+                #  I light_state>
+                #
+                # V1 paketi 81 baytti; sunucu genisletilmis gorsel durumu
+                # (tekerlek donusu, dorse acisi, konum, isiklar) bekliyor.
                 ts_ms = int(time.time() * 1000) & 0xFFFFFFFF
                 model = b"scania_s\x00"
                 model_pad = model + b"\x00" * (16 - len(model))
-                
+
                 sync_pkt = struct.pack(
-                    '<IBIIIdddfffffI16s',
+                    '<IBIIIdddfffffI16sfffdddI',
                     MAGIC,
                     PKT_SYNC,
                     self.player_id,
@@ -183,15 +279,23 @@ class TestBot:
                     self.pos_y,
                     self.pos_z,
                     self.heading,
-                    0.0, # pitch
-                    0.0, # roll
+                    0.0,      # pitch
+                    0.0,      # roll
                     self.speed_kph,
-                    0.0, # steer_angle
+                    0.0,      # steer_angle
                     self.flags,
-                    model_pad
+                    model_pad,
+                    0.0,      # wheel_rotation
+                    0.0,      # trailer_yaw
+                    0.0,      # trailer_pitch
+                    self.pos_x,
+                    self.pos_y,
+                    self.pos_z,
+                    0,        # light_state
                 )
+                assert len(sync_pkt) == 121, len(sync_pkt)
                 self.seq += 1
-                self.sock.sendto(sync_pkt, (self.host, self.port))
+                self.send_raw(sync_pkt)
             except Exception:
                 pass
             time.sleep(0.033) # ~30 Hz tick rate
@@ -209,7 +313,7 @@ class TestBot:
                 sender_bytes.ljust(24, b'\x00'),
                 msg_bytes.ljust(128, b'\x00')
             )
-            self.sock.sendto(pkt, (self.host, self.port))
+            self.send_raw(pkt)
             print(f"[Sent Chat] {message}")
         except Exception as e:
             print(f"[!] Send chat error: {e}")
@@ -235,7 +339,7 @@ class TestBot:
             # VoicePacket: <I (magic), B (type=0x0A), I (sender_id), I (sequence), H (data_len), 960s (payload)
             vpkt = struct.pack('<IBIIH960s', MAGIC, PKT_VOICE, self.player_id, v_seq, len(audio), bytes(audio))
             v_seq += 1
-            self.sock.sendto(vpkt, (self.host, self.port))
+            self.send_raw(vpkt)
             time.sleep(0.030) # 30ms frames
         print("[+] Voice transmission simulation finished (Roger Beep should fire).")
 
@@ -243,7 +347,7 @@ class TestBot:
         self.running = False
         try:
             dis = struct.pack('<IBI', MAGIC, PKT_DISCONNECT, self.player_id)
-            self.sock.sendto(dis, (self.host, self.port))
+            self.send_raw(dis)
             self.sock.close()
         except Exception:
             pass
@@ -255,9 +359,14 @@ def main():
     parser.add_argument("--port", type=int, default=7777, help="Server port (default: 7777 or 24699)")
     parser.add_argument("--name", default="TEST_ARKADAS [BOT]", help="Bot display name")
     parser.add_argument("--mirror", action="store_true", help="Mirror nearest live player in convoy formation")
+    parser.add_argument("--ticket", default="", help="TRMP-V4 session ticket (launcher'dan alinir). "
+                                                  "Loopback olmadan uzaktan baglanmak icin zorunlu.")
+    parser.add_argument("--steam-id", type=int, default=76561198999999999,
+                        help="SteamID64 (iki bot testi icin farkli verin)")
     args = parser.parse_args()
 
-    bot = TestBot(host=args.server, port=args.port, name=args.name)
+    bot = TestBot(host=args.server, port=args.port, name=args.name, steam_id=args.steam_id)
+    bot.ticket = args.ticket
     if args.mirror:
         bot.mirror_mode = True
     bot.start()
