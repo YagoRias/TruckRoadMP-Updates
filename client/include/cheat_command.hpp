@@ -5,6 +5,8 @@
 #include <mutex>
 #include <string>
 
+#include "cheat_bridge.hpp"
+
 namespace TruckRoad {
 
 /// Executes the developer's CHEAT commands inside the running game.
@@ -12,14 +14,16 @@ namespace TruckRoad {
 /// ETS2 / ATS contain the cheat command family in the binary
 /// (`export_truck`, `export_trailer`, `load_truck`, `load_bus`, `teleport`,
 /// `repair`, ...) but the family is NOT registered in the console command
-/// table: `cheat export_truck` is answered with "unknown command".
+/// table of the retail game: `cheat export_truck` is answered with "unknown
+/// command".
 ///
 /// The cheat node itself IS in the game's command data - its name pointer and
-/// its handler sit in a 0x30 stride node table. The handler takes the command
-/// holder in RCX and hands it to the sub command dispatcher, which parses the
-/// rest of the line and runs the matching sub handler. So the family is
-/// reachable without the console: the mod finds the node at runtime and calls
-/// its handler directly.
+/// its handler sit in a 0x30 stride node table. The mod registers that node
+/// in the console command list (client/include/console_registry.hpp), so the
+/// command runs through the game's OWN dispatcher: the game builds the command
+/// holder itself and the cheat handler receives it in RCX (it moves it to RDX
+/// for the sub command dispatcher). That is why no hand made holder is needed
+/// any more - and why the family cannot crash the game.
 ///
 /// The scan is verified against the real game binary by
 /// `tools/test_cheat_bridge.cpp` (it has to find EXACTLY ONE node, and the
@@ -65,6 +69,12 @@ private:
     ~CheatCommand() = default;
 
     bool scan_and_bind();
+    /// Links the `cheat` node into the console command list of the game.
+    ///
+    /// The node is complete in the game's command table - it is only missing
+    /// from the list the dispatcher walks. Linking it in makes the game build
+    /// the command holder itself, so the family runs on the safe path.
+    void register_in_console_table(cheat::ImageReader& reader, uint64_t node_va);
     /// Binds the handler at most every 5 seconds and reports a failure only
     /// once per minute (a failed scan would otherwise spam the log).
     bool try_init_throttled();

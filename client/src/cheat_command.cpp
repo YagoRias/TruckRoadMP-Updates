@@ -1,6 +1,7 @@
 #include "cheat_command.hpp"
 #include "cheat_bridge.hpp"
 #include "console_command.hpp"
+#include "console_registry.hpp"
 #include "vehicle_customization.hpp"
 
 #include <windows.h>
@@ -129,6 +130,13 @@ public:
         return reinterpret_cast<const uint8_t*>(va);
     }
 
+    /// The loaded image is writable in its data sections - that is where the
+    /// console command list lives.
+    uint8_t* write_at(uint64_t va) override {
+        if (va < m_base || va >= m_base + m_size) return nullptr;
+        return reinterpret_cast<uint8_t*>(va);
+    }
+
     const std::vector<cheat::PeRegion>& regions() const override { return m_regions; }
     uint64_t image_base() const override { return m_base; }
     uint64_t image_end() const override { return m_base + m_size; }
@@ -170,7 +178,41 @@ bool CheatCommand::scan_and_bind() {
     log("The cheat handler is bound (" + ToHex(m_handler) + ", node " +
         ToHex(static_cast<uintptr_t>(result.node_va)) + ", " +
         std::to_string(result.candidates) + " candidate).");
+
+    // ── Register the family in the console command table ───────────────────
+    // The `cheat` node is complete in the game's command table, but it is not
+    // linked into the list the dispatcher walks - that is the only reason why
+    // "cheat export_truck" used to be answered with "unknown command".
+    // Linking it in makes the game build the command holder itself, so the
+    // family runs on the safe path (no hand made holder, no crash).
+    register_in_console_table(reader, result.node_va);
     return true;
+}
+
+void CheatCommand::register_in_console_table(cheat::ImageReader& reader, uint64_t node_va) {
+    // The dispatcher has to be bound first - the console command list is
+    // loaded by its code.
+    ConsoleCommand::get().initialize();
+    const uintptr_t dispatcher = ConsoleCommand::get().executor_address();
+    if (dispatcher == 0) {
+        log("The cheat family stays inactive (the console dispatcher is not bound).");
+        return;
+    }
+
+    cheat::ConsoleList list;
+    std::string error;
+    if (!cheat::find_console_list(reader, dispatcher, list, error)) {
+        log("The cheat family stays inactive (" + error + ").");
+        return;
+    }
+
+    if (!cheat::register_command_node(reader, node_va, list, error)) {
+        log("The cheat family stays inactive (" + error + ").");
+        return;
+    }
+
+    log("The 'cheat' command family is registered in the console command table "
+        "(node " + cheat::node_name(reader, node_va) + ").");
 }
 
 bool CheatCommand::try_init_throttled() {
@@ -247,7 +289,7 @@ bool CheatCommand::execute(const std::string& command) {
     // ── The execution ────────────────────────────────────────────────────
     // The cheat handler is NOT called directly. A console command handler does
     // NOT receive the command as a plain string: the console dispatcher parses
-    // the line and builds a holder with an argv array (the argv is at +0x10,
+    // the line and builds a holder with an argv array (the argv is at +0x18,
     // the argument count at +0x20 of that holder), and the handler reads the
     // arguments from there.
     //
@@ -260,9 +302,9 @@ bool CheatCommand::execute(const std::string& command) {
     // The console dispatcher is used instead: it builds the holder exactly the
     // way the game does, it runs on the game's main thread and it answers
     // "unknown command" (-3) instead of crashing when the command is not
-    // registered. The cheat family is not in the console table of the retail
-    // game, so the answer is usually -3 - but the call is safe, and it works
-    // on a build that does register it.
+    // registered. The `cheat` node is linked into the console table by
+    // scan_and_bind(), so the family is found and the holder is the game's
+    // own - the safe path.
     const bool handled = ConsoleCommand::get().execute(command);
 
     {

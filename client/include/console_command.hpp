@@ -38,6 +38,12 @@ public:
     /// True when the dispatcher was found and commands can be executed.
     bool is_available() const { return m_executor != 0; }
 
+    /// The address of the game's dispatcher (0 when it is not bound yet).
+    ///
+    /// The cheat bridge needs it: the dispatcher is the only place where the
+    /// console command list is loaded, so the list can be found there.
+    uintptr_t executor_address() const { return m_executor; }
+
     /// Queues a console command for execution on the game's main thread.
     /// Thread safe - may be called from the network thread.
     void enqueue(const std::string& command);

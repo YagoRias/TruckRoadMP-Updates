@@ -6,23 +6,21 @@
 ///  ETS2 / ATS contain the developer's "cheat" command family in the binary
 ///  (`export_truck`, `export_trailer`, `load_truck`, `load_bus`, `teleport`,
 ///  `repair`, ...) - but the family is NOT registered in the console command
-///  table, so `cheat export_truck` is answered with "unknown command".
+///  table of the retail game, so `cheat export_truck` used to be answered
+///  with "unknown command".
 ///
 ///  The cheat node itself however IS in the game's command data: its name
-///  pointer ("cheat") and its handler are in a 0x30 stride node table. The
+///  pointer ("cheat") and its handler sit in a 0x30 stride node table. The
 ///  handler takes the command holder in RCX and hands it to the sub command
 ///  dispatcher, which parses the rest of the line ("export_truck ...") and
 ///  runs the matching sub handler.
 ///
-///  So the family is reachable WITHOUT going through the console: the mod
-///  finds the node at runtime and calls its handler directly. That is what
-///  this file does - and it does it in a way that can be verified against the
-///  real game binary without running the game (see tools/test_cheat_bridge.cpp):
-///
-///    * the scan only accepts a node that is found EXACTLY ONCE,
-///    * the handler has to lie inside the game image,
-///    * and the command text is built in the same string layout the game
-///      uses, so the handler sees what it expects.
+///  So the family is reachable in two ways:
+///    * this file finds the node at runtime (the scan is verified against the
+///      real game binary - see tools/test_cheat_bridge.cpp), and
+///    * client/include/console_registry.hpp LINKS that node into the console
+///      command list, so the game itself builds the holder and runs the
+///      family. That is the safe path: no hand made holder, no crash.
 ///
 ///  Everything in this header is free of any platform dependency, so the
 ///  scanner can be unit tested standalone:
@@ -117,6 +115,14 @@ public:
 
     /// The bytes at a virtual address (nullptr when it is outside the image).
     virtual const uint8_t* at(uint64_t va) const = 0;
+
+    /// A WRITABLE pointer to the bytes at a virtual address.
+    ///
+    /// The default implementation refuses every write - only a reader that
+    /// knows the image is writable (the loaded game module, or a copy of the
+    /// file in memory) returns a pointer here. The command list registration
+    /// uses this to link a command node into the game's list.
+    virtual uint8_t* write_at(uint64_t va) { (void)va; return nullptr; }
 
     /// The sections of the image.
     virtual const std::vector<PeRegion>& regions() const = 0;
@@ -284,6 +290,19 @@ public:
     }
 
     const uint8_t* at(uint64_t va) const override {
+        for (const PeRegion& region : m_regions) {
+            if (va < region.va || va >= region.va + region.size) continue;
+            const uint64_t offset = region.raw + (va - region.va);
+            if (offset >= m_data.size()) return nullptr;
+            return m_data.data() + offset;
+        }
+        return nullptr;
+    }
+
+    /// The file is read into memory, so the bytes can be written as well. The
+    /// test uses this to check the list registration without touching the
+    /// game on disk.
+    uint8_t* write_at(uint64_t va) override {
         for (const PeRegion& region : m_regions) {
             if (va < region.va || va >= region.va + region.size) continue;
             const uint64_t offset = region.raw + (va - region.va);

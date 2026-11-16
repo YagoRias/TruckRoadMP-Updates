@@ -511,4 +511,124 @@ Konsol dispatcher'in tutmasi gereken holder duzeni (handler govdesinden):
 `cheat_bridge` artik komutu **konsol dispatcher'i uzerinden** kosturur -
 boylece crash olmaz; komut kayitli degilse `-3` doner.
 
+## 17.11.2026 — KIRILMA: "cheat" ailesi KONSOL TABLOSUNA BAGLANDI
+
+### Kok bulgu
+
+`cheat` komutu retail oyunda **kayitli degil** diye saniliyordu. Gercek
+durum daha iyi: komut **dugumu binary'de TAM ve GECERLI**, sadece konsol
+dispatcher'in gezdigi **bagli listeye baglanmamis**.
+
+### Komut dugumu (olculdu)
+
+`.data` icinde 0x30 adimli komut tablosu:
+
+```
++0x00  sonraki dugum (bagli liste, kuyrukta nullptr)
++0x08  (kullanilmiyor)
++0x10  const char* isim        ("cheat", "g_set_weather", "uset", ...)
++0x18  int (*handler)(holder)  (komutun giris noktasi)
++0x20  int queue id            (-1 = aninda calistir)
++0x24  int                    (dispatcher bunu 0 ile karsilastirir)
++0x28  byte bayrak
+```
+
+Olculen dugumler (ETS2 1.62.3.3s, 13.11.2026 build):
+
+| dugum | adres | isim | handler |
+|---|---|---|---|
+| `g_set_weather` | 0x142DB94B0 | 0x1422A3850 | 0x1405007D0 |
+| `uset` | 0x142799C18 | 0x14223F708 | 0x1401D39B0 |
+| **`cheat`** | **0x142DCAC28** | 0x1422B6CCC | **0x1405B3460** |
+| `check` | 0x142DCAC58 | 0x14227FDA0 | 0x1405BC2D0 |
+
+### Konsol listesi ve dispatcher
+
+Dispatcher (ETS2) **VA 0x1401E7FC0** - eski notlardaki 0x1401E7F80 0x40 kaymis.
+Tekil imza: `48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF 48 81 EC 00 0D 00 00`
+
+Liste **global bir isaretciyle** geziliyor (dugumun `next` alani +0x00):
+
+```
+1401e8155:  mov r8, [rip+0x25b3544]   ; liste basi globali -> 0x14279B6A0
+1401e815c:  lea r11,[rip+0x25b354d]   ; bitis isareti      -> 0x14279B6B0
+1401e8163:  cmp r11,r8                ; liste bos mu
+1401e8168:  cmp r10d,0x24(r8)        ; dugumun +0x24 alani 0 olmali
+1401e816e:  mov r9,[r8+0x10]         ; dugumun adi
+            <ilk kelime ile karsilastir>
+1401e819d:  mov r8,[r8]              ; sonraki dugum
+1401e81a0:  cmp r11,r8
+```
+
+`cheat` dugumunun `next` alani **NULL** - yani aktif listede degil. Bu yuzden
+`cheat export_truck` "unknown command" (-3) donuyordu.
+
+### COZUM: dugumu listeye bagla (kod: client/include/console_registry.hpp)
+
+Iki yazma ile yapilir:
+
+```
+cheat_dugum->next  = eski_liste_basi;
+liste_basi_globali = cheat_dugum;
+```
+
+Guvenlik onlemleri (hepsi `register_command_node` icinde):
+
+* desen **TEKIL** olmali (dispatcher'in icinde `4C 8B 05 .. 4C 8D 1D .. 4D 3B C3`),
+* liste basi ve bitis isareti **yazilabilir** bolumde olmali,
+* dugumun adi okunabilir bir metin olmali, handler **image ici** kod olmali,
+* dugumun +0x24 alani **0** olmali (dispatcher'in baktigi deger),
+* mevcut liste basi da bir komut dugumu olmali.
+
+### Holder duzeni (olculdu - elle tutmak gereksiz)
+
+Dispatcher handler'i **RCX = holder** ile cagirir. Holder'in alanlari
+(dispatcher'in stack'indeki blok, 0x50(%rsp)'den itibaren):
+
+```
+holder +0x10  cvar manager (0x142225D20)
+holder +0x18  argv tabani
+holder +0x20  argc
+```
+
+`cheat` handler'i (0x1405B3460) holder'i **RCX'ten RDX'e** tasir ve alt
+komut dagiticisine (0x1405B3070) atlar:
+
+```
+1405b3466: mov %rcx,%rbx
+1405b3469: lea 0x1436aa260(%rip),%rcx   ; cheat manager
+1405b3470: call 0x1401d3180
+1405b3477: jle  -> return -2
+1405b3479: mov 0x1437150e0(%rip),%rcx  ; manager instance
+1405b3485: mov %rbx,%rdx               ; holder -> RDX
+1405b348d: jmp 0x1405B3070             ; alt komut dagiticisi
+```
+
+Sonuc: **komut konsol dispatcher'i uzerinden** kostugunde game holder'i kendisi
+kurar - elle tutulan holder'a gerek yok, crash riski yok. (Onceki crash'in
+sebebi tam olarak buydu: elde tutulan 0x20 baytlik GameString, +0x20'deki
+argc alanini yanlis okuyordu.)
+
+### Motor-native: Convoy yolu retail'de OLU
+
+`?compute_remote_placement@traffic_physics_object_t@prism@@` **"not
+implemented"** assert stub'i (0x142417B08) - yani uzaktaki aracin yerlesimini
+hesaplayan yol da retail build'de implement edilmemis. `mp_` (Convoy) API'si,
+`remote_vehicle_base_u`, `_set_placement` - hepsi ayni durumda: stub.
+
+**Acik kalan tek sey:** uretilen aracin (cheat load_truck) 60 Hz konum yazimi.
+Su an bulunan izler:
+
+| adres | ne |
+|---|---|
+| 0x1405C0F20 | arac yukleyicisi (`cheat load_truck` -> gercek 3B arac) |
+| 0x1405C6EA0 | `cheat teleport` handler'i (oyuncunun aracini tasir) |
+| 0x1404D9F30 | teleport'in hedefi: dunya durumu +0x35B8/+0x3670 alanlarina yazar |
+| 0x143714FB0 | oyun dunya durumu globali (+0x2B30 = arac listesi?) |
+
+`cheat teleport` oyuncunun aracini tasir; **spawn edilen** bir aracin aktör
+isaretci nasil bulunacak ve yerlesimi nasil yazilacak - bu ikisi henuz
+cozulmedi. Uygulama `client/src/vehicle_customization.cpp` icinde
+`kNativeVehicleSpawnEnabled` anahtarinin arkasinda, kapali durumda.
+
 

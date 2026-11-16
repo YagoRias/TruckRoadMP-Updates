@@ -100,10 +100,11 @@ int ExtractIntValue(const std::string& text, const char* key, int fallback) {
 /// Extracts the definition paths of the truck and of the trailer out of a
 /// SAVE file (game.sii).
 ///
-/// The retail game does not register the "cheat export_truck" command, so the
-/// exported file never appears. The save file on the other hand holds the
-/// vehicle configuration of the player (the same definition paths), and it is
-/// written by the game itself (F5 / F6).
+/// The save file holds the vehicle configuration of the player (the same
+/// definition paths), and it is written by the game itself (F5 / F6). It is
+/// the FALLBACK: the primary source is the game's own export
+/// ("cheat export_truck" -> <home>/exported_truck.sii), which carries the
+/// COMPLETE definition of every selected modification.
 ///
 /// The blocks are recognised by their name: "truck" and "trailer" - the same
 /// rule the save repair uses.
@@ -263,9 +264,11 @@ void VehicleCustomizationSync::request_export() {
     }
 
     // The cheat command family IS in the binary, it is only not registered in
-    // the console table. The mod calls the cheat handler directly, so the game
-    // writes the COMPLETE vehicle definition (<home>/exported_truck.sii) -
-    // with the definition path of every single selected modification.
+    // the console table of the retail game. The mod registers the `cheat` node
+    // in that table (client/include/console_registry.hpp), so the command runs
+    // through the game's own console dispatcher and the game writes the
+    // COMPLETE vehicle definition (<home>/exported_truck.sii) - with the
+    // definition path of every single selected modification.
     //
     // The command has to carry the family name: the console dispatcher looks
     // the command up by its FIRST word, so "cheat export_truck" reaches the
@@ -300,10 +303,11 @@ std::string VehicleCustomizationSync::build_local_blob(const VehicleTelemetryDat
     if (ReadFileToString(truck_file, truck_text)) {
         CollectDefPaths(truck_text, truck_parts, kMaxTruckParts);
     } else {
-        // The retail game does NOT register the "cheat export_truck" command,
-        // so the exported file never appears. The save file holds the same
-        // vehicle configuration (the game writes it itself), so it is used as
-        // the fallback source of the definition paths.
+        // The exported file is only missing when the cheat family could not be
+        // registered (then the console answers "unknown command"). The save
+        // file holds the same vehicle configuration (the game writes it
+        // itself), so it is used as the fallback source of the definition
+        // paths.
         std::string save_text;
         if (ReadLatestSave(save_text)) {
             CollectSaveDefPaths(save_text, truck_parts, trailer_parts,
@@ -822,6 +826,13 @@ void LogCustomization(const std::string& msg) {
 /// loader reads the definitions from.
 constexpr const char* kRemoteModFolder = "trump_remote";
 
+/// Hands the staged definition to the engine's own vehicle loader
+/// ("cheat load_truck"), which creates a real 3D vehicle.
+///
+/// OFF while the placement of the spawned vehicle cannot be written - see the
+/// note at the call site.
+constexpr bool kNativeVehicleSpawnEnabled = false;
+
 /// The manifest of that mod folder. The engine needs it to accept the folder
 /// as a mod - without it the definitions would simply be ignored.
 constexpr const char* kRemoteModManifest =
@@ -1004,6 +1015,24 @@ bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t
 
     LogCustomization("Staged the " + std::string(clean.block_type) + " '" + clean.block_name +
                      "' of player #" + std::to_string(player_id) + " into the game's vehicle path.");
+
+    // ── The engine native spawn ───────────────────────────────────────────
+    // The game can load the staged definition as a REAL 3D vehicle - with the
+    // original mesh, the original accessories and the engine's own physics:
+    // "cheat load_truck <path> -k" ("-k" keeps the player's own vehicle and
+    // creates the loaded one in addition).
+    //
+    // The command family is reachable since the mod registers the `cheat` node
+    // in the console command table (see client/include/console_registry.hpp).
+    //
+    // It stays OFF by default: the placement of a spawned vehicle cannot be
+    // written yet (the engine's placement writer for a spawned actor is still
+    // unknown), so the vehicle would stand still at the spawn point. The
+    // switch is flipped for the live test.
+    if (kNativeVehicleSpawnEnabled) {
+        CheatCommand::get().enqueue("cheat load_truck \"" + path + "\" -k");
+        LogCustomization("Requested the engine native spawn of '" + path + "'.");
+    }
     return true;
 }
 
