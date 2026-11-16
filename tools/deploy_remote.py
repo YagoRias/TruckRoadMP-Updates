@@ -48,6 +48,8 @@ def main() -> int:
     parser.add_argument("--remote-dir", default="/home/yagome/server")
     parser.add_argument("--local-dir", default="server-deploy-vds")
     parser.add_argument("--upload-only", action="store_true", help="Servisi yeniden baslatma")
+    parser.add_argument("--skip-env", action="store_true",
+                        help=".env dosyasini yukleme (uzaktaki ayarlari oldugu gibi birak)")
     args = parser.parse_args()
 
     password = os.environ.get("TRMP_SFTP_PASSWORD", "")
@@ -65,11 +67,24 @@ def main() -> int:
         sftp = client.open_sftp()
         uploaded = []
         for name in FILES:
+            if name == ".env" and args.skip_env:
+                print("    (atlandi): .env (--skip-env)")
+                continue
             local = os.path.join(args.local_dir, name)
             if not os.path.exists(local):
                 print(f"    (atlandi, yok): {name}")
                 continue
             remote = posixpath.join(args.remote_dir, name)
+            # The .env holds the Discord token and the session token settings -
+            # the old one is kept as a backup before it is replaced.
+            if name == ".env":
+                try:
+                    sftp.stat(remote)
+                    backup = remote + ".bak"
+                    sftp.rename(remote, backup)
+                    print(f"    yedeklendi: .env -> .env.bak")
+                except IOError:
+                    pass
             sftp.put(local, remote)
             size = sftp.stat(remote).st_size
             uploaded.append(name)
