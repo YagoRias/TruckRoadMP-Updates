@@ -19,6 +19,16 @@
 
 namespace TruckRoad {
 
+/// Sunucunun hız sınırı (km/s) - istemciye ServerNotice ile bildirilir.
+///
+/// Tek bir sunucuya bağlanıldığı için süreç genelinde paylaşılır: hem
+/// ağ katmanı hem arayüz aynı değeri okur. Bağlantı yokken varsayılan
+/// 130 km/s geçerlidir.
+extern std::atomic<int> g_server_speed_limit_kph;
+
+/// Sunucunun hız sınırı (km/s).
+inline int server_speed_limit_kph() { return g_server_speed_limit_kph.load(); }
+
 /// Connection state machine of the client.
 enum class ConnectionState {
     Disconnected = 0,  // Not connected and no reconnect scheduled
@@ -167,6 +177,13 @@ public:
     uint32_t get_reconnect_attempt() const { return m_reconnect_attempt.load(); }
     uint32_t get_max_reconnect_attempts() const { return MAX_RECONNECT_ATTEMPTS; }
     uint32_t get_local_player_id() const { return m_local_player_id.load(); }
+
+    /// Sunucunun bildirdiği hız sınırı (km/s).
+    ///
+    /// Sınır SUNUCUNUN kararıdır: bağlantı kurulduğunda bir ServerNotice
+    /// (SpeedLimit) ile gelir. Sunucuya ulaşılamıyorsa varsayılan değer
+    /// kullanılır. Motor bu değere göre ayarlanır.
+    int get_server_speed_limit_kph() const { return server_speed_limit_kph(); }
     uint32_t get_ping_ms() const { return m_ping_ms.load(); }
     std::string get_server_name() const { return m_server_name; }
     uint64_t get_steam_id() const { return m_steam_id; }

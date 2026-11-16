@@ -14,6 +14,9 @@
 
 namespace TruckRoad {
 
+// Sunucunun hiz siniri (km/s) - ServerNotice ile gelir.
+std::atomic<int> g_server_speed_limit_kph{130};
+
 static std::vector<std::string> GetNetLogPaths() {
     std::vector<std::string> paths;
     paths.push_back("truckroad_client.log");
@@ -841,7 +844,21 @@ void NetworkClient::network_thread_func() {
                     }
                     std::string reason = reason_buf;
 
-                    if (notice->notice_type == static_cast<uint8_t>(ServerNoticeType::Ban)) {
+                    if (notice->notice_type ==
+                        static_cast<uint8_t>(ServerNoticeType::SpeedLimit)) {
+                        // Sunucunun hız sınırı. `duration_seconds` alanında
+                        // km/s değeri taşınır. Bu bildirim ATMA değildir -
+                        // bilinmeyen her notice "kick" sayıldığı için bu
+                        // dal KICK ve BAN kontrollerinden ÖNCE gelmelidir.
+                        const uint32_t limit = notice->duration_seconds;
+                        if (limit >= 50 && limit <= 300) {
+                            g_server_speed_limit_kph.store(static_cast<int>(limit));
+                            NetLog("Server speed limit received: " + std::to_string(limit) + " km/h");
+                            add_local_alert_chat("[HIZ SINIRI] Sunucu sinirini " +
+                                                std::to_string(limit) +
+                                                " km/s olarak ayarladi.");
+                        }
+                    } else if (notice->notice_type == static_cast<uint8_t>(ServerNoticeType::Ban)) {
                         m_ban_reason = reason.empty() ? std::string("Belirtilmedi") : reason;
                         m_ban_duration_sec.store(notice->duration_seconds);
                         m_connection_state.store(ConnectionState::Banned);

@@ -285,7 +285,11 @@ struct VehicleCustomizationPacket {
 // ---------------------------------------------------------------------------
 enum class ServerNoticeType : uint8_t {
     Kick = 1,
-    Ban  = 2
+    Ban  = 2,
+    /// Sunucunun hız sınırı. `duration_seconds` alanında km/s değeri taşınır
+    /// (ör. 130). İstemci bunu motora uygular: sınır sunucunun kararıdır,
+    /// istemcideki sabit değer yalnızca bağlantı öncesi varsayılandır.
+    SpeedLimit = 3
 };
 
 struct ServerNoticePacket {

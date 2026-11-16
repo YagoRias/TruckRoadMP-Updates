@@ -1176,6 +1176,16 @@ fn handle_packet(
                     }
 
                     println!("[JOIN] Player '{}' joined! (Assigned ID: {}) Active: {}", req.player_name, assigned_id, sessions.active_count());
+
+                    // Hız sınırı sunucunun kararıdır: istemciye bildirilir, böylece
+                    // motor (g_truck_speed_limit) sunucunun değerine göre ayarlanır.
+                    // Değer `duration_seconds` alanında km/s olarak taşınır.
+                    let limit_notice = build_server_notice(
+                        3, // ServerNoticeType::SpeedLimit
+                        &format!("Sunucu hiz siniri: {:.0} km/s", config.max_speed_kph),
+                        config.max_speed_kph as u32,
+                    );
+                    let _ = socket.send_to(&limit_notice.to_bytes(), src_addr);
                 }
             }
         }
@@ -1247,6 +1257,23 @@ fn handle_packet(
 
                                 player.last_seen = now;
                                 let old_sync = player.last_sync;
+
+                                // ── Hız sınırı: SUNUCU-OTORİTER KIRPMA ──────────────
+                                // İstemcinin bildirdiği hız sınıra KIRPILIR. Böylece
+                                // (a) diğer oyuncular limitin ÜSTÜNDE bir hız görmez,
+                                // (b) depolanan durum (WorldState/AOI relay) gerçeği
+                                // yansıtır.
+                                //
+                                // Anti-cheat HAM değerlerle çalışmıştır (hareket
+                                // bütçesi, yokuş toleransı, momentum) - kırpma
+                                // anti-cheat'in kararını DEĞİŞTİRMEZ, yalnızca
+                                // yayınlanan değeri sınırlar. Hilecinin cezasını
+                                // anti-cheat verir.
+                                let speed_limit_kph = config.max_speed_kph as f32;
+                                if sync.speed_kph > speed_limit_kph {
+                                    sync.speed_kph = speed_limit_kph;
+                                }
+
                                 player.last_sync = Some(sync);
 
                                 let should_log = now.duration_since(player.last_telemetry_log) >= Duration::from_millis(500)

@@ -44,10 +44,10 @@ def wait_for_port(port, timeout=12.0):
     return False
 
 
-def run_bot(port, name, steam_id, seconds):
+def run_bot(port, name, steam_id, seconds, speed=25.0):
     proc = subprocess.Popen(
         [sys.executable, BOT, "--server", "127.0.0.1", "--port", str(port),
-         "--name", name, "--steam-id", str(steam_id)],
+         "--name", name, "--steam-id", str(steam_id), "--speed", str(speed)],
         stdin=subprocess.PIPE,          # bot stdin'den EOF alip erken cikip
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,   # kapanmasin
         encoding="utf-8", errors="replace",
@@ -93,6 +93,13 @@ def main():
             print("HATA: sunucu binary'si yok: %s" % SERVER_WIN)
             print("      once 'cargo build --release -p truckroad-server' calistir.")
             return 2
+        # ESKI BINARY TUZAGI: 'cargo test' release binary'sini DERLEMEZ.
+        # Sunucu kaynaklari binary'den yeniyse test eski kodu olcer.
+        newest_src = max(os.path.getmtime(os.path.join(ROOT, "server", "src", f))
+                         for f in os.listdir(os.path.join(ROOT, "server", "src")))
+        if os.path.getmtime(SERVER_WIN) < newest_src:
+            print("[!] Sunucu binary'si eski - once 'cargo build --release -p truckroad-server' calistir.")
+            return 2
         log = open(os.path.join(workdir, "server.log"), "w",
                    encoding="utf-8", errors="replace")
         server = subprocess.Popen([SERVER_WIN], cwd=workdir, env=env,
@@ -119,7 +126,9 @@ def main():
         results = {}
 
         def bot_a():
-            results["A"] = run_bot(args.port, "SYNC_BOT_ALFA_%d" % stamp, ids["A"], args.seconds)
+            # BOT A 300 km/s bildirir: sunucu limiti kirpmalidir, o yuzden
+            # BOT B 130 km/s'den FAZLA gormemelidir.
+            results["A"] = run_bot(args.port, "SYNC_BOT_ALFA_%d" % stamp, ids["A"], args.seconds, speed=300.0)
 
         def bot_b():
             results["B"] = run_bot(args.port, "SYNC_BOT_BETA_%d" % stamp, ids["B"], args.seconds)
@@ -147,11 +156,32 @@ def main():
             if not token:
                 print("   [!] oturum token'i alinmadi")
                 ok = False
+            limit_line = next((l for l in lines if "Sunucu hiz siniri" in l), None)
+            if not limit_line:
+                print("   [!] sunucu hiz siniri bildirimi alinmadi")
+                ok = False
+            else:
+                print("   [ok] " + limit_line.strip())
+
             if not seen:
                 print("   [!] uzak oyuncu GORULMEDI (AOI relay bozuk)")
                 ok = False
             else:
                 print("   [ok] uzak oyuncu goruldu: " + seen[0].strip())
+                # Kirpma denetimi: sunucu limiti asan hizi YAYINLAMAMALIDIR.
+                if key == "B":
+                    m = re.search(r"spd=([0-9.]+)", seen[0])
+                    if m:
+                        spd = float(m.group(1))
+                        limit = 130.0
+                        lm = re.search(r"Sunucu hiz siniri: ([0-9.]+)", limit_line or "")
+                        if lm:
+                            limit = float(lm.group(1))
+                        if spd > limit + 0.5:
+                            print("   [!] KIRPMA YOK: uzak oyuncu %.1f km/s gordu (limit %.0f)" % (spd, limit))
+                            ok = False
+                        else:
+                            print("   [ok] kirpma dogrulandi: %.1f km/s <= limit %.0f km/s" % (spd, limit))
 
         print("\n" + ("SENKRON TESTI BASARILI" if ok else "SENKRON TESTI BASARISIZ"))
         return 0 if ok else 1

@@ -1,6 +1,7 @@
 #include "gui.hpp"
 #include "vehicle_manager.hpp"
 #include "voice_chat.hpp"
+#include "net_client.hpp"
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
 #include "road_network.hpp"
@@ -791,13 +792,17 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::Text("%s: %.0f %s", loc("Hiz", "Speed"), telemetry.speed_kph, loc("km/s", "km/h"));
 
-        // The 130 km/h limit is enforced by the game engine itself (the
-        // g_truck_speed_limit configuration variable), this is the visual
-        // feedback for the driver.
-        if (telemetry.speed_kph > TRUCKROAD_SPEED_LIMIT_KPH + 1.0f) {
+        // The speed limit is enforced by the game engine itself (the
+        // g_truck_speed_limit configuration variable). The VALUE comes from
+        // the server (ServerNotice/SpeedLimit) - it is not a local constant,
+        // so every client obeys the same limit. This is the visual feedback
+        // for the driver.
+        const float limit_kph = static_cast<float>(server_speed_limit_kph());
+        if (telemetry.speed_kph > limit_kph + 1.0f) {
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.95f, 0.24f, 0.24f, 1.0f), "! %s !",
-                               loc("HIZ LIMITI", "SPEED LIMIT"));
+            ImGui::TextColored(ImVec4(0.95f, 0.24f, 0.24f, 1.0f), "! %s (%.0f %s) !",
+                               loc("HIZ LIMITI", "SPEED LIMIT"), limit_kph,
+                               loc("km/s", "km/h"));
 
             // The driver is warned in the chat as well - the server kicks a
             // player that stays above the limit.

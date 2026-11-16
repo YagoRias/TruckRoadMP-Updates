@@ -28,6 +28,7 @@ PKT_CHAT = 0x08
 PKT_DISCONNECT = 0x09
 PKT_VOICE = 0x0A
 PKT_WORLD_STATE = 0x0C
+PKT_SERVER_NOTICE = 0x11
 
 # ── Oturum tokenı (client/include/net_client.hpp) ───────────────────────────
 # Sunucu 26 baytlık ayrı bir çerçeveyle token verir:
@@ -82,6 +83,9 @@ class TestBot:
         self.mirror_mode = False
         self.session_token = None
         self.has_session_token = False
+        self.server_speed_limit = 130
+        self.reported_speed = 25.0
+        self.last_remote_speed = None
 
     def start(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -186,6 +190,18 @@ class TestBot:
 
                 if magic != MAGIC:
                     continue
+
+                # ── ServerNotice (0x11): sunucunun hiz siniri bildirimi ──
+                # Yapi: magic(4) | type(1) | notice_type(1) | reason_len(2) |
+                #        duration_seconds(4) | reason[128]
+                # notice_type=3 (SpeedLimit) icinde duration_seconds km/s degeridir.
+                if ptype == PKT_SERVER_NOTICE and len(data) >= 138:
+                    notice_type = data[5]
+                    if notice_type == 3:
+                        limit = struct.unpack_from('<I', data, 8)[0]
+                        self.server_speed_limit = limit
+                        print(f"[*] Sunucu hiz siniri: {limit} km/s")
+                    continue
                 
                 if ptype == PKT_PING:
                     # Echo Pong: <I (magic), B (type=4), I (sequence), Q (timestamp_ms)
@@ -220,6 +236,7 @@ class TestBot:
                                 self.target_player_id = p_id
                                 print(f"[+] SENKRON: uzak oyuncu #{p_id} goruldu "
                                       f"({px:.0f}, {py:.0f}, {pz:.0f}) hdg={hdg:.1f} spd={spd:.0f}")
+                                self.last_remote_speed = spd
                             self.target_pos = (px, py, pz)
                             self.target_heading = hdg
                             self.trailer_pos = (tpx, tpy, tpz)
@@ -281,7 +298,7 @@ class TestBot:
                     self.heading,
                     0.0,      # pitch
                     0.0,      # roll
-                    self.speed_kph,
+                    getattr(self, "reported_speed", self.speed_kph),
                     0.0,      # steer_angle
                     self.flags,
                     model_pad,
@@ -363,10 +380,13 @@ def main():
                                                   "Loopback olmadan uzaktan baglanmak icin zorunlu.")
     parser.add_argument("--steam-id", type=int, default=76561198999999999,
                         help="SteamID64 (iki bot testi icin farkli verin)")
+    parser.add_argument("--speed", type=float, default=25.0,
+                        help="Bildirilecek hiz (km/s) - sunucu limiti kirpmasin diye test edilir)")
     args = parser.parse_args()
 
     bot = TestBot(host=args.server, port=args.port, name=args.name, steam_id=args.steam_id)
     bot.ticket = args.ticket
+    bot.reported_speed = args.speed
     if args.mirror:
         bot.mirror_mode = True
     bot.start()

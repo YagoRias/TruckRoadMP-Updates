@@ -1119,6 +1119,30 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                     " + uset g_use_speed_limiter 1");
         }
     }
+    // ── Hız sınırı: SUNUCU KARARININ MOTORA UYGULANMASI ───────────────────
+    //
+    // Sınır sunucudan gelir (ServerNotice/SpeedLimit). Bağlantı yoksa
+    // varsayılan 130 kullanılır. Sınır PERİYODİK olarak yeniden uygulanır:
+    // oyun içinden ya da başka bir mod tarafından kapatılsa bile fiziksel
+    // sınır geri gelir. "130'u aşma" kuralı böylece dayanıklı olur.
+    {
+        static auto last_speed_limit_apply = std::chrono::steady_clock::now();
+        const auto limit_now = std::chrono::steady_clock::now();
+        if (limit_now - last_speed_limit_apply >= std::chrono::seconds(30)) {
+            last_speed_limit_apply = limit_now;
+            const int limit_kph = g_net_client.is_connected()
+                ? g_net_client.get_server_speed_limit_kph()
+                : static_cast<int>(TRUCKROAD_SPEED_LIMIT_KPH);
+            char limit_buf[64];
+            snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%d\"", limit_kph);
+            ConsoleCommand::get().enqueue(limit_buf);
+            ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
+            ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
+            HookLog(std::string("Hiz siniri yeniden uygulandi: ") + limit_buf +
+                    " + uset g_use_speed_limiter 1");
+        }
+    }
+
     ConsoleCommand::get().process_pending();
     // The cheat commands (the vehicle definition export) are executed on the
     // same thread - the game's command handlers may only be called there.
