@@ -573,7 +573,32 @@ impl AccountDatabase {
                                         self.accounts.insert(key, acc);
                                     }
                                 }
-                                Some(_) => { /* aynı SteamID: mevcut kayıt korunur */ }
+                                Some(existing) => {
+                                    // AYNI SteamID: dosyadaki kayit ayni hesaptir,
+                                    // sadece daha guncel bilgileri tasir. Kayit
+                                    // TAMAMEN atilmaz - aksi halde kurucu kaydi
+                                    // (bos auth_secret ile ekleniyor) dosyadaki
+                                    // secret'i yukleyemez ve hesap ticket
+                                    // alamaz (NO_AUTH_SECRET).
+                                    let keep_secret = existing.auth_secret.clone();
+                                    let keep_email = existing.email.clone();
+                                    let keep_hash = existing.email_hash.clone();
+                                    let keep_registered = existing.registered_at;
+                                    let mut merged = acc;
+                                    if merged.auth_secret.is_empty() {
+                                        merged.auth_secret = keep_secret;
+                                    }
+                                    if merged.email.is_empty() {
+                                        merged.email = keep_email;
+                                    }
+                                    if merged.email_hash.is_empty() {
+                                        merged.email_hash = keep_hash;
+                                    }
+                                    if merged.registered_at == 0 {
+                                        merged.registered_at = keep_registered;
+                                    }
+                                    self.accounts.insert(key, merged);
+                                }
                                 None => {
                                     self.accounts.insert(key, acc);
                                 }
@@ -844,6 +869,54 @@ mod tests {
 
         // Sahibi girebilir.
         assert!(db.register_or_update(76561198444444444, "BravoTwo", "", "", 300).is_ok());
+
+        let _ = fs::remove_file(&acc_file);
+    }
+
+    /// REGRESYON: Dosyadaki kayit ayni SteamID ile zaten var olan bir
+    /// hesabi guncellemelidir - **atilmamalidir**.
+    ///
+    /// `AccountDatabase::new()` kurucu hesabi ("yagome") BOS auth_secret ile
+    /// ekler. Dosyadaki ayni SteamID'li kayit tamamen atilirsa secret hiç
+    /// yuklenmez ve hesap ticket alamaz (NO_AUTH_SECRET) - yani kurucunun
+    /// launcher'ı sunucuya baglanamaz.
+    #[test]
+    fn founder_auth_secret_is_loaded_from_the_accounts_file() {
+        let temp_dir = std::env::temp_dir().join("truckroad_test_acc6");
+        let _ = fs::create_dir_all(&temp_dir);
+        let acc_file = temp_dir.join("test_accounts_founder.json");
+        let _ = fs::remove_file(&acc_file);
+
+        let secret = "d42b743e46d6c8dc0d10c2230cecb4a7bc1e084292daff62c9f3c02a952bcf14";
+        let content = format!(
+            "{{\n  \"accounts\": [\n    {{\n      \"steam_id\": 76561198888313060,\n      \"username\": \"YAGOME\",\n      \"email\": \"demir@truckroadmp.com\",\n      \"email_hash\": \"founder\",\n      \"auth_secret\": \"{}\",\n      \"registered_at\": 1750000000,\n      \"last_seen_at\": 1750000000\n    }}\n  ]\n}}\n",
+            secret
+        );
+        fs::write(&acc_file, content).unwrap();
+
+        let mut db = AccountDatabase::new(&acc_file);
+        db.load_or_init().unwrap();
+
+        let rec = db.accounts.get("yagome").expect("kurucu kaydı yüklenmeli");
+        assert_eq!(
+            rec.steam_id, 76561198888313060,
+            "kurucunun SteamID'si korunmalı"
+        );
+        assert_eq!(
+            rec.auth_secret, secret,
+            "dosyadaki auth_secret kurucu kaydına YÜKLENMELİ"
+        );
+
+        // Kimlik belirteci bu secret ile üretilebilmeli.
+        let proof = db
+            .identity_proof(
+                "yagome",
+                76561198888313060,
+                &[0x11u8; 16],
+                1_700_000_000,
+            )
+            .expect("kimlik belirteci üretilebilmeli");
+        assert!(!proof.is_empty(), "kimlik belirteci boş olmamalı");
 
         let _ = fs::remove_file(&acc_file);
     }
