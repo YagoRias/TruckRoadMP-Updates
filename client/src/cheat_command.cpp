@@ -174,6 +174,7 @@ bool CheatCommand::scan_and_bind() {
     }
 
     m_handler = result.handler;
+    m_node_va = result.node_va;
     m_bind_error.clear();
     log("The cheat handler is bound (" + ToHex(m_handler) + ", node " +
         ToHex(static_cast<uintptr_t>(result.node_va)) + ", " +
@@ -213,6 +214,31 @@ void CheatCommand::register_in_console_table(cheat::ImageReader& reader, uint64_
 
     log("The 'cheat' command family is registered in the console command table "
         "(node " + cheat::node_name(reader, node_va) + ").");
+    log("Console list: " + cheat::describe_list(reader, list));
+}
+
+bool CheatCommand::ensure_registered() {
+    if (m_node_va == 0) return false;
+
+    HMODULE game = GetModuleHandleA("eurotrucks2.exe");
+    if (!game) game = GetModuleHandleA("amtrucks.exe");
+    if (!game) return false;
+
+    LoadedModuleReader reader;
+    if (!reader.open(game)) return false;
+
+    const uintptr_t dispatcher = ConsoleCommand::get().executor_address();
+    if (dispatcher == 0) return false;
+
+    cheat::ConsoleList list;
+    std::string error;
+    if (!cheat::find_console_list(reader, dispatcher, list, error)) return false;
+    if (!cheat::register_command_node(reader, m_node_va, list, error)) return false;
+
+    // The game rebuilds the command table while it loads its profile: the
+    // registration made at start up is overwritten then. Repeating it right
+    // before the command is the only way to survive that.
+    return true;
 }
 
 bool CheatCommand::try_init_throttled() {
@@ -305,6 +331,36 @@ bool CheatCommand::execute(const std::string& command) {
     // registered. The `cheat` node is linked into the console table by
     // scan_and_bind(), so the family is found and the holder is the game's
     // own - the safe path.
+    // The game rebuilds its console command table while it loads the profile,
+    // which overwrites the registration made at start up. The command family
+    // is therefore registered again right before the command runs.
+    ensure_registered();
+
+    // The dispatcher hashes the WHOLE command line and compares it with the
+    // hash of the command node (and afterwards with its name). A node whose
+    // name is the complete command therefore matches it - the mod owns such a
+    // node and links it into the list right before the command runs.
+    if (command.rfind("cheat ", 0) == 0) {
+        m_owned_command = command;
+        m_owned_node.name = m_owned_command.c_str();
+        m_owned_node.handler = m_handler;
+        m_owned_node.hash = cheat::command_name_hash(m_owned_command);
+
+        HMODULE game = GetModuleHandleA("eurotrucks2.exe");
+        if (!game) game = GetModuleHandleA("amtrucks.exe");
+        LoadedModuleReader reader;
+        const uintptr_t dispatcher = ConsoleCommand::get().executor_address();
+        if (game && dispatcher != 0 && reader.open(game)) {
+            cheat::ConsoleList list;
+            std::string error;
+            if (cheat::find_console_list(reader, dispatcher, list, error)) {
+                if (!cheat::link_owned_node(reader, list, m_owned_node)) {
+                    log("The cheat command could not be linked into the console table.");
+                }
+            }
+        }
+    }
+
     const bool handled = ConsoleCommand::get().execute(command);
 
     {

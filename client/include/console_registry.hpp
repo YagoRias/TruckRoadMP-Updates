@@ -232,6 +232,89 @@ inline bool looks_like_string(const ImageReader& reader, uint64_t va) {
     return false;
 }
 
+/// A command node that lives in the mod's own memory.
+///
+/// The game hashes the WHOLE command line and compares it with the hash of
+/// the command node; afterwards it compares the whole line with the name of
+/// the node. A node whose name is exactly "cheat export_truck" therefore
+/// matches the command line "cheat export_truck" - the node does NOT need to
+/// be called "cheat".
+///
+/// The node is allocated by the mod (the game never frees it) and it is linked
+/// into the list right before the command runs - the game rebuilds its command
+/// table while it loads, which drops the link again.
+struct OwnedCommandNode {
+    uint64_t next = 0;                          // +0x00
+    uint64_t reserved = 0;                      // +0x08
+    const char* name = nullptr;                 // +0x10
+    uint64_t handler = 0;                       // +0x18
+    uint64_t queue = 0xFFFFFFFFFFFFFFFFull;     // +0x20 (queue id -1)
+    uint32_t hash = 0;                          // +0x24
+    uint32_t flag = 1;                          // +0x28
+};
+static_assert(sizeof(OwnedCommandNode) == 0x30, "the node layout has to match the game's");
+
+/// Links the mod's own node into the console command list.
+inline bool link_owned_node(ImageReader& reader, const ConsoleList& list, OwnedCommandNode& node) {
+    uint8_t* head_slot = reader.write_at(list.head_va);
+    if (!head_slot) return false;
+
+    uint64_t old_head = 0;
+    std::memcpy(&old_head, head_slot, 8);
+
+    const uint64_t self = reinterpret_cast<uint64_t>(&node);
+    if (old_head == self) return true;  // already linked
+    if (old_head == 0) return false;
+    if (old_head == list.sentinel_va) {
+        node.next = old_head;
+        std::memcpy(head_slot, &self, 8);
+        return true;
+    }
+
+    // The current head has to be a command node (a readable name).
+    const uint8_t* head = reader.at(old_head);
+    if (!head) return false;
+    uint64_t head_name = 0;
+    std::memcpy(&head_name, head + 0x10, 8);
+    if (!looks_like_string(reader, head_name)) return false;
+
+    node.next = old_head;
+    std::memcpy(head_slot, &self, 8);
+    return true;
+}
+
+/// The name of the command node (for the log).
+inline std::string node_name(const ImageReader& reader, uint64_t node_va) {
+    const uint8_t* node = reader.at(node_va);
+    if (!node) return std::string();
+    uint64_t name_va = 0;
+    std::memcpy(&name_va, node + 0x10, 8);
+    const uint8_t* name = reader.at(name_va);
+    if (!name) return std::string();
+    size_t length = 0;
+    while (length < 64 && name[length] != 0) ++length;
+    return std::string(reinterpret_cast<const char*>(name), length);
+}
+
+/// Formats an address for the log.
+inline std::string to_hex(uint64_t value) {
+    char buffer[32] = { 0 };
+    std::snprintf(buffer, sizeof(buffer), "0x%llX", static_cast<unsigned long long>(value));
+    return std::string(buffer);
+}
+
+/// The hash of a command name - the way the dispatcher computes it.
+///
+/// The dispatcher hashes the first word of the command line
+/// (`h = h * 31 + c`, the classic Java string hash) and compares it with the
+/// hash stored in the command node (+0x24). A node whose hash field is empty
+/// is therefore NEVER found - the name is only compared afterwards.
+inline uint32_t command_name_hash(const std::string& name) {
+    uint32_t hash = 0;
+    for (unsigned char c : name) hash = hash * 31u + static_cast<uint32_t>(c);
+    return hash;
+}
+
 /// Links a command node into the console command list.
 ///
 /// The node is validated before anything is written:
@@ -268,10 +351,17 @@ inline bool register_command_node(ImageReader& reader, uint64_t node_va, const C
         error = "the command node has no handler inside the image";
         return false;
     }
-    if (gate != 0) {
-        error = "the command node is not enabled in this build";
+
+    // The dispatcher compares the hash of the command name with the hash field
+    // of the node (+0x24). The static table has that field empty - it has to
+    // be filled in here, otherwise the node is never found.
+    const std::string name = node_name(reader, node_va);
+    const uint32_t expected_gate = command_name_hash(name);
+    if (gate != 0 && static_cast<uint32_t>(gate) != expected_gate) {
+        error = "the command node carries a different name hash";
         return false;
     }
+    std::memcpy(node + 0x24, &expected_gate, 4);
 
     uint64_t old_head = 0;
     std::memcpy(&old_head, head_slot, 8);
@@ -307,6 +397,23 @@ inline bool register_command_node(ImageReader& reader, uint64_t node_va, const C
         return false;
     }
 
+    // The node may already sit somewhere in the list (the game rebuilds the
+    // command table while it loads - the registration is then lost and has to
+    // be repeated). Linking it a second time would create a cycle, so the
+    // list is walked first.
+    {
+        uint64_t cursor = old_head;
+        for (int step = 0; step < 4096; ++step) {
+            if (cursor == node_va) return true;  // already in the list
+            if (cursor == 0 || cursor == list.sentinel_va) break;
+            const uint8_t* current = reader.at(cursor);
+            if (!current) break;
+            uint64_t next = 0;
+            std::memcpy(&next, current + 0x00, 8);
+            cursor = next;
+        }
+    }
+
     // Link the node in front of the old head.
     uint64_t next = old_head;
     std::memcpy(node + 0x00, &next, 8);
@@ -314,17 +421,41 @@ inline bool register_command_node(ImageReader& reader, uint64_t node_va, const C
     return true;
 }
 
-/// The name of the command node (for the log).
-inline std::string node_name(const ImageReader& reader, uint64_t node_va) {
-    const uint8_t* node = reader.at(node_va);
-    if (!node) return std::string();
-    uint64_t name_va = 0;
-    std::memcpy(&name_va, node + 0x10, 8);
-    const uint8_t* name = reader.at(name_va);
-    if (!name) return std::string();
-    size_t length = 0;
-    while (length < 64 && name[length] != 0) ++length;
-    return std::string(reinterpret_cast<const char*>(name), length);
+/// Describes the console command list (diagnostics).
+///
+/// The list is walked from the head pointer the dispatcher uses and the first
+/// few command names are listed. That shows whether the registration really
+/// reached the list the dispatcher walks.
+inline std::string describe_list(const ImageReader& reader, const ConsoleList& list, int max_nodes = 6) {
+    std::string out = "head global " + to_hex(list.head_va) + " = ";
+    const uint8_t* head_slot = reader.at(list.head_va);
+    if (!head_slot) return out + "<okunamadi>";
+    uint64_t cursor = 0;
+    std::memcpy(&cursor, head_slot, 8);
+    out += to_hex(cursor);
+
+    uint64_t sentinel = 0;
+    const uint8_t* sentinel_bytes = reader.at(list.sentinel_va);
+    if (sentinel_bytes) {
+        std::memcpy(&sentinel, sentinel_bytes + 0x08, 8);
+        out += ", sentinel " + to_hex(list.sentinel_va) + " back=" + to_hex(sentinel);
+    }
+
+    for (int i = 0; i < max_nodes; ++i) {
+        if (cursor == 0 || cursor == list.sentinel_va) break;
+        const uint8_t* node = reader.at(cursor);
+        if (!node) { out += " | <okunamayan dugum>"; break; }
+        uint64_t next = 0;
+        int32_t gate = 0;
+        uint8_t flag = 0;
+        std::memcpy(&next, node + 0x00, 8);
+        std::memcpy(&gate, node + 0x24, 4);
+        std::memcpy(&flag, node + 0x28, 1);
+        out += " | " + node_name(reader, cursor) + " @" + to_hex(cursor) +
+               " gate=" + std::to_string(gate) + " flag=" + std::to_string(static_cast<int>(flag));
+        cursor = next;
+    }
+    return out;
 }
 
 } // namespace cheat

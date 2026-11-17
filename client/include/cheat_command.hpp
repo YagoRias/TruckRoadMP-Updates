@@ -6,6 +6,7 @@
 #include <string>
 
 #include "cheat_bridge.hpp"
+#include "console_registry.hpp"
 
 namespace TruckRoad {
 
@@ -75,12 +76,23 @@ private:
     /// from the list the dispatcher walks. Linking it in makes the game build
     /// the command holder itself, so the family runs on the safe path.
     void register_in_console_table(cheat::ImageReader& reader, uint64_t node_va);
+    /// Repeats the registration if the game rebuilt its command table.
+    ///
+    /// The game rebuilds the console command table while it loads its profile
+    /// - the registration made at start up is lost then. The command is
+    /// therefore registered again right before it runs.
+    bool ensure_registered();
     /// Binds the handler at most every 5 seconds and reports a failure only
     /// once per minute (a failed scan would otherwise spam the log).
     bool try_init_throttled();
     void log(const std::string& msg) const;
 
     uintptr_t m_handler = 0;
+    uint64_t m_node_va = 0;
+    /// The node the mod links into the console command table for a command
+    /// with arguments (the dispatcher hashes the WHOLE command line).
+    cheat::OwnedCommandNode m_owned_node;
+    std::string m_owned_command;
     std::string m_bind_error;
     bool m_initialized = false;
     uint64_t m_last_scan_attempt_tick = 0;

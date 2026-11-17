@@ -217,6 +217,42 @@ static void test_console_list() {
 }
 
 // ---------------------------------------------------------------------------
+// The command name hash
+// ---------------------------------------------------------------------------
+
+// The dispatcher hashes the first word of the command line the Java way
+// (h = h * 31 + c) and compares it with the hash stored in the command node
+// (+0x24). A node with an empty hash field is never found.
+//
+// The reference values were measured in the live game (the hash fields of the
+// runtime command nodes): exec = 3127441, echo = 3107365, uset = 3599309.
+static void test_name_hash() {
+    check(command_name_hash("") == 0u, "the hash of an empty name is 0");
+    check(command_name_hash("a") == 97u, "the hash of 'a' is 97");
+    check(command_name_hash("exec") == 3127441u, "the hash of 'exec' matches the game");
+    check(command_name_hash("echo") == 3107365u, "the hash of 'echo' matches the game");
+    check(command_name_hash("uset") == 3599309u, "the hash of 'uset' matches the game");
+    check(command_name_hash("cheat") == 94627027u, "the hash of 'cheat' is 94627027");
+
+    // The hash of the real node name has to match the value the dispatcher
+    // computes for the command word.
+    PeFileReader reader;
+    const char* ets2 = "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\bin\\win_x64\\eurotrucks2.exe";
+    if (reader.open(ets2)) {
+        const ScanResult result = scan_cheat_handler(reader);
+        check(result.handler != 0, "the 'cheat' node was found for the hash check");
+        if (result.handler != 0) {
+            const std::string name = node_name(reader, result.node_va);
+            check(name == "cheat", "the node carries the name 'cheat'");
+            check(command_name_hash(name) == 94627027u,
+                  "the hash of the real node name is the one the dispatcher expects");
+        }
+    }
+
+    printf("  [ok] the command name hash\n");
+}
+
+// ---------------------------------------------------------------------------
 // The real game binary
 // ---------------------------------------------------------------------------
 
@@ -313,6 +349,7 @@ int main() {
     printf("cheat_bridge tests\n");
     test_scan_logic();
     test_console_list();
+    test_name_hash();
 
     const char* ets2 = "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\bin\\win_x64\\eurotrucks2.exe";
     const char* ats = "D:\\Steam\\steamapps\\common\\American Truck Simulator\\bin\\win_x64\\amtrucks.exe";

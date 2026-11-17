@@ -511,6 +511,99 @@ Konsol dispatcher'in tutmasi gereken holder duzeni (handler govdesinden):
 `cheat_bridge` artik komutu **konsol dispatcher'i uzerinden** kosturur -
 boylece crash olmaz; komut kayitli degilse `-3` doner.
 
+## 18.11.2026 — CANLI OYUN TESTİ: DISPATCHER'IN KOMUT BULMA MEKANİZMASI
+
+### Olcum (ETS2 1.62.3.3s, 13.11.2026 build, canli oyun)
+
+Oyun acildi, DLL enjekte edildi, konsol tablosu **canli bellekten** okundu
+(`describe_list`):
+
+```
+head global 0x7FF73475B6A0 = 0x7FF734D8AC28
+sentinel    0x7FF73475B6B0
+cheat @0x7FF734D8AC28 gate=0        | exec @... gate=3127441
+echo  @...                           | uset @... gate=3599309
+flush_neg_cache @...                 | mm_dump @...
+```
+
+### Komut dugumu ve hash
+
+```
++0x00  sonraki dugum
++0x10  isim (const char*)
++0x18  handler
++0x20  queue id (-1)
++0x24  ISIMIN HASH'i  <-- dispatcher bunu karsilastirir
++0x28  bayt bayrak
+```
+
+Dispatcher'in **hash** fonksiyonu (0x1401E8140) klasik Java hash'idir:
+`h = h * 31 + c` (tohum 0). Canli degerlerle birebir dogrulandi:
+
+| isim | hash |
+|---|---|
+| exec | 3127441 |
+| echo | 3107365 |
+| uset | 3599309 |
+| cheat | 94627027 |
+
+**Hata:** statik tabloda `+0x24` BOS geliyor; dispatcher once hash'i
+karsilastirdigi icin dugum hic bulunamadan "unknown command" donuyordu.
+Duzeltme: `register_command_node` dugumun `+0x24` alanina ismin hash'ini
+yaziyor (`command_name_hash`).
+
+### Ikinci hata: ARGUMENTLI komutlar listede BULUNAMIYOR
+
+Canli testte dugum listeye baglandigi halde "cheat export_truck" yine
+reddedildi. Sebep: **dispatcher'in sorguladigi sey ilk kelime degil, komut
+satirinin tamami**. Kanit:
+
+* `g_set_time 13 52` ve `uset g_road_events 0.0` calisiyor - bunlar
+  **cvar yolundan** gecir (token builder 0x1401E81C2 + cvar manager
+  0x1401E8284).
+* Argumansiz komutlar ("exec", "echo", "mm_dump") liste yolundan bulunur
+  (satir=isim oldugu icin hash tutar).
+* "cheat export_truck" -> satirin tamami hash'lenir; dugumun adi "cheat"
+  oldugu icin tutmaz.
+
+**Duzeltme denemesi:** listenin basina, adi TAM komut satiri olan
+("cheat export_truck") modun kendi belleginde bir dugum baglandi
+(`OwnedCommandNode`) - yine reddedildi. Demek ki sorgu satirin tamami
+degil; argumanli komutlar liste yolundan **hic** gecmiyor.
+
+### Kalan yol (henuz yapilmadi)
+
+Argumanli komutlar **cvar yolundan** (cvar manager) gecmeli. Cvar tablosunun
+dugumu de ayni duzeni paylasiyor (+0x10 isim, +0x24 hash) - o yuzden
+"cheat" icin bir cvar kaydi (tip tanimi cheat handler'ini cagiracak
+sekilde) eklenebilir. Cvar yolu:
+`0x1401E8284 -> [0x142225D20+0x18] = 0x14010C460` (hash-map tabanli
+cvar setter, argv/holder'i ayni holder'dan aliyor).
+
+### Canli kanit: LAUNCHER GIRISI DUZELDI
+
+`db.rs` hatasi (kurucu hesabin `auth_secret`'i `accounts.json`'dan
+yuklenmiyordu -> NO_AUTH_SECRET) duzeltildi; yeni build VDS'e yuklendi.
+Canli oyunda:
+
+```
+[Hook] Session info: PlayerName=YAGOME, SteamID=76561198888313060,
+       Target=olivia.hidencloud.com:24699, Ticket=RUST_SIGNED_TICKET
+[Network] Handshake accepted! Connected to server 'TruckRoadMP Dedicated
+       Server #1' (60Hz) as Player ID #4
+[Network] Session token received from server.
+```
+
+Oyun HUD'unda: `TruckRoadMP v0.3.6 ... Oyuncu: 1 | Al Trafik: 0` ->
+uzaktaki oyuncu (bot) goruluyor.
+
+### Oyun ici / komut on ekleri
+
+`cheat` ailesi icin komut **"cheat export_truck"** bicimiyle yazilmalidir
+(dispatcher ilk kelimeye bakar). Duz "export_truck" bilinmeyen komuttur.
+`cheat_bridge` artik komutu **konsol dispatcher'i uzerinden** kosturur -
+boylece crash olmaz; komut kayitli degilse `-3` doner.
+
 ## 17.11.2026 — KIRILMA: "cheat" ailesi KONSOL TABLOSUNA BAGLANDI
 
 ### Kok bulgu
