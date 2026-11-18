@@ -122,6 +122,16 @@ static auto s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
 static float s_cursor_x = 960.0f;
 static float s_cursor_y = 540.0f;
 
+/// True while the mod's own UI owns the mouse.
+///
+/// The mouse is only taken away from the game WHILE DRIVING. In the menus the
+/// game needs the mouse: its menu cursor is driven by the same raw input, and
+/// a swallowed delta freezes it - the menu items (Kariyere Devam Et, ...) could
+/// not be clicked at all.
+static bool UiOwnsMouse() {
+    return g_gui.is_cursor_mode() && g_telemetry_data.in_game;
+}
+
 // Puts the ImGui cursor exactly on the system cursor.
 //
 // The game registers the mouse as RAW INPUT (RIDEV_NOLEGACY), so the legacy
@@ -357,7 +367,7 @@ static void TriggerF3Cycle() {
 
 // Hook SetCursorPos: Prevent ETS2 from centering/locking cursor while user is interacting with UI
 static BOOL WINAPI HookedSetCursorPos(int X, int Y) {
-    if (g_initialized && g_gui.is_cursor_mode()) {
+    if (g_initialized && UiOwnsMouse()) {
         return TRUE;
     }
     return oSetCursorPos ? oSetCursorPos(X, Y) : TRUE;
@@ -365,7 +375,7 @@ static BOOL WINAPI HookedSetCursorPos(int X, int Y) {
 
 // Hook ClipCursor: Prevent ETS2 from trapping cursor in a bounding box while UI is active
 static BOOL WINAPI HookedClipCursor(const RECT* lpRect) {
-    if (g_initialized && g_gui.is_cursor_mode()) {
+    if (g_initialized && UiOwnsMouse()) {
         if (oClipCursor) oClipCursor(nullptr);
         return TRUE;
     }
@@ -374,7 +384,7 @@ static BOOL WINAPI HookedClipCursor(const RECT* lpRect) {
 
 // Hook ShowCursor: Ensure cursor stays visible when UI is active
 static int WINAPI HookedShowCursor(BOOL bShow) {
-    if (g_initialized && g_gui.is_cursor_mode()) {
+    if (g_initialized && UiOwnsMouse()) {
         if (!bShow) {
             return 0;
         }
@@ -473,7 +483,7 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 }
             }
 
-            if (g_initialized && g_gui.is_cursor_mode()) {
+            if (g_initialized && UiOwnsMouse()) {
                 // UI / Cursor mode: Read deltas, update ImGui cursor, and zero out deltas to ETS2
                 LONG dx = raw->data.mouse.lLastX;
                 LONG dy = raw->data.mouse.lLastY;
@@ -545,7 +555,7 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     }
                 }
 
-                if (g_initialized && g_gui.is_cursor_mode()) {
+                if (g_initialized && UiOwnsMouse()) {
                     LONG dx = pri->data.mouse.lLastX;
                     LONG dy = pri->data.mouse.lLastY;
                     s_cursor_x = std::clamp(s_cursor_x + static_cast<float>(dx), 0.0f, max_w);
@@ -674,7 +684,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                     s_last_rmb_wnd = now_rmb;
                     g_gui.toggle_cursor_mode();
                     ImGuiIO& io = ImGui::GetIO();
-                    if (g_gui.is_cursor_mode()) {
+                    if (UiOwnsMouse()) {
                         ReleaseCapture();
                         ClipCursor(nullptr);
                         while (ShowCursor(TRUE) < 0);
@@ -791,7 +801,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         }
 
         ImGuiIO& io = ImGui::GetIO();
-        bool in_cursor_mode = g_gui.is_cursor_mode();
+        bool in_cursor_mode = UiOwnsMouse();
 
         if (in_cursor_mode) {
             // Free Windows cursor from any game-window constraint
@@ -1384,7 +1394,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
         ImGuiIO& io = ImGui::GetIO();
         static bool s_last_cursor_active = false;
-        bool cursor_active = g_gui.is_cursor_mode();
+        bool cursor_active = UiOwnsMouse();
 
         if (cursor_active != s_last_cursor_active) {
             s_last_cursor_active = cursor_active;
