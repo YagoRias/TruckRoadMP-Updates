@@ -3,6 +3,7 @@
 #include "voice_chat.hpp"
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
+#include "session_shared.hpp"
 #include <cmath>
 #include <ctime>
 #include <iomanip>
@@ -16,6 +17,36 @@ namespace TruckRoad {
 
 // Sunucunun hiz siniri (km/s) - ServerNotice ile gelir.
 std::atomic<int> g_server_speed_limit_kph{130};
+
+namespace {
+
+/// Reads the session from the shared memory the launcher publishes.
+///
+/// The launcher REFRESHES the signed ticket there: a ticket is only valid
+/// for a few minutes and the server also rejects a ticket that was already
+/// used. The client therefore reads it again before every handshake -
+/// otherwise every reconnect would keep using the expired ticket and would
+/// be rejected with "InvalidTicket" forever.
+bool refresh_session_from_shared_memory(std::string& user, std::string& ticket) {
+    HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+    if (!hMap) return false;
+
+    const auto* session = static_cast<const TruckRoadSharedSession*>(
+        MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession)));
+    bool ok = false;
+    if (session && session->magic == TRMP_MAGIC) {
+        if (session->username[0] != '\0') user = session->username;
+        if (session->session_ticket[0] != '\0') {
+            ticket = session->session_ticket;
+            ok = true;
+        }
+    }
+    if (session) UnmapViewOfFile(session);
+    CloseHandle(hMap);
+    return ok;
+}
+
+} // namespace
 
 static std::vector<std::string> GetNetLogPaths() {
     std::vector<std::string> paths;
@@ -149,6 +180,18 @@ void NetworkClient::stop() {
 }
 
 void NetworkClient::send_handshake() {
+    // The launcher refreshes the signed ticket in the shared memory while the
+    // game runs - read it again before every handshake so a reconnect uses a
+    // valid ticket instead of the expired one from the start.
+    {
+        std::string user = m_player_name;
+        std::string ticket = m_session_ticket;
+        if (refresh_session_from_shared_memory(user, ticket)) {
+            m_player_name = user;
+            m_session_ticket = ticket;
+        }
+    }
+
     HandshakeRequestPacket pkt{};
     pkt.magic = MAGIC_HEADER;
     pkt.packet_type = static_cast<uint8_t>(PacketType::HandshakeRequest);

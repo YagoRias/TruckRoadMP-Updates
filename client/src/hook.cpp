@@ -122,6 +122,30 @@ static auto s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
 static float s_cursor_x = 960.0f;
 static float s_cursor_y = 540.0f;
 
+// Puts the ImGui cursor exactly on the system cursor.
+//
+// The game registers the mouse as RAW INPUT (RIDEV_NOLEGACY), so the legacy
+// WM_MOUSEMOVE messages never arrive and the cursor position can only be
+// accumulated from the raw deltas. That accumulation has to START at the real
+// cursor position - otherwise the whole UI is offset by a constant amount and
+// its buttons cannot be clicked (the cursor appears "under" the buttons).
+//
+// While the cursor mode is active the game may not move the system cursor
+// any more (SetCursorPos / ClipCursor are hooked), so reading the real
+// position every frame is safe and always correct.
+static void SyncCursorToSystem() {
+    POINT pt;
+    if (!::GetCursorPos(&pt)) return;
+    if (g_hwnd) {
+        ::ScreenToClient(g_hwnd, &pt);
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    const float max_w = (io.DisplaySize.x > 100.0f) ? io.DisplaySize.x : 1920.0f;
+    const float max_h = (io.DisplaySize.y > 100.0f) ? io.DisplaySize.y : 1080.0f;
+    s_cursor_x = std::clamp(static_cast<float>(pt.x), 0.0f, max_w);
+    s_cursor_y = std::clamp(static_cast<float>(pt.y), 0.0f, max_h);
+}
+
 // Timestamp of the last TAB right-click that toggled the mouse mode. The click itself is
 // never reported to ImGui, so it cannot open a context menu by accident.
 static uint64_t s_last_mouse_toggle_tick = 0;
@@ -241,10 +265,7 @@ static void ToggleTabMouseInput(ImGuiIO& io) {
         while (ShowCursor(TRUE) < 0);
         io.MouseDrawCursor = true;
         io.WantCaptureMouse = true;
-        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
-            s_cursor_x = io.DisplaySize.x * 0.5f;
-            s_cursor_y = io.DisplaySize.y * 0.5f;
-        }
+        SyncCursorToSystem();
     } else {
         io.WantCaptureMouse = false;
         while (ShowCursor(FALSE) >= 0);
@@ -658,10 +679,7 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                         ClipCursor(nullptr);
                         while (ShowCursor(TRUE) < 0);
                         io.MouseDrawCursor = true;
-                        if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
-                            s_cursor_x = io.DisplaySize.x * 0.5f;
-                            s_cursor_y = io.DisplaySize.y * 0.5f;
-                        }
+                        SyncCursorToSystem();
                     } else {
                         while (ShowCursor(FALSE) >= 0);
                         io.MouseDrawCursor = false;
@@ -1375,10 +1393,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 ClipCursor(nullptr);
                 while (ShowCursor(TRUE) < 0);
                 io.MouseDrawCursor = true;
-                if (io.DisplaySize.x > 100.0f && io.DisplaySize.y > 100.0f) {
-                    s_cursor_x = io.DisplaySize.x * 0.5f;
-                    s_cursor_y = io.DisplaySize.y * 0.5f;
-                }
+                SyncCursorToSystem();
             } else {
                 while (ShowCursor(FALSE) >= 0);
                 io.MouseDrawCursor = false;
@@ -1387,7 +1402,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         }
 
         if (cursor_active) {
-            // Feed liberated cursor coordinates (accumulated from RawInput & WM_MOUSEMOVE)
+            // Feed liberated cursor coordinates. The real system cursor is the
+            // source of truth (the raw deltas only keep it smooth): the game
+            // uses raw input, so the legacy mouse messages never arrive and an
+            // accumulated position would drift away from the real cursor.
+            SyncCursorToSystem();
             io.AddMousePosEvent(s_cursor_x, s_cursor_y);
 
             // Direct hardware mouse button polling

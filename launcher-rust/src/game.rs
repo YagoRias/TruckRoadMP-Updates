@@ -780,6 +780,16 @@ where
     let emit_event_arc = Arc::new(emit_event);
     let proc_name_string = proc_name.to_string();
 
+    // The signed ticket is only valid for a few minutes and the server also
+    // rejects a ticket that was already used. The launcher therefore refreshes
+    // it in the shared memory while the game runs - the client reads it again
+    // before every handshake, so a reconnect works with a fresh ticket.
+    let refresh_user = user.clone();
+    let refresh_host = config.server_host.clone();
+    let refresh_port = config.server_port;
+    let refresh_name = driver_name.clone();
+    let refresh_sid = steam_id.clone();
+
     thread::spawn(move || {
         IS_GAME_RUNNING.store(true, Ordering::SeqCst);
 
@@ -802,9 +812,23 @@ where
                 }),
             );
 
-            // Poll until game exits
+            // Poll until game exits - and refresh the ticket every minute.
+            let mut last_refresh = std::time::Instant::now();
             while is_process_running(&proc_name_string) {
                 thread::sleep(Duration::from_secs(2));
+                if last_refresh.elapsed() >= Duration::from_secs(60) {
+                    last_refresh = std::time::Instant::now();
+                    let ticket = create_launch_ticket(&refresh_user, &refresh_host, refresh_port);
+                    if !ticket.is_empty() {
+                        publish_session_shared_mem(
+                            &ticket,
+                            &refresh_sid,
+                            &refresh_name,
+                            &refresh_host,
+                            refresh_port,
+                        );
+                    }
+                }
             }
         }
 
