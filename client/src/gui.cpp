@@ -4,6 +4,7 @@
 #include "net_client.hpp"
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
+#include "native_actor_runtime.hpp"
 #include "road_network.hpp"
 #include "console_command.hpp"
 #include "cheat_command.hpp"
@@ -2612,6 +2613,21 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                                 "[TruckRoad] Etiket rengi guncellendi.",
                                 "[TruckRoad] Custom tag color updated."
                             ));
+                        } else if (_stricmp(trimmed.c_str(), "/nativespawn") == 0 ||
+                                   _strnicmp(trimmed.c_str(), "/nativespawn ", 13) == 0) {
+                            std::string arg = (trimmed.size() > 13) ? trimmed.substr(13) : "status";
+                            while (!arg.empty() && (arg.front() == ' ' || arg.front() == '\t')) arg.erase(arg.begin());
+                            if (_stricmp(arg.c_str(), "on") == 0 || arg == "1" || _stricmp(arg.c_str(), "ac") == 0) {
+                                NativeActorRuntime::get().set_enabled(true, true);
+                                net.add_local_system_chat("[TruckRoad] Native 3D arac dogurma ACILDI (" +
+                                                          NativeActorRuntime::get().get_status_summary() + ")");
+                            } else if (_stricmp(arg.c_str(), "off") == 0 || arg == "0" || _stricmp(arg.c_str(), "kapat") == 0) {
+                                NativeActorRuntime::get().set_enabled(false, true);
+                                net.add_local_system_chat("[TruckRoad] Native 3D arac dogurma KAPATILDI (ImGui 3D yedegi aktif).");
+                            } else {
+                                net.add_local_system_chat("[TruckRoad] " + NativeActorRuntime::get().get_status_summary() +
+                                                          " | Kullanim: /nativespawn on | off | status");
+                            }
                         } else if (_stricmp(trimmed.c_str(), "/help") == 0 ||
                                    _stricmp(trimmed.c_str(), "/yardim") == 0 ||
                                    _stricmp(trimmed.c_str(), "!help") == 0 ||
@@ -2622,6 +2638,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             net.add_local_system_chat("  /renk <renk>  : Etiket rengini degistirir (mavi, altin, yesil, kirmizi, mor, beyaz)");
                             net.add_local_system_chat("  /fix / /tamir : Araci ve dorseyi ucretsiz onarir (120s bekleme)");
                             net.add_local_system_chat("  /job / /yuk   : Konvoy yuk dagiticisi ekranini acar");
+                            net.add_local_system_chat("  /nativespawn  : Motor-native 3B arac ac/kapat (/nativespawn on|off|status)");
                             net.add_local_system_chat("  /weather <0-3>: Sunucu hava durumunu degistirir (0=Gunesli, 1=Bulutlu, 2=Yagmur, 3=Firtina)");
                             net.add_local_system_chat("  /time <saat>  : Sunucu saatini ayarlar (or. /time 14:00)");
                             net.add_local_system_chat("  F10           : Sinematik / Temiz Ekran Modu (HUD gizleme)");

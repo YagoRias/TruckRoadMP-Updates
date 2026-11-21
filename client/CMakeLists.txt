@@ -44,6 +44,7 @@ set(CLIENT_SOURCES
     src/sii_injector.cpp
     src/sii_repair.cpp
     src/actor_injector.cpp
+    src/native_actor_runtime.cpp
     src/console_command.cpp
     src/cheat_command.cpp
     src/engine_probe.cpp

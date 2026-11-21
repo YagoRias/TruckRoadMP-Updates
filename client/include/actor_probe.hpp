@@ -418,5 +418,585 @@ inline void unpack_position(const Position& position, float scale, double& x, do
         static_cast<double>(position.grid[1]) * static_cast<double>(scale);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+//  Prism3D 32-byte `placement_t` and Unit Quaternion (`quat_t`)
+//  Verified on BOTH ETS2 1.62.3.3s (`0x1405DCBFA`, `0x142573450`) & ATS 1.62.2.2s
+// ─────────────────────────────────────────────────────────────────────────────
+
+struct Quat {
+    float w = 1.0f;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+static_assert(sizeof(Quat) == 0x10, "unexpected quat layout");
+
+struct Placement {
+    Position pos{};   ///< +0x00 .. +0x0F (local[3] + grid[2])
+    Quat     rot{};   ///< +0x10 .. +0x1F (w, x, y, z; identity = {1,0,0,0})
+};
+static_assert(sizeof(Placement) == 0x20, "unexpected placement layout");
+
+inline Quat normalize_quat(Quat q) {
+    const float len2 = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
+    if (!(len2 > 1e-12f) || !std::isfinite(len2)) {
+        return Quat{1.0f, 0.0f, 0.0f, 0.0f};
+    }
+    const float inv = 1.0f / std::sqrt(len2);
+    return Quat{q.w * inv, q.x * inv, q.y * inv, q.z * inv};
+}
+
+/// Converts TruckRoadMP compass heading (0=North -Z, 90=East +X, CW degrees),
+/// pitch (+nose up, degrees), and roll (+right down, degrees) into a Prism3D
+/// right-handed unit quaternion (`q = q_y(-heading) * q_x(pitch) * q_z(-roll)`).
+inline Quat euler_deg_to_quat(float heading_deg, float pitch_deg, float roll_deg) {
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float hy = -heading_deg * kDegToRad * 0.5f;
+    const float hp =  pitch_deg   * kDegToRad * 0.5f;
+    const float hr = -roll_deg    * kDegToRad * 0.5f;
+
+    const float cy = std::cos(hy), sy = std::sin(hy);
+    const float cp = std::cos(hp), sp = std::sin(hp);
+    const float cr = std::cos(hr), sr = std::sin(hr);
+
+    // Intrinsic Y-X-Z multiplication: Qy * Qx * Qz
+    Quat q;
+    q.w = cy * cp * cr + sy * sp * sr;
+    q.x = cy * sp * cr + sy * cp * sr;
+    q.y = sy * cp * cr - cy * sp * sr;
+    q.z = cy * cp * sr - sy * sp * cr;
+    return normalize_quat(q);
+}
+
+/// Shortest-arc Spherical Linear Interpolation (SLERP) between two unit
+/// quaternions. Flips hemisphere when dot(a, b) < 0 so orientation never
+/// spins the long way around.
+inline Quat quat_slerp(Quat a, Quat b, float t) {
+    a = normalize_quat(a);
+    b = normalize_quat(b);
+    if (t <= 0.0f) return a;
+    if (t >= 1.0f) return b;
+
+    float dot = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+    if (dot < 0.0f) {
+        dot = -dot;
+        b.w = -b.w; b.x = -b.x; b.y = -b.y; b.z = -b.z;
+    }
+    if (dot > 0.9995f) {
+        return normalize_quat(Quat{
+            a.w + (b.w - a.w) * t,
+            a.x + (b.x - a.x) * t,
+            a.y + (b.y - a.y) * t,
+            a.z + (b.z - a.z) * t
+        });
+    }
+    const float theta_0 = std::acos(dot);
+    const float sin_theta_0 = std::sin(theta_0);
+    const float theta = theta_0 * t;
+    const float s0 = std::cos(theta) - dot * std::sin(theta) / sin_theta_0;
+    const float s1 = std::sin(theta) / sin_theta_0;
+    return normalize_quat(Quat{
+        s0 * a.w + s1 * b.w,
+        s0 * a.x + s1 * b.x,
+        s0 * a.y + s1 * b.y,
+        s0 * a.z + s1 * b.z
+    });
+}
+
+inline Placement pack_placement(double x, double y, double z,
+                                const Quat& rot, float scale = 512.0f) {
+    Placement p;
+    p.pos = pack_position(x, y, z, scale);
+    p.rot = normalize_quat(rot);
+    return p;
+}
+
+inline Placement pack_placement(double x, double y, double z,
+                                float heading_deg, float pitch_deg, float roll_deg,
+                                float scale = 512.0f) {
+    return pack_placement(x, y, z, euler_deg_to_quat(heading_deg, pitch_deg, roll_deg), scale);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Dual-verified ETS2 (1.62.3.3s) & ATS (1.62.2.2s) Engine Struct Offsets,
+//  Vtable Slots, Collision Layers, and Light Bitmasks
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace offsets {
+    // World & 3D Scene
+    constexpr uint32_t kWorldPhysicsScene   = 0x2D90;
+    constexpr uint32_t kWorldPlayerActor    = 0x31B0;
+    constexpr uint32_t kWorldSceneHolder    = 0x36A8;
+    constexpr uint32_t kSceneHolderScene    = 0x0020;
+    constexpr uint32_t kSceneListHead       = 0x0018;
+    constexpr uint32_t kSceneListSentinel   = 0x0028;
+    constexpr uint32_t kSceneEntryUnit      = 0x0018;
+
+    // Prism3D unit_t base & intrusive refcount
+    constexpr uint32_t kUnitRefCount        = 0x0008;
+    constexpr uint32_t kUnitSceneNode       = 0x0010;
+    constexpr uint32_t kRefOwnerToggleMask  = 0x60000000u;
+    constexpr uint32_t kRefOwnerAddValue    = 0x20000001u;
+    constexpr uint32_t kRefCountMask        = 0x01FFFFFFu;
+
+    // game_physics_vehicle (0x1668) & game_trailer_actor (0x12B0) shared layout
+    constexpr uint32_t kVehChassisBody      = 0x0030;
+    constexpr uint32_t kVehWheelsCtrl       = 0x0150;
+    constexpr uint32_t kVehDataUnit         = 0x01F8;
+    constexpr uint32_t kVehSpecData         = 0x0200;
+    constexpr uint32_t kVehLightsMask       = 0x02A0;
+    constexpr uint32_t kVehSteerCtrl        = 0x06C0;
+    constexpr uint32_t kVehSimActive        = 0x0765;
+    constexpr uint32_t kVehLoadState        = 0x0C68;
+    constexpr int32_t  kVehLoadStateReady   = 6;
+
+    // Truck-only (`game_physics_vehicle`) & Trailer-only (`game_trailer_actor`)
+    constexpr uint32_t kGpvCabinBody        = 0x1278;
+    constexpr uint32_t kGpvCoupledTrailer   = 0x1580;
+    constexpr uint32_t kGtaSlaveTrailer     = 0x1058;
+    constexpr uint32_t kActorTrailerHead    = 0x00C8;
+
+    // Wheel & Steering controller sub-arrays
+    constexpr uint32_t kSpecWheelCount      = 0x0678;
+    constexpr uint32_t kWheelsRotData       = 0x0310;
+    constexpr uint32_t kWheelsRotCount      = 0x0318;
+    constexpr uint32_t kSteerAnglesData     = 0x0038;
+    constexpr uint32_t kSteerAnglesCount    = 0x0040;
+    constexpr uint32_t kSteerMapData        = 0x00A8;
+    constexpr uint32_t kSteerMapCount       = 0x00B0;
+
+    // Vtable slot indices on `game_physics_vehicle` & `game_trailer_actor`
+    constexpr size_t   kVtUninit               = 1;   // +0x008
+    constexpr size_t   kVtPumpB                = 13;  // +0x068
+    constexpr size_t   kVtInit                 = 16;  // +0x080
+    constexpr size_t   kVtGetPlacement         = 31;  // +0x0F8
+    constexpr size_t   kVtSetPlacement         = 34;  // +0x110
+    constexpr size_t   kVtSetSimActive         = 50;  // +0x190
+    constexpr size_t   kVtSetCollisionLayer    = 61;  // +0x1E8
+    constexpr size_t   kVtSetPlacementAligned  = 85;  // +0x2A8
+    constexpr size_t   kVtPumpA                = 88;  // +0x2C0
+
+    // Collision layers verified at 0x1408A6E3E & 0x141689620
+    constexpr uint32_t kCollLayerGhostNcz      = 0u;  // Ghost Mode / NCZ (no collision)
+    constexpr uint32_t kCollLayerTruckChassis  = 6u;  // Solid truck chassis
+    constexpr uint32_t kCollLayerTruckCabin    = 7u;  // Solid truck cabin
+    constexpr uint32_t kCollLayerTrailer       = 8u;  // Solid trailer
+
+    // Prism3D light bitmask (`gpv + 0x2A0` & `gta + 0x2A0`), verified at 0x140960580
+    constexpr uint32_t kPrismLightParking      = 0x0001u;
+    constexpr uint32_t kPrismLightLowBeam      = 0x0002u;
+    constexpr uint32_t kPrismLightHighBeam     = 0x0004u;
+    constexpr uint32_t kPrismLightAuxFrontHi   = 0x0008u;
+    constexpr uint32_t kPrismLightAuxRoofHi    = 0x0010u;
+    constexpr uint32_t kPrismLightBrake        = 0x0020u;
+    constexpr uint32_t kPrismLightBlinkerL     = 0x0040u;
+    constexpr uint32_t kPrismLightBlinkerR     = 0x0080u;
+    constexpr uint32_t kPrismLightReverse      = 0x0100u;
+    constexpr uint32_t kPrismLightBeacon       = 0x0200u;
+    constexpr uint32_t kPrismLightDrl          = 0x1000u;
+    constexpr uint32_t kPrismLightElectrics    = 0x4000u;
+} // namespace offsets
+
+/// Translates TruckRoadMP wire `flags` (`FLAG_*` in protocol.hpp) &
+/// `light_state` (`LSTATE_*` in protocol.hpp) bits into Prism3D's native
+/// `uint32_t` light mask at `[gpv/gta + 0x2A0]`.
+inline uint32_t map_trmp_lights_to_prism(uint32_t flags, uint32_t light_state, bool blink_on) {
+    uint32_t mask = offsets::kPrismLightElectrics | offsets::kPrismLightDrl;
+    // protocol.hpp FLAG_* bit positions:
+    //   0: BLINKER_LEFT, 1: BLINKER_RIGHT, 2: PARKING, 3: BEAM_LOW,
+    //   4: BEAM_HIGH, 5: BEACON, 6: BRAKE, 7: REVERSE, 8: HAZARD
+    // protocol.hpp LSTATE_* bit positions:
+    //   0: BEACON, 1: BRAKE, 2: REVERSE, 3: BLINKER_L_TRL, 4: BLINKER_R_TRL,
+    //   5: BEAM_LOW, 6: BEAM_HIGH, 7: PARKING, 8: HAZARD
+    const bool parking  = (flags & (1u << 2)) != 0 || (light_state & (1u << 7)) != 0;
+    const bool low_beam = (flags & (1u << 3)) != 0 || (light_state & (1u << 5)) != 0;
+    const bool high_bm  = (flags & (1u << 4)) != 0 || (light_state & (1u << 6)) != 0;
+    const bool beacon   = (flags & (1u << 5)) != 0 || (light_state & (1u << 0)) != 0;
+    const bool brake    = (flags & (1u << 6)) != 0 || (light_state & (1u << 1)) != 0;
+    const bool reverse  = (flags & (1u << 7)) != 0 || (light_state & (1u << 2)) != 0;
+    const bool hazard   = (flags & (1u << 8)) != 0 || (light_state & (1u << 8)) != 0;
+    const bool blink_l  = hazard || (flags & (1u << 0)) != 0 || (light_state & (1u << 3)) != 0;
+    const bool blink_r  = hazard || (flags & (1u << 1)) != 0 || (light_state & (1u << 4)) != 0;
+
+    if (parking || low_beam)   mask |= offsets::kPrismLightParking;
+    if (low_beam)              mask |= offsets::kPrismLightLowBeam;
+    if (high_bm)               mask |= offsets::kPrismLightHighBeam;
+    if (brake)                 mask |= offsets::kPrismLightBrake;
+    if (reverse)               mask |= offsets::kPrismLightReverse;
+    if (blink_on && blink_l)   mask |= offsets::kPrismLightBlinkerL;
+    if (blink_on && blink_r)   mask |= offsets::kPrismLightBlinkerR;
+    if (beacon)                mask |= offsets::kPrismLightBeacon;
+    return mask;
+}
+
+/// Scans executable sections for an IDA-style pattern (`"48 8B ? ? 05"`).
+/// Returns ALL matching VAs so callers can enforce `hits.size() == 1`.
+inline std::vector<uint64_t> find_ida_pattern(const cheat::ImageReader& reader,
+                                              const char* ida_pattern) {
+    std::vector<uint64_t> hits;
+    if (!ida_pattern || !*ida_pattern) return hits;
+
+    std::vector<uint8_t> bytes_pat;
+    std::vector<uint8_t> mask;
+    const char* p = ida_pattern;
+    while (*p) {
+        while (*p == ' ' || *p == '\t') ++p;
+        if (!*p) break;
+        if (*p == '?') {
+            bytes_pat.push_back(0);
+            mask.push_back(0);
+            ++p;
+            if (*p == '?') ++p;
+            continue;
+        }
+        auto hex_val = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        const int hi = hex_val(p[0]);
+        const int lo = p[1] ? hex_val(p[1]) : -1;
+        if (hi < 0 || lo < 0) return {};
+        bytes_pat.push_back(static_cast<uint8_t>((hi << 4) | lo));
+        mask.push_back(1);
+        p += 2;
+    }
+    if (bytes_pat.empty()) return hits;
+
+    // Anchor on the first non-wildcard byte for fast memchr skipping.
+    size_t anchor = 0;
+    while (anchor < mask.size() && mask[anchor] == 0) ++anchor;
+    if (anchor == mask.size()) return hits;
+
+    const size_t pat_len = bytes_pat.size();
+    const uint8_t anchor_byte = bytes_pat[anchor];
+
+    for (const cheat::PeRegion& region : reader.regions()) {
+        if (!region.executable) continue;
+        const uint8_t* data = reader.at(region.va);
+        if (!data) continue;
+        const uint64_t limit = reader.usable_size(region);
+        if (limit < pat_len) continue;
+
+        uint64_t pos = anchor;
+        const uint64_t max_anchor = limit - (pat_len - anchor);
+        while (pos <= max_anchor) {
+            const uint8_t* found = reinterpret_cast<const uint8_t*>(
+                std::memchr(data + pos, anchor_byte, static_cast<size_t>(max_anchor - pos + 1)));
+            if (!found) break;
+            const uint64_t start = static_cast<uint64_t>(found - data) - anchor;
+            bool ok = true;
+            for (size_t k = 0; k < pat_len; ++k) {
+                if (mask[k] && data[start + k] != bytes_pat[k]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                hits.push_back(region.va + start);
+            }
+            pos = start + anchor + 1;
+        }
+    }
+    return hits;
+}
+
+/// Complete set of dynamically resolved engine-native 3D vehicle bindings.
+/// Every single field is resolved from unique byte patterns (ZERO hardcoded VAs).
+struct NativeActorBindings {
+    // Globals
+    uint64_t g_world_va = 0;
+    uint64_t g_default_unit_sys_idx_va = 0;
+    uint64_t g_unit_sys_table_va = 0;
+    float    grid_scale = 512.0f;
+
+    // Deserialisers (`load_unit_tree<vehicle_u>` / `<trailer_u>`)
+    uint64_t load_unit_tree_vehicle_va = 0;
+    uint64_t load_unit_tree_trailer_va = 0;
+
+    // Truck (`game_physics_vehicle`) lifecycle & control
+    uint64_t gpv_factory_va = 0;
+    uint64_t gpv_init_va = 0;
+    uint64_t gpv_uninit_va = 0;
+    uint64_t gpv_set_placement_va = 0;
+    uint64_t gpv_get_placement_va = 0;
+    uint64_t gpv_set_placement_aligned_va = 0;
+    uint64_t gpv_couple_trailer_va = 0;
+    uint64_t gpv_set_coll_layer_va = 0;
+    uint64_t gpv_set_sim_active_va = 0;
+    uint64_t gpv_apply_lights_va = 0;
+
+    // Trailer (`game_trailer_actor`) lifecycle & control
+    uint64_t gta_factory_va = 0;
+    uint64_t gta_init_va = 0;
+    uint64_t gta_uninit_va = 0;
+    uint64_t gta_set_placement_va = 0;
+    uint64_t gta_set_coll_layer_va = 0;
+
+    // Shared helpers, scene management, physics & teardown
+    uint64_t wait_until_loaded_va = 0;
+    uint64_t align_truck_and_trailer_va = 0;
+    uint64_t scene_add_va = 0;
+    uint64_t scene_remove_va = 0;
+    uint64_t unit_destroy_free_va = 0;
+    uint64_t phys_actor_set_coll_layer_va = 0;
+    uint64_t phys_actor_add_to_scene_va = 0;
+    uint64_t phys_actor_remove_from_scene_va = 0;
+    uint64_t physics_vehicle_uninit_base_va = 0;
+
+    // Reference / diagnostic symbols
+    uint64_t game_actor_teleport_va = 0;   ///< player-only (NEVER call at 60 Hz for remote!)
+    uint64_t game_actor_init_va = 0;
+    uint64_t wheel_rotation_getter_va = 0;
+    uint64_t wheel_steering_getter_va = 0;
+
+    int resolved_count = 0;
+    int total_count = 0;
+    bool valid = false;
+    std::string error;
+};
+
+/// Scans the game PE image (live module or offline file) for all engine-native
+/// 3D vehicle spawn, 60 Hz placement, Ghost Mode/NCZ, trailer chain, lighting,
+/// and clean despawn primitives. Requires exact uniqueness (`hits.size() == 1`)
+/// for every pattern.
+inline NativeActorBindings probe_native_actor_bindings(const cheat::ImageReader& reader) {
+    NativeActorBindings b;
+
+    auto match_unique = [&](const char* pat, const char* label, uint64_t& out_va) -> bool {
+        ++b.total_count;
+        const std::vector<uint64_t> hits = find_ida_pattern(reader, pat);
+        if (hits.size() != 1) {
+            if (b.error.empty()) {
+                b.error = std::string(label) + " matched " + std::to_string(hits.size()) + " times (expected 1)";
+            }
+            return false;
+        }
+        out_va = hits[0];
+        ++b.resolved_count;
+        return true;
+    };
+
+    // 1. physics_vehicle_u::uninit_base -> resolves g_world_va at +0x22 (`48 8B 05 rel32`)
+    if (match_unique(
+            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 "
+            "48 8B D9 E8 ? ? ? ? 48 8B 05 ? ? ? ? 48 8B 8B 78 0F 00 00 4C 8B B0 90 2D 00 00 "
+            "48 85 C9 74 0A 48 8B 01",
+            "physics_vehicle_u::uninit_base", b.physics_vehicle_uninit_base_va)) {
+        b.g_world_va = rip_target(reader, b.physics_vehicle_uninit_base_va + 0x22, 3, 7);
+    }
+
+    // 2. standalone_spawn_ref -> resolves g_default_unit_sys_idx (+0x21) & g_unit_sys_table (+0x3C)
+    uint64_t standalone_ref_va = 0;
+    if (match_unique(
+            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 "
+            "48 81 EC 80 00 00 00 8B 05 ? ? ? ? 4D 8B F1 49 8B E8 48 8B FA 48 8B F1 83 F8 04",
+            "standalone_spawn_ref", standalone_ref_va)) {
+        b.g_default_unit_sys_idx_va = rip_target(reader, standalone_ref_va + 0x21, 2, 6);
+        // Locate `4C 8D 25 rel32` (lea r12, [rip+disp]) within +0x30..+0x50
+        const uint8_t* code = reader.at(standalone_ref_va);
+        if (code) {
+            for (uint32_t off = 0x30; off <= 0x50; ++off) {
+                if (code[off] == 0x4C && code[off + 1] == 0x8D && code[off + 2] == 0x25) {
+                    b.g_unit_sys_table_va = rip_target(reader, standalone_ref_va + off, 3, 7);
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3. load_unit_tree<vehicle_u> (`E8 rel32` at match + 0x30)
+    uint64_t load_veh_site = 0;
+    if (match_unique(
+            "75 08 48 8B CA E8 ? ? ? ? 48 8D 45 FF 48 89 7D EF 48 89 45 E7 48 8D 4D AF "
+            "48 8D 05 ? ? ? ? 48 C7 45 F7 01 00 00 00 49 8B D7 48 89 45 DF E8 ? ? ? ?",
+            "load_unit_tree<vehicle_u>_site", load_veh_site)) {
+        b.load_unit_tree_vehicle_va = rip_target(reader, load_veh_site + 0x30, 1, 5);
+    }
+
+    // 4. load_unit_tree<trailer_u> (`E8 rel32` at match + 0x48)
+    uint64_t load_trl_site = 0;
+    if (match_unique(
+            "48 89 9C 24 88 00 00 00 48 8D 44 24 40 48 89 44 24 28 48 8D 8C 24 98 00 00 00 "
+            "48 8D 05 ? ? ? ? 48 89 AC 24 90 00 00 00 33 DB 48 89 74 24 60 48 89 44 24 20 "
+            "4C 89 74 24 58 48 89 5C 24 30 48 C7 44 24 38 01 00 00 00 E8 ? ? ? ? 4C 8B 30 "
+            "48 89 18 4D 85 F6",
+            "load_unit_tree<trailer_u>_site", load_trl_site)) {
+        b.load_unit_tree_trailer_va = rip_target(reader, load_trl_site + 0x48, 1, 5);
+    }
+
+    // 5. Truck (`game_physics_vehicle`) functions
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 30 48 8B F9 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B D8 48 85 C0 "
+        "75 0B 48 8B 5C 24 40 48 83 C4 30 5F C3 48 8B D7 48 8B CB E8 ? ? ? ? "
+        "4C 8D 83 88 15 00 00 33 FF 48 8D 05 ? ? ? ? 89 7C 24 28",
+        "game_physics_vehicle::factory", b.gpv_factory_va);
+
+    match_unique(
+        "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? B2 01 48 8B CB E8 ? ? ? ? "
+        "48 8B 83 D0 15 00 00 48 85 C0 74 25 8B 40 08 C1 E8 1F",
+        "game_physics_vehicle::init", b.gpv_init_va);
+
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 48 81 C1 A8 15 00 00 E8 ? ? ? ? "
+        "48 8B 8B 20 16 00 00 BF FF FF FF FF 48 85 C9 74 15 8B C7 F0 0F C1 41 08",
+        "game_physics_vehicle::uninit", b.gpv_uninit_va);
+
+    match_unique(
+        "40 53 48 83 EC 20 48 8B D9 0F 1F 80 00 00 00 00 8B 83 68 0C 00 00 85 C0 74 38 "
+        "83 F8 06 7D 33 48 8B 03 48 8B CB FF 90 C0 02 00 00",
+        "physics_vehicle::wait_until_loaded", b.wait_until_loaded_va);
+
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 70 48 8B 81 78 12 00 00 48 8B D9 48 8B FA 48 8B C8 "
+        "48 85 C0 74 7B F3 0F 10 8B 28 14 00 00 48 8D 4C 24 3C E8 ? ? ? ?",
+        "game_physics_vehicle::set_placement", b.gpv_set_placement_va);
+
+    match_unique(
+        "40 53 48 83 EC 30 F3 0F 10 81 64 04 00 00 48 8B DA F3 0F 10 15 ? ? ? ? "
+        "F3 0F 10 89 6C 04 00 00 0F 57 C2 F3 0F 11 44 24 20 0F 57 CA F3 0F 10 81 68 04 00 00",
+        "physics_vehicle::get_placement", b.gpv_get_placement_va);
+
+    match_unique(
+        "48 8B C4 53 48 81 EC A0 00 00 00 48 89 70 18 48 8B D9 48 8B 89 C8 06 00 00 "
+        "41 0F B6 F0 48 89 78 20 48 8B FA 48 85 C9 74 07 B2 01",
+        "game_physics_vehicle::set_pl_aligned", b.gpv_set_placement_aligned_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 81 EC 80 00 00 00 48 8B F1 "
+        "49 8B D8 48 8B 89 80 15 00 00 0F B6 EA 48 85 C9 74 18 B8 FF FF FF FF",
+        "game_physics_vehicle::couple_trailer", b.gpv_couple_trailer_va);
+
+    match_unique(
+        "48 89 74 24 18 55 57 41 56 48 8D 6C 24 B9 48 81 EC A0 00 00 00 4D 8B F0 "
+        "48 8B FA 48 8B F1 48 85 C9 75 0B 48 85 D2",
+        "align_truck_and_trailer", b.align_truck_and_trailer_va);
+
+    // 6. Trailer (`game_trailer_actor`) functions
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 30 48 8B F9 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B D8 "
+        "48 85 C0 75 0B 48 8B 5C 24 40 48 83 C4 30 5F C3 48 8B D7 48 8B CB E8 ? ? ? ? "
+        "33 FF 48 C7 83 6C 11 00 00 00 00 80 3F 4C 8D 83 88 11 00 00 48 89 BB 58 11 00 00",
+        "game_trailer_actor::factory", b.gta_factory_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 C0 "
+        "48 81 EC 40 01 00 00 48 8B 9A B8 01 00 00",
+        "game_trailer_actor::init", b.gta_init_va);
+
+    match_unique(
+        "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 48 8D 15 ? ? ? ? 48 8B CB E8 ? ? ? ? "
+        "48 8D 15 ? ? ? ? 48 8B CB E8 ? ? ? ? 48 8B CB E8 ? ? ? ?",
+        "game_trailer_actor::uninit", b.gta_uninit_va);
+
+    match_unique(
+        "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 48 83 BB 58 10 00 00 00 74 0D 48 8B CB "
+        "48 83 C4 20 5B E9 ? ? ? ? 48 83 C4 20 5B",
+        "game_trailer_actor::set_placement", b.gta_set_placement_va);
+
+    // 7. Scene & unit teardown
+    match_unique(
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 "
+        "48 8B F1 49 8B E9 B9 50 00 00 00 4D 8B F0 48 8B FA E8 ? ? ? ?",
+        "scene_add", b.scene_add_va);
+
+    match_unique(
+        "40 53 48 83 EC 20 48 8B DA 48 8B D1 48 8B 0B 48 8D 42 28 48 3B C8 74 47 "
+        "48 8B 52 10 48 85 D2 74 0D 48 8B 49 10",
+        "scene_remove", b.scene_remove_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 1D ? ? ? ? 48 8B F1 "
+        "48 8D 0D ? ? ? ? FF 15 ? ? ? ? 48 8B 03 48 8D 7B 10",
+        "unit_destroy_free", b.unit_destroy_free_va);
+
+    // 8. Collision / Ghost Mode / NCZ / Physics Freeze / Lights
+    match_unique(
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 81 A1 90 00 00 00 3F F0 FF FF "
+        "8B C2 48 8B 59 10 83 E0 3F C1 E0 06 8B FA 09 81 90 00 00 00 48 8B 41 18",
+        "physics_actor::set_collision_layer", b.phys_actor_set_coll_layer_va);
+
+    match_unique(
+        "48 89 6C 24 20 57 48 83 EC 20 48 8B 41 58 48 8B EA 48 8B F9 48 3B C2 "
+        "0F 84 ? ? ? ? 48 89 5C 24 38 48 85 C0 74 46 4C 8B 05 ? ? ? ?",
+        "physics_actor::add_to_scene", b.phys_actor_add_to_scene_va);
+
+    match_unique(
+        "40 57 48 83 EC 40 48 83 79 58 00 48 8B F9 0F 84 ? ? ? ? 48 8B 41 38 "
+        "48 8B 51 40 48 89 5C 24 50 48 8B D8 48 89 74 24 58 48 8D 34 D0 48 3B C6",
+        "physics_actor::remove_from_scene", b.phys_actor_remove_from_scene_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 "
+        "8B EA 48 8B F9 45 84 C0 0F 84 ? ? ? ? 48 8B 49 30",
+        "game_physics_vehicle::set_coll_layer", b.gpv_set_coll_layer_va);
+
+    match_unique(
+        "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 83 EC 20 "
+        "8B FA 4C 8B F1 45 84 C0 0F 84 ? ? ? ? 48 8B 49 30",
+        "game_trailer_actor::set_coll_layer", b.gta_set_coll_layer_va);
+
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 20 0F B6 FA 48 8B D9 E8 ? ? ? ? "
+        "48 8B 8B 78 12 00 00 48 85 C9 74 0D 48 8B 01",
+        "game_physics_vehicle::set_sim_active", b.gpv_set_sim_active_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 "
+        "8B 99 A0 02 00 00 48 8B F1 48 8B 89 50 10 00 00 0F 29 74 24 50 "
+        "0F 29 7C 24 40 0F 28 F9 E8 ? ? ? ?",
+        "game_physics_vehicle::apply_lights", b.gpv_apply_lights_va);
+
+    // 9. Reference / diagnostic symbols
+    match_unique(
+        "44 88 4C 24 20 44 88 44 24 18 55 53 41 54 41 55 41 56 48 8D AC 24 20 FE FF FF "
+        "48 81 EC E0 02 00 00 48 83 79 18 00 41 0F B6 D9 45 0F B6 E0 4C 8B EA 4C 8B F1",
+        "game_actor_u::teleport", b.game_actor_teleport_va);
+
+    match_unique(
+        "48 8B C4 4C 89 48 20 55 57 41 55 41 56 48 8D 68 98 48 81 EC 48 01 00 00 "
+        "4D 8B E8 48 8B FA 4C 8B F1 48 85 D2",
+        "game_actor_u::init", b.game_actor_init_va);
+
+    match_unique(
+        "48 83 EC 28 48 8B 89 50 01 00 00 E8 ? ? ? ? F3 0F 59 05 ? ? ? ? "
+        "48 8D 54 24 30 E8 ? ? ? ? 0F 57 05 ? ? ? ? 0F 57 C9 0F 2F C1 73 08",
+        "wheel_rotation_getter", b.wheel_rotation_getter_va);
+
+    match_unique(
+        "48 83 EC 28 48 8B 89 C0 06 00 00 48 85 C9 74 07 E8 ? ? ? ? EB 03 "
+        "0F 57 C0 F3 0F 59 05 ? ? ? ? F3 0F 10 0D ? ? ? ? 0F 2F C1",
+        "wheel_steering_getter", b.wheel_steering_getter_va);
+
+    // Also pull dynamic grid scale from existing probe (fallback 512.0f if init ref matched).
+    const NativeVehicleProbe base_probe = probe_native_vehicle(reader);
+    if (base_probe.valid && base_probe.grid_scale > 0.0f) {
+        b.grid_scale = base_probe.grid_scale;
+    }
+
+    // Require every core runtime symbol + global to be non-zero & uniquely resolved.
+    b.valid = (b.resolved_count == b.total_count) &&
+              b.g_world_va != 0 &&
+              b.g_default_unit_sys_idx_va != 0 &&
+              b.g_unit_sys_table_va != 0 &&
+              b.load_unit_tree_vehicle_va != 0 &&
+              b.load_unit_tree_trailer_va != 0 &&
+              b.gpv_factory_va != 0 &&
+              b.gpv_set_placement_va != 0 &&
+              b.gta_factory_va != 0 &&
+              b.scene_add_va != 0 &&
+              b.scene_remove_va != 0 &&
+              b.unit_destroy_free_va != 0 &&
+              b.phys_actor_set_coll_layer_va != 0 &&
+              b.gpv_set_coll_layer_va != 0 &&
+              b.gpv_set_sim_active_va != 0 &&
+              b.gpv_apply_lights_va != 0;
+    if (!b.valid && b.error.empty()) {
+        b.error = "one or more resolved global targets were zero";
+    }
+    return b;
+}
+
 } // namespace native
 } // namespace TruckRoad

@@ -11,6 +11,7 @@
 #include "cheat_command.hpp"
 #include "engine_probe.hpp"
 #include "vehicle_customization.hpp"
+#include "native_actor_runtime.hpp"
 #include "sii_injector.hpp"
 
 #include "MinHook.h"
@@ -1123,6 +1124,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                     std::to_string(EngineProbe::get().bindings().total_count) +
                     " entry points resolved");
 
+            NativeActorRuntime::get().initialize();
+            HookLog(std::string("Native 3D runtime: ") +
+                    NativeActorRuntime::get().get_status_summary());
+
             g_initialized = true;
             HookLog("DirectXHook HookedPresent initialized successfully for: " + playerName);
         } else {
@@ -1417,6 +1422,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     // 2.5 Replicate & tick remote vehicle actors in Prism3D world space
     double dt = 1.0 / static_cast<double>(g_net_client.get_tick_rate());
     RemoteVehicleManager::get().on_engine_tick(dt);
+    NativeActorRuntime::get().tick(dt, g_telemetry_data, g_net_client.is_connected());
 
     // 3. Render ImGui Overlay
     if (g_d3d_context && g_main_render_target) {
@@ -1749,6 +1755,7 @@ void DirectXHook::uninstall() {
     // called from DllMain (the loader lock would be held while joining).
     TruckRoad::ClientJoinInjectorThread();
 
+    NativeActorRuntime::get().shutdown();
     VoiceEngine::get().shutdown();
     g_net_client.stop();
 

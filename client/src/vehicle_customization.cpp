@@ -5,6 +5,7 @@
 #include "vehicle_appearance.hpp"
 #include "dlc_fallback.hpp"
 #include "actor_probe.hpp"
+#include "native_actor_runtime.hpp"
 #include "loaded_module.hpp"
 
 #include <windows.h>
@@ -895,12 +896,11 @@ void LogNativeVehiclePrimitives() {
     LogCustomization(buffer);
 }
 
-/// Hands the staged definition to the engine's own vehicle loader
-/// ("cheat load_truck"), which creates a real 3D vehicle.
-///
-/// OFF while the placement of the spawned vehicle cannot be written - see the
-/// note at the call site.
-constexpr bool kNativeVehicleSpawnEnabled = false;
+/// Runtime switch replacing the old compile-time `kNativeVehicleSpawnEnabled`:
+/// controlled via `TRMP_NATIVE_SPAWN=1|0`, `native_spawn.cfg`, or `/nativespawn on|off`.
+inline bool IsNativeVehicleSpawnEnabled() {
+    return NativeActorRuntime::get().is_enabled();
+}
 
 /// The manifest of that mod folder. The engine needs it to accept the folder
 /// as a mod - without it the definitions would simply be ignored.
@@ -1002,73 +1002,78 @@ bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t
     }
 
     // The raw definition is kept in the home directory - it is the copy the
-    // mod itself parses (the parts of the vehicle).
+    // mod itself parses (the parts of the vehicle). We ALSO write the 4-tier
+    // sanitised definition to `<home>\truckroad_staged_<id>_<truck|trailer>.sii`
+    // so Prism3D's always-mounted `/home/` VFS resolves it directly via
+    // `load_unit_tree<vehicle_u>` / `<trailer_u>` without requiring Mod Manager.
+    std::string staged_vfs_path;
     {
         const std::string home = get_game_home_dir();
         if (!home.empty()) {
             const char* suffix = is_trailer ? "_trailer.sii" : "_truck.sii";
-            const std::string path = home + "\\truckroad_" + std::to_string(player_id) + suffix;
-            std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-            if (ofs.is_open()) {
-                ofs.write(definition.data(), static_cast<std::streamsize>(definition.size()));
+            const std::string raw_path = home + "\\truckroad_" + std::to_string(player_id) + suffix;
+            {
+                std::ofstream ofs(raw_path, std::ios::binary | std::ios::trunc);
+                if (ofs.is_open()) {
+                    ofs.write(definition.data(), static_cast<std::streamsize>(definition.size()));
+                }
+            }
+
+            const std::string staged_name =
+                "truckroad_staged_" + std::to_string(player_id) + suffix;
+            const std::string staged_disk_path = home + "\\" + staged_name;
+            {
+                std::ofstream ofs(staged_disk_path, std::ios::binary | std::ios::trunc);
+                if (ofs.is_open()) {
+                    ofs.write(clean.text.data(), static_cast<std::streamsize>(clean.text.size()));
+                    staged_vfs_path = "/home/" + staged_name;
+                }
             }
         }
     }
 
     // The sanitised definition is written into the game root, into a mod
-    // folder: this is the path through which the engine loads a vehicle.
+    // folder: kept alongside `/home/` for compatibility & diagnostics.
     const std::string root = get_game_root();
-    if (root.empty()) {
-        LogCustomization("The game root is unknown - the remote vehicle stays in the "
-                         "mod's own renderer.");
-        return false;
-    }
+    if (!root.empty()) {
+        std::error_code ec;
+        const std::string mod_dir = root + "\\" + kRemoteModFolder;
+        const std::string base_dir = mod_dir + "\\base\\vehicle\\" + (is_trailer ? "trailer" : "truck");
+        std::filesystem::create_directories(base_dir, ec);
+        if (!ec) {
+            const std::string manifest = mod_dir + "\\manifest.sii";
+            if (!FileExists(manifest)) {
+                std::ofstream ofs(manifest, std::ios::binary | std::ios::trunc);
+                if (ofs.is_open()) {
+                    ofs << kRemoteModManifest;
+                }
+            }
 
-    std::error_code ec;
-    const std::string mod_dir = root + "\\" + kRemoteModFolder;
-    const std::string base_dir = mod_dir + "\\base\\vehicle\\" + (is_trailer ? "trailer" : "truck");
-    std::filesystem::create_directories(base_dir, ec);
-    if (ec) {
-        LogCustomization("The remote vehicle folder could not be created: " + ec.message());
-        return false;
+            const std::string path = base_dir + "\\" + block_name + ".sii";
+            std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+            if (ofs.is_open()) {
+                ofs.write(clean.text.data(), static_cast<std::streamsize>(clean.text.size()));
+            }
+        }
     }
-
-    // The manifest is written once - the engine refuses a mod folder without it.
-    const std::string manifest = mod_dir + "\\manifest.sii";
-    if (!FileExists(manifest)) {
-        std::ofstream ofs(manifest, std::ios::binary | std::ios::trunc);
-        if (!ofs.is_open()) return false;
-        ofs << kRemoteModManifest;
-        ofs.close();
-    }
-
-    const std::string path = base_dir + "\\" + block_name + ".sii";
-    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-    if (!ofs.is_open()) return false;
-    ofs.write(clean.text.data(), static_cast<std::streamsize>(clean.text.size()));
-    ofs.close();
 
     LogCustomization("Staged the " + std::string(clean.block_type) + " '" + clean.block_name +
-                     "' of player #" + std::to_string(player_id) + " into the game's vehicle path.");
+                     "' of player #" + std::to_string(player_id) +
+                     (staged_vfs_path.empty() ? " (mod dir only)." : (" -> " + staged_vfs_path + ".")));
 
-    // ── The engine native spawn ───────────────────────────────────────────
-    // The game can load the staged definition as a REAL 3D vehicle - with the
-    // original mesh, the original accessories and the engine's own physics:
-    // "cheat load_truck <path> -k" ("-k" keeps the player's own vehicle and
-    // creates the loaded one in addition).
-    //
-    // The command family is reachable since the mod registers the `cheat` node
-    // in the console command table (see client/include/console_registry.hpp).
-    //
-    // It stays OFF by default: the placement of a spawned vehicle cannot be
-    // written yet (the engine's placement writer for a spawned actor is still
-    // unknown), so the vehicle would stand still at the spawn point. The
-    // switch is flipped for the live test.
+    // ── Engine-native 3D spawn (§1.4 — Hat C) ────────────────────────────
+    // Note: `cheat load_truck <path> -k` only preserves the player's truck in
+    // UI browser screens; in-world it replaces the player's own truck!
+    // Instead, NativeActorRuntime deserialises `staged_vfs_path` via
+    // `load_unit_tree<vehicle_u>/<trailer_u>`, creates standalone
+    // `game_physics_vehicle` + `game_trailer_actor` units, freezes physics,
+    // mounts to live 3D scene via `scene_add`, and drives 60 Hz placement
+    // (`vtable[+0x110]`) + Ghost/NCZ (`vtable[+0x1E8]`) when enabled via
+    // `TRMP_NATIVE_SPAWN=1` or `/nativespawn on`.
     LogNativeVehiclePrimitives();
 
-    if (kNativeVehicleSpawnEnabled) {
-        CheatCommand::get().enqueue("cheat load_truck \"" + path + "\" -k");
-        LogCustomization("Requested the engine native spawn of '" + path + "'.");
+    if (!staged_vfs_path.empty()) {
+        NativeActorRuntime::get().on_staged_definition(player_id, is_trailer, staged_vfs_path);
     }
     return true;
 }

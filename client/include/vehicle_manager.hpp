@@ -39,13 +39,17 @@ struct RemoteVehicleState {
     /// frame.
     vrm::Appearance appearance;
 
-    // Spatial Position & Orientation
+    // Spatial Position & Orientation (60 Hz Hermite + SLERP + 250 ms Bounded DR)
     double pos_x = 0.0;
     double pos_y = 0.0;
     double pos_z = 0.0;
     float heading = 0.0f; // Yaw
     float pitch = 0.0f;
     float roll = 0.0f;
+    interp::Quat4 orientation{1.0f, 0.0f, 0.0f, 0.0f};
+    int dead_reckon_ms = 0;
+    bool desync_ghost = false;
+    std::chrono::steady_clock::time_point spawn_time{};
 
     // Kinematics & Controls
     float speed_kph = 0.0f;

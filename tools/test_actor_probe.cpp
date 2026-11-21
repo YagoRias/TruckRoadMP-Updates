@@ -164,12 +164,99 @@ static void test_real_binary(const char* path, const char* label, bool exact_val
            probe.manager_active_slot, probe.unit_loaded_slot,
            static_cast<double>(probe.grid_scale),
            static_cast<unsigned long long>(probe.actor_init_ref_va));
+
+    // Verify ALL Hat C §1.4 engine-native 3D spawn, 60 Hz placement, Ghost/NCZ,
+    // trailer chain, lights, and despawn bindings uniquely resolve in this binary.
+    const NativeActorBindings b = probe_native_actor_bindings(reader);
+    snprintf(message, sizeof(message), "native actor bindings resolve uniquely (%d/%d) in %s",
+             b.resolved_count, b.total_count, label);
+    check(b.valid, message);
+    if (!b.valid) {
+        printf("         reason: %s\n", b.error.c_str());
+        return;
+    }
+
+    if (exact_values) {
+        // Exact ETS2 1.62.3.3s verified VAs
+        check(b.g_world_va == 0x143714FB0ULL, "ETS2 g_world_va == 0x143714FB0");
+        check(b.g_default_unit_sys_idx_va == 0x142794AE8ULL, "ETS2 g_default_unit_sys_idx_va == 0x142794AE8");
+        check(b.g_unit_sys_table_va == 0x1436E4CF0ULL, "ETS2 g_unit_sys_table_va == 0x1436E4CF0");
+        check(b.load_unit_tree_vehicle_va == 0x1405CAC30ULL, "ETS2 load_unit_tree<vehicle_u> == 0x1405CAC30");
+        check(b.load_unit_tree_trailer_va == 0x1404E8950ULL, "ETS2 load_unit_tree<trailer_u> == 0x1404E8950");
+        check(b.gpv_factory_va == 0x140974820ULL, "ETS2 gpv::factory == 0x140974820");
+        check(b.gpv_set_placement_va == 0x140641E90ULL, "ETS2 gpv::set_placement == 0x140641E90");
+        check(b.gpv_couple_trailer_va == 0x1406420B0ULL, "ETS2 gpv::couple_trailer == 0x1406420B0");
+        check(b.gpv_set_coll_layer_va == 0x140643C00ULL, "ETS2 gpv::set_coll_layer == 0x140643C00");
+        check(b.gpv_set_sim_active_va == 0x14063EA30ULL, "ETS2 gpv::set_sim_active == 0x14063EA30");
+        check(b.gpv_apply_lights_va == 0x140975F80ULL, "ETS2 gpv::apply_lights == 0x140975F80");
+        check(b.gta_factory_va == 0x14062A330ULL, "ETS2 gta::factory == 0x14062A330");
+        check(b.gta_set_placement_va == 0x140771C60ULL, "ETS2 gta::set_placement == 0x140771C60");
+        check(b.scene_add_va == 0x1415B0800ULL, "ETS2 scene_add == 0x1415B0800");
+        check(b.scene_remove_va == 0x1415B08F0ULL, "ETS2 scene_remove == 0x1415B08F0");
+        check(b.unit_destroy_free_va == 0x1400FF360ULL, "ETS2 unit_destroy_free == 0x1400FF360");
+        check(b.phys_actor_set_coll_layer_va == 0x141689620ULL, "ETS2 physics_actor::set_coll_layer == 0x141689620");
+        check(b.game_actor_teleport_va == 0x1405DCAF0ULL, "ETS2 game_actor_u::teleport == 0x1405DCAF0");
+        check(b.game_actor_init_va == 0x1405D6260ULL, "ETS2 game_actor_u::init == 0x1405D6260");
+    } else {
+        // Exact ATS 1.62.2.2s verified VAs
+        check(b.g_world_va == 0x14371BD28ULL, "ATS g_world_va == 0x14371BD28");
+        check(b.g_default_unit_sys_idx_va == 0x14279B848ULL, "ATS g_default_unit_sys_idx_va == 0x14279B848");
+        check(b.g_unit_sys_table_va == 0x1436EBA70ULL, "ATS g_unit_sys_table_va == 0x1436EBA70");
+        check(b.load_unit_tree_vehicle_va == 0x1405CB970ULL, "ATS load_unit_tree<vehicle_u> == 0x1405CB970");
+        check(b.load_unit_tree_trailer_va == 0x1404E9690ULL, "ATS load_unit_tree<trailer_u> == 0x1404E9690");
+        check(b.gpv_factory_va == 0x140975560ULL, "ATS gpv::factory == 0x140975560");
+        check(b.gpv_set_placement_va == 0x140642BD0ULL, "ATS gpv::set_placement == 0x140642BD0");
+        check(b.scene_add_va == 0x1415B1380ULL, "ATS scene_add == 0x1415B1380");
+        check(b.scene_remove_va == 0x1415B1470ULL, "ATS scene_remove == 0x1415B1470");
+        check(b.phys_actor_set_coll_layer_va == 0x1416B9080ULL, "ATS physics_actor::set_coll_layer == 0x1416B9080");
+    }
+
+    printf("  [ok] %s native 3D bindings: %d/%d uniquely resolved (world=0x%llX, gpv=0x%llX, set_pl=0x%llX, scene_add=0x%llX)\n",
+           label, b.resolved_count, b.total_count,
+           static_cast<unsigned long long>(b.g_world_va),
+           static_cast<unsigned long long>(b.gpv_factory_va),
+           static_cast<unsigned long long>(b.gpv_set_placement_va),
+           static_cast<unsigned long long>(b.scene_add_va));
+}
+
+static void test_placement_and_lights() {
+    check(sizeof(Quat) == 0x10, "Quat is 0x10 bytes");
+    check(sizeof(Placement) == 0x20, "Placement is 0x20 bytes");
+    const Quat id = euler_deg_to_quat(0.0f, 0.0f, 0.0f);
+    check(std::fabs(id.w - 1.0f) < 1e-5f && std::fabs(id.x) < 1e-5f &&
+              std::fabs(id.y) < 1e-5f && std::fabs(id.z) < 1e-5f,
+          "0/0/0 heading gives identity quat {1,0,0,0}");
+    const Quat east = euler_deg_to_quat(90.0f, 0.0f, 0.0f);
+    check(std::fabs(east.w - 0.70710678f) < 1e-4f && std::fabs(east.y + 0.70710678f) < 1e-4f,
+          "90 deg East heading rotates -Z to +X");
+    const Quat mid = quat_slerp(euler_deg_to_quat(350.0f, 0.0f, 0.0f),
+                                euler_deg_to_quat(10.0f, 0.0f, 0.0f), 0.5f);
+    check(std::fabs(std::fabs(mid.w) - 1.0f) < 1e-4f && std::fabs(mid.y) < 1e-4f,
+          "SLERP 350 -> 10 deg crosses North (0 deg) via shortest arc");
+
+    // protocol.hpp: FLAG_LIGHTS_BEAM_LOW (1<<3), FLAG_LIGHTS_BRAKE (1<<6),
+    // LSTATE_BLINKER_LEFT_TRL (1<<3), LSTATE_BEACON_ON (1<<0)
+    const uint32_t lm = map_trmp_lights_to_prism((1u << 3) | (1u << 6), (1u << 3) | (1u << 0), true);
+    check((lm & offsets::kPrismLightLowBeam) != 0, "low beam mapped");
+    check((lm & offsets::kPrismLightParking) != 0, "parking mapped alongside low beam");
+    check((lm & offsets::kPrismLightBrake) != 0, "brake light mapped");
+    check((lm & offsets::kPrismLightBlinkerL) != 0, "left blinker mapped when blink_on=true");
+    check((lm & offsets::kPrismLightBeacon) != 0, "beacon mapped");
+    const uint32_t lm_off = map_trmp_lights_to_prism((1u << 0), 0, false);
+    check((lm_off & offsets::kPrismLightBlinkerL) == 0, "left blinker off during dark phase");
+    const uint32_t lm_haz = map_trmp_lights_to_prism((1u << 8), (1u << 2), true);
+    check((lm_haz & offsets::kPrismLightBlinkerL) != 0 &&
+              (lm_haz & offsets::kPrismLightBlinkerR) != 0 &&
+              (lm_haz & offsets::kPrismLightReverse) != 0,
+          "hazard + reverse mapped accurately");
+    printf("  [ok] placement_t, SLERP, and Prism3D light mapping\n");
 }
 
 int main() {
     printf("actor_probe tests\n");
     test_position_layout();
     test_pack_unpack();
+    test_placement_and_lights();
 
     const char* ets2 = "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\bin\\win_x64\\eurotrucks2.exe";
     const char* ats = "D:\\Steam\\steamapps\\common\\American Truck Simulator\\bin\\win_x64\\amtrucks.exe";

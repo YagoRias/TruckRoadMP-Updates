@@ -1,5 +1,6 @@
 #include "vehicle_manager.hpp"
 #include "actor_injector.hpp"
+#include "native_actor_runtime.hpp"
 #include "vehicle_render_math.hpp"
 #include "telemetry.hpp"
 
@@ -89,6 +90,8 @@ void RemoteVehicleManager::spawn_vehicle(uint32_t player_id, uint64_t steam_id, 
     v.spawned = true;
     v.actor_slot_id = m_next_slot_id++;
     v.last_sync_time = std::chrono::steady_clock::now();
+    v.spawn_time = v.last_sync_time;
+    v.orientation = interp::euler_deg_to_quat(heading, 0.0f, 0.0f);
 
     // Seed the interpolation history with the spawn state so that the first
     // interpolated frame already has a valid sample.
@@ -214,18 +217,21 @@ void RemoteVehicleManager::interpolate_vehicle_locked(uint32_t player_id,
     auto it = m_histories.find(player_id);
     if (it == m_histories.end()) return;
 
-    interp::Sample sample;
-    if (!it->second.history.sample_at(render_time, sample)) return;
+    interp::KinematicPose kp;
+    if (!it->second.history.sample_kinematic(render_time, kp, /*enable_bounded_dr=*/true)) return;
 
-    state.pos_x = sample.pos_x;
-    state.pos_y = sample.pos_y;
-    state.pos_z = sample.pos_z;
-    state.heading = sample.heading;
-    state.pitch = sample.pitch;
-    state.roll = sample.roll;
-    state.speed_kph = sample.speed_kph;
-    state.steer_angle = sample.steer_angle;
-    state.flags = sample.flags;
+    state.pos_x = kp.sample.pos_x;
+    state.pos_y = kp.sample.pos_y;
+    state.pos_z = kp.sample.pos_z;
+    state.heading = kp.sample.heading;
+    state.pitch = kp.sample.pitch;
+    state.roll = kp.sample.roll;
+    state.speed_kph = kp.sample.speed_kph;
+    state.steer_angle = kp.sample.steer_angle;
+    state.flags = kp.sample.flags;
+    state.orientation = kp.orientation;
+    state.dead_reckon_ms = kp.dead_reckon_ms;
+    state.desync_ghost = kp.desync_ghost;
 }
 
 void RemoteVehicleManager::interpolate_all_locked(std::chrono::steady_clock::time_point now) {
@@ -368,13 +374,16 @@ void RemoteVehicleManager::update_ai_traffic_batch(const AiTrafficSyncPacket& pk
 }
 
 void RemoteVehicleManager::despawn_vehicle(uint32_t player_id) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto it = m_vehicles.find(player_id);
-    if (it != m_vehicles.end()) {
-        m_vehicles.erase(it);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_vehicles.find(player_id);
+        if (it != m_vehicles.end()) {
+            m_vehicles.erase(it);
+        }
+        m_histories.erase(player_id);
+        m_extended_histories.erase(player_id);
     }
-    m_histories.erase(player_id);
-    m_extended_histories.erase(player_id);
+    NativeActorRuntime::get().queue_despawn(player_id);
     ActorInjector::get().remove_tuning(player_id);
 }
 
@@ -455,18 +464,24 @@ void RemoteVehicleManager::on_engine_tick(double /*delta_time*/) {
     }
     last_cleanup = now;
 
-    std::lock_guard<std::mutex> lock(m_mutex);
-
     // Prune stale actors inactive for > 2 seconds (120 dropped 60Hz ticks)
-    for (auto it = m_vehicles.begin(); it != m_vehicles.end();) {
-        auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->second.last_sync_time).count();
-        if (elapsed_ms > 2000) {
-            m_histories.erase(it->first);
-            m_extended_histories.erase(it->first);
-            it = m_vehicles.erase(it);
-        } else {
-            ++it;
+    std::vector<uint32_t> pruned_ids;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto it = m_vehicles.begin(); it != m_vehicles.end();) {
+            auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->second.last_sync_time).count();
+            if (elapsed_ms > 2000) {
+                pruned_ids.push_back(it->first);
+                m_histories.erase(it->first);
+                m_extended_histories.erase(it->first);
+                it = m_vehicles.erase(it);
+            } else {
+                ++it;
+            }
         }
+    }
+    for (uint32_t pid : pruned_ids) {
+        NativeActorRuntime::get().queue_despawn(pid);
     }
 }
 
@@ -570,6 +585,11 @@ void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleRender
               });
 
     for (const RemoteVehicleRenderState& v : vehicles) {
+        // When the engine-native 3D actor is active and mounted for this player,
+        // skip the ImGui polygon fallback so the truck is never drawn twice.
+        if (!v.is_ai_traffic && NativeActorRuntime::get().is_player_active_native(v.player_id)) {
+            continue;
+        }
         // The AI traffic is drawn here as well: the server owns the traffic and
         // the native traffic of the game is switched off (`uset g_traffic "0.0"`),
         // so this is the only place where it can appear.

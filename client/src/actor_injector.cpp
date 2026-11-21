@@ -1,4 +1,5 @@
 #include "actor_injector.hpp"
+#include "native_actor_runtime.hpp"
 #include "dynamic_scanner.hpp"
 #include <algorithm>
 #include <cstring>
@@ -192,16 +193,7 @@ bool ActorInjector::register_engine_actor(uint32_t player_id, void* actor_ptr) {
 }
 
 std::string ActorInjector::get_engine_binding_status() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_transform_write_verified && !m_engine_actors.empty()) {
-        return "Native actor injection ACTIVE (" + std::to_string(m_engine_actors.size()) +
-               " actors, transforms written by the engine).";
-    }
-    if (m_spawn_actor_fn != 0 && m_set_matrix_fn != 0) {
-        return "Prism3D patterns located but NOT called (unverified calling convention) - "
-               "the remote trucks are drawn by the mod's own 3D renderer.";
-    }
-    return "No Prism3D pattern match - the remote trucks are drawn by the mod's own 3D renderer.";
+    return NativeActorRuntime::get().get_status_summary();
 }
 
 bool ActorInjector::update_actor_transform(uint32_t player_id, double /*x*/, double /*y*/, double /*z*/,

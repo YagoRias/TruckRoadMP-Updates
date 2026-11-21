@@ -1,0 +1,183 @@
+#pragma once
+
+/// ─────────────────────────────────────────────────────────────────────────────
+///  Engine-Native 3D Remote Vehicle Runtime (§1.4 — Hat C)
+///
+///  Spawns, drives at 60 Hz, lights, ghosts/NCZs, and leak-free despawns real
+///  Prism3D `game_physics_vehicle` (truck/bus/car) + `game_trailer_actor`
+///  (including `slave_trailer` chains at `+0x1058`) directly inside ETS2/ATS
+///  using dual-verified signature-scanned engine primitives (ZERO hardcoded
+///  addresses, ZERO Convoy coupling).
+///
+///  THREAD SAFETY:
+///    * `on_staged_definition()`, `queue_despawn()`, `set_enabled()`, and
+///      `is_player_active_native()` are thread-safe (callable from network or
+///      UI threads).
+///    * `initialize()`, `tick()`, and `shutdown()` MUST be called strictly on
+///      the game's main/render thread (DX11 Present hook).
+///
+///  ACTIVATION TOGGLE:
+///    * Runtime controllable via env var `TRMP_NATIVE_SPAWN=1|0`, config file
+///      `%APPDATA%\truckroad-launcher\native_spawn.cfg`, or in-game chat
+///      `/nativespawn on|off|status`.
+///    * Defaults OFF (`kDefaultNativeSpawnEnabled = false`) until toggled ON,
+///      falling back seamlessly to the built-in ImGui 3D vehicle renderer.
+/// ─────────────────────────────────────────────────────────────────────────────
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "actor_probe.hpp"
+#include "interp_math.hpp"
+
+namespace TruckRoad {
+
+struct VehicleTelemetryData;
+struct RemoteVehicleState;
+
+/// Default state when neither `TRMP_NATIVE_SPAWN` nor `native_spawn.cfg` sets
+/// an explicit preference. Kept false for zero-risk baseline stability; flip
+/// live in-game with `/nativespawn on` or set `TRMP_NATIVE_SPAWN=1`.
+constexpr bool kDefaultNativeSpawnEnabled = false;
+
+class NativeActorRuntime {
+public:
+    static NativeActorRuntime& get() {
+        static NativeActorRuntime instance;
+        return instance;
+    }
+
+    /// Resolves all 31 dual-verified ETS2/ATS engine primitives from the loaded
+    /// game executable and reads the initial runtime activation toggle.
+    /// Call on the game main/render thread.
+    bool initialize();
+
+    /// Cleanly despawns all active native 3D actors and releases resources.
+    /// Call on the game main/render thread.
+    void shutdown();
+
+    /// Evaluates env var / config / runtime override for native 3D spawning.
+    bool is_enabled() const { return m_enabled.load(std::memory_order_relaxed); }
+
+    /// Toggles native 3D spawning at runtime (also persists to native_spawn.cfg).
+    /// Turning OFF queues safe teardown of all active native actors on next tick.
+    void set_enabled(bool enabled, bool persist = true);
+
+    /// True when all 31 required engine primitives uniquely resolved in memory.
+    bool are_bindings_valid() const { return m_bindings.valid; }
+
+    /// Diagnostic summary string for HUD / `/nativespawn status` / logs.
+    std::string get_status_summary() const;
+
+    /// Thread-safe: notifies runtime that a 4-tier sanitised `.sii` file was
+    /// staged into `/home/...` for `player_id`.
+    void on_staged_definition(uint32_t player_id, bool is_trailer, const std::string& vfs_path);
+
+    /// Thread-safe: queues leak-free despawn of `player_id`'s native truck +
+    /// trailer chain on the next main-thread tick.
+    void queue_despawn(uint32_t player_id);
+
+    /// Thread-safe: true when `player_id` currently has an active, scene-mounted
+    /// native 3D engine vehicle (so the ImGui fallback skips double-drawing it).
+    bool is_player_active_native(uint32_t player_id) const;
+
+    /// Number of currently mounted native 3D player vehicles.
+    size_t active_native_count() const;
+
+    /// Main-thread 60 Hz driver: pumps async loading, spawns staged vehicles,
+    /// writes 60 Hz Hermite+SLERP+Bounded-DR placements, updates 10 s Ghost
+    /// Mode / overlap separation / NCZ collision layers, replicates lights,
+    /// wheels, steering & trailers, and despawns players who exit or leave AOI.
+    void tick(double delta_time_sec,
+              const VehicleTelemetryData& local_telemetry,
+              bool net_connected);
+
+private:
+    NativeActorRuntime() = default;
+    ~NativeActorRuntime() = default;
+
+    enum class LoadPhase {
+        None,
+        Loading,
+        Active,
+        Failed,
+    };
+
+    struct NativeVehicleEntry {
+        uint32_t player_id = 0;
+
+        // Truck (`game_physics_vehicle`)
+        std::string truck_vfs_path;
+        void* vehicle_u = nullptr;
+        void* gpv = nullptr;
+        LoadPhase truck_phase = LoadPhase::None;
+        bool truck_in_scene = false;
+        std::chrono::steady_clock::time_point load_start_tp{};
+
+        // Trailer chain (`game_trailer_actor`, linked via `+0x1058` slave_trailer)
+        std::string trailer_vfs_path;
+        void* trailer_u = nullptr;
+        void* gta_head = nullptr;
+        LoadPhase trailer_phase = LoadPhase::None;
+        bool trailer_coupled = false;
+        std::vector<void*> trailer_scene_nodes;
+        std::chrono::steady_clock::time_point trailer_load_start_tp{};
+
+        // Ghost Mode / NCZ state (layer 0 vs solid 6/7/8)
+        std::chrono::steady_clock::time_point spawn_tp{};
+        bool is_ghost = true;
+        bool has_applied_initial_layer = false;
+        uint32_t last_lights_mask = 0xFFFFFFFFu;
+    };
+
+    // Main-thread engine helpers (strictly pre-validated via VirtualQuery)
+    void* read_live_world() const;
+    void* read_live_scene(void* world) const;
+    void* read_default_unit_system() const;
+
+    bool begin_truck_spawn(NativeVehicleEntry& entry, void* unit_sys);
+    bool pump_truck_loading(NativeVehicleEntry& entry, void* scene,
+                            const RemoteVehicleState& state,
+                            std::chrono::steady_clock::time_point now);
+    bool begin_trailer_spawn(NativeVehicleEntry& entry, void* unit_sys);
+    bool pump_trailer_loading(NativeVehicleEntry& entry, void* scene,
+                              const RemoteVehicleState& state,
+                              std::chrono::steady_clock::time_point now);
+
+    void apply_collision_layer(NativeVehicleEntry& entry, bool ghost_mode);
+    void apply_visual_replication(NativeVehicleEntry& entry,
+                                  const RemoteVehicleState& state,
+                                  float dt_sec,
+                                  bool blink_on);
+    void detach_from_scene(void* scene, void* unit) const;
+    void destroy_unit(void* unit) const;
+    void teardown_trailer(NativeVehicleEntry& entry, void* scene);
+    void teardown_entry(NativeVehicleEntry& entry, void* scene);
+    void teardown_all_entries();
+
+    void refresh_active_id_cache();
+    bool read_initial_enabled_setting() const;
+
+    native::NativeActorBindings m_bindings{};
+    bool m_initialized = false;
+    std::atomic<bool> m_enabled{kDefaultNativeSpawnEnabled};
+    std::atomic<bool> m_teardown_all_requested{false};
+
+    // Main-thread owned map of live native actors
+    std::unordered_map<uint32_t, NativeVehicleEntry> m_entries;
+
+    // Cross-thread staging / despawn queues + active-id read cache
+    mutable std::mutex m_queue_mutex;
+    std::unordered_map<uint32_t, std::string> m_pending_truck_defs;
+    std::unordered_map<uint32_t, std::string> m_pending_trailer_defs;
+    std::vector<uint32_t> m_pending_despawns;
+    std::unordered_set<uint32_t> m_active_native_ids;
+};
+
+} // namespace TruckRoad
