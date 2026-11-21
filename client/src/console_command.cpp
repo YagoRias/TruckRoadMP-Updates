@@ -3,6 +3,7 @@
 #include "console_registry.hpp"
 #include "dynamic_scanner.hpp"
 #include "loaded_module.hpp"
+#include "world_access.hpp"
 
 #include <windows.h>
 
@@ -270,6 +271,23 @@ bool ConsoleCommand::execute(const std::string& command) {
     // before the command runs.
     register_extra_commands();
 
+    // `g_set_weather` writes into the weather controller of the RUNNING world.
+    // In the main menu (and in the garage) that controller does not exist and
+    // the game crashes on the null pointer - measured in the live test on
+    // 21.11.2026 (access violation at RVA 0x4FC2B7).
+    if (command.rfind("g_set_weather", 0) == 0) {
+        log("Weather command requested (" + command + ").");
+        if (!is_world_weather_available_now()) {
+            static uint64_t s_last_skip_log = 0;
+            const uint64_t now = GetTickCount64();
+            if (s_last_skip_log == 0 || (now - s_last_skip_log) > 60000) {
+                s_last_skip_log = now;
+                log("The weather command stays on hold - the world is not loaded yet.");
+            }
+            return false;
+        }
+    }
+
     using ExecCmdFn = int(__fastcall*)(const void*, int);
     ExecCmdFn fn = reinterpret_cast<ExecCmdFn>(m_executor);
 
@@ -312,6 +330,18 @@ bool ConsoleCommand::execute(const std::string& command) {
 bool ConsoleCommand::register_extra_commands() {
     if (m_executor == 0) return false;
 
+    // The node scan walks the whole data section - it is done once per command
+    // and then remembered.
+    if (m_extra_node_va != 0) {
+        LoadedModuleReader reader;
+        if (!reader.open_game()) return false;
+        cheat::ConsoleList list;
+        std::string error;
+        if (!cheat::find_console_list(reader, m_executor, list, error)) return false;
+        if (!cheat::register_command_node(reader, m_extra_node_va, list, error)) return false;
+        return true;
+    }
+
     LoadedModuleReader reader;
     if (!reader.open_game()) return false;
 
@@ -334,6 +364,10 @@ bool ConsoleCommand::register_extra_commands() {
             all_ok = false;
             continue;
         }
+        if (name == std::string("g_set_weather")) {
+            m_weather_handler = node.handler;
+        }
+        m_extra_node_va = node.node_va;
         if (!m_extra_registered) {
             log(std::string("The console command '") + name +
                 "' is registered in the console command table.");
@@ -341,6 +375,45 @@ bool ConsoleCommand::register_extra_commands() {
     }
     m_extra_registered = true;
     return all_ok;
+}
+
+/// True when the weather controller of the running world exists.
+///
+/// The check reads the pointers out of the `g_set_weather` handler itself, so
+/// it survives a game update that moves them.
+bool ConsoleCommand::is_world_weather_available_now() {
+    LoadedModuleReader reader;
+    if (!reader.open_game()) return false;
+    if (m_weather_handler == 0) return false;
+
+    const WorldAccess access = read_world_access(reader, m_weather_handler);
+    if (!access.valid) {
+        log("The world access could not be read from the weather handler.");
+        return false;
+    }
+
+    const uint8_t* global = reader.at(access.world_state_va);
+    if (!global) return false;
+
+    uint64_t world_state = 0;
+    std::memcpy(&world_state, global, 8);
+    if (world_state == 0) return false;
+
+    const uint8_t* controller_slot = reader.at(world_state + access.controller_offset);
+    if (!controller_slot) return false;
+
+    uint64_t controller = 0;
+    std::memcpy(&controller, controller_slot, 8);
+
+    static uint64_t s_last_debug = 0;
+    const uint64_t now = GetTickCount64();
+    if (s_last_debug == 0 || (now - s_last_debug) > 5000) {
+        s_last_debug = now;
+        log("Weather controller: world=" + std::to_string(world_state) +
+            " controller=" + std::to_string(controller) +
+            " (offset " + std::to_string(access.controller_offset) + ")");
+    }
+    return controller != 0;
 }
 
 } // namespace TruckRoad

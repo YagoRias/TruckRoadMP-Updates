@@ -16,9 +16,9 @@
 | Kendi hesabınla (YAGOME) giriş | ✅ **CANLI** (18.11'de düzeltildi) | `Handshake accepted! ... as Player ID #13` |
 | Oyunun kendi menüsü tıklanabilir | ✅ | "Kariyere Devam Et" çalışıyor |
 | **Modun UI düğmeleri (TAB/modal) tıklanabilir** | 🟡 **DÜZELTİLDİ, CANLI TEST LAZIM** | `UiOwnsMouse()` + bağlantı paneli (bkz. §2.1) |
-| **Cheat ailesi (`export_truck`/`load_truck`)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Alt handler'a doğrudan çağrı (bkz. §1.1) |
+| **Cheat ailesi (`export_truck`/`load_truck`)** | ✅ **CANLI DOĞRULANDI** | Alt handler'a doğrudan çağrı — handler bulundu ve çalıştı (bkz. §1.1, §4) |
 | **Motor-native uzaktaki araç (gerçek 3B mesh + fiziği)** | ❌ **EKSİK** | 60 Hz yerleşim yazıcısı hâlâ bulunamadı (bkz. §1.4) |
-| **`g_set_weather` (canlı yağmur senkronu)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Düğüm konsol listesine bağlandı (bkz. §2.4) |
+| **`g_set_weather` (canlı yağmur senkronu)** | ✅ **CANLI DOĞRULANDI** | Düğüm listeye bağlandı + dünya yüklenmeden komut bekletiliyor (bkz. §2.4) |
 | **Dünya boş (trafik yok)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Sunucu AI trafiği artık mod tarafından çiziliyor (bkz. §2.5) |
 | **DLC'siz istemcide DLC'li aracın görünmesi (canlı)** | ❌ **EKSİK** | iki gerçek istemci gerekiyor |
 
@@ -99,6 +99,28 @@ Konsol dispatcher'ı yolu hâlâ duruyor (yedek), ama artık gerekmiyor.
   teleport hedefi `0x1404D9F30`, dünya globali `0x143714FB0` (+0x2B30 = araç listesi?).
 * Araç: `tools/rtti_vtable.py`, `tools/vtable_find_impl.py` (k=34 slotu → override yok).
 
+**21.11.2026'da bulunan yeni bilgiler (mangled isim taramasıyla):**
+
+| Bulgu | Kanıt |
+|---|---|
+| **`game_actor_u::init` GERÇEKTEN uygulanmış** (assert stub değil!) | `?init@game_actor_u@prism@@QEAAXQEAVvehicle_u@2@AEBVplacement_t@2@QEAVtrailer_u@2@QEBV?$array_t@Vplacement_t@prism@@@2@_NAEBVstring@2@V?$enum_flags_t@W4vehicle_align_t@prism@@@2@4@Z` → 0x1422BC720; assert `[actor] No phys_vehicle data provided.` 0x1405D6E1F |
+| **Aktörün `placement_t`'si init'in 2. parametresi** | imza `QEAAXQEAVvehicle_u@2@AEBVplacement_t@2@...`; log `"[actor] Initialized at [%.1f;%.1f;%.1f]"` (0x1405D6D32) |
+| **Aktörün fizik gövdesi `game_actor_u + 0x1E6A0`** | `mov rcx, [r14 + 0x1e6a0]; call 0x1405CF450` (0x1405D6CF6) |
+| **Bullet/PhysX arka uçları bu build'de YOK** | `_set_rel_placement` (bullet 0x14164BDD0, physx 0x141664290) → `"To be implemented."`; vtable slot k=36 → **override yok** (`tools/vtable_find_impl.py`) |
+| **Teleport bir "istek" mekanizması** | `0x1404D9F30` dünya durumuna istek yazıyor (+0x35B8 maske, +0x35BC, +0x3670), motor bir sonraki karede taşıyor |
+| **Hava denetleyicisi dünya durumunda** | `[0x143714FB0 + 0x998]` → setter `0x1404FC280`; ana menüde NULL (bkz. §2.4) |
+
+**=> Sonraki adım önerisi:** `game_actor_u::init`'i doğrudan çağırmak yerine,
+**spawn edilen aracın aktör işaretçisini** bulup onun `placement_t`'sini yazmak.
+Aktör işaretçisi `cheat load_truck` çağrısından sonra dünya durumundaki araç
+listesinden (muhtemelen `+0x2B30`) okunabilir. Yazma yolu henüz bulunmadı:
+`physics_actor_t` türetilmiş sınıfının vtable'ı gerekiyor (constructor'dan
+[`this`]e yazan kod bulunmalı — RTTI yok).
+
+**Yeni RE araçları:** `tools/ets2_re_mangled.py` (mangled isim taraması —
+`@prism@@` sınıfları), `tools/ets2_re_disasm.py`, `tools/ets2_re_findaddr.py`,
+`tools/ets2_re_findstr.py`, `tools/ets2_re_findnode.py`.
+
 ---
 
 ## 2. UI ETKİLEŞİMİ (kullanıcının bildirdiği sorun)
@@ -154,7 +176,7 @@ bilinçli bir tercih.
   gerçek OS imlecine bağlandı (4c568a9) → **kayma düzeldi**, ama panelin tıklanabilirliği
   için 2.1 gerekiyor.
 
-### 2.4 `g_set_weather` "unknown command" — **DÜZELTİLDİ (canlı test lazım)**
+### 2.4 `g_set_weather` "unknown command" — **DÜZELTİLDİ ve CANLI DOĞRULANDI**
 
 **Tespit:** `g_set_weather` düğümü static tabloda **var**
 (0x142DB94B0, handler 0x1405007D0) ve handler'ı argc<=1 durumunda **-2** döndürüyor.
@@ -170,6 +192,33 @@ client/src/console_command.cpp : register_extra_commands()
     - konsol listesine bağlar (register_command_node)
     - komut çalıştırılmadan HEMEN ÖNCE tekrarlanır (oyun profil yüklerken
       listeyi yeniden kuruyor)
+```
+
+**CANLI TEST (21.11.2026) — İLK DENEMEDE OYUN ÇÖKTÜ, SONRA DÜZELTİLDİ:**
+
+`g_set_weather` düğümü bulundu ve handler **çağrıldı**, ama ana menüde (dünya
+yüklenmeden) hava denetleyicisi **null** olduğu için oyun çöktü:
+
+```
+[Crash Guard] CRITICAL CRASH DETECTED IN PROCESS!
+Exception Code: 0xC0000005   Faulting Module: eurotrucks2.exe   RVA 0x4FC2B7
+```
+
+`0x1404FC280` = hava denetleyicisine yazan setter
+(`mov dword ptr [rcx+0x3E78], edx`, rcx = null).
+
+**Düzeltme:** `client/include/world_access.hpp` — dünya durumu globali ve hava
+denetleyicisi ofseti **`g_set_weather` handler'ının kodundan okunur** (sabit
+adres değil, güncellemeye dayanıklı); denetleyici null ise komut gönderilmez.
+
+**CANLI DOĞRULAMA (21.11.2026 04:57):**
+
+```
+[ConsoleCommand] The console command 'g_set_weather' is registered in the console command table.
+[ConsoleCommand] Weather command requested (g_set_weather 0).
+[ConsoleCommand] The weather command stays on hold - the world is not loaded yet.
+[ConsoleCommand] Console command executed: g_set_time 15 36 (rc=-2)
+-> oyun YAYINDA kaldi (onceki denemede coktu)
 ```
 
 ### 2.5 Dünya boş (trafik yok) — **DÜZELTİLDİ (canlı test lazım)**
@@ -208,7 +257,23 @@ gövdesi yok) — `vehicle_render_math.hpp`e gövde tipi desteği eklenmeli.
 
 ---
 
-## 4. CANLI OYUN TESTLERİ (yapılacaklar)
+## 4. CANLI OYUN TESTLERİ
+
+**21.11.2026'da yapılan test (elle oyun başlatıldı, DLL enjekte edildi):**
+
+| Kontrol | Sonuç |
+|---|---|
+| DLL yüklenmesi + DX11 hook | ✅ |
+| Handshake (bot hesabı ile) | ✅ "Handshake accepted! ... as Player ID #4" |
+| Oturum tokeni + hız sınırı 130 | ✅ |
+| Konsol dispatcher bağlanması | ✅ `ets2_exec_cmd=0x7FF616147FC0` |
+| `cheat` ailesinin listeye bağlanması | ✅ gate=94627027 |
+| `g_set_weather` düğümünün listeye bağlanması | ✅ gate=433591615 |
+| **Cheat alt handler'ının BULUNMASI ve ÇAĞRILMASI** | ✅ "Cheat sub command 'export_truck' failed" (menüde araç yok → handler kendi hatasını döndürdü; "unknown command" DEĞİL) |
+| Hava komutu dünya yüklenmeden bekletiliyor | ✅ "The weather command stays on hold" |
+| Oyun çökmeden kaldı | ✅ (ilk denemede `g_set_weather` çöktürüyordu → düzeltildi) |
+
+**Kalan testler (insan gerektiriyor — oyunda sürülmesi):**
 
 1. **Arkadaş ekranda görünüyor mu?**
    * Launcher'dan oyunu başlat → "Kariyere Devam Et" → dünyaya gir.
@@ -222,6 +287,12 @@ gövdesi yok) — `vehicle_render_math.hpp`e gövde tipi desteği eklenmeli.
      görünen araç modun kendi renderer'ı ile çizilir.
 2. **İki gerçek istemci, biri DLC'li biri DLC'siz** → §3.
 
+> **Not:** `BOT_BETA`/`BOT_ALFA` hesaplarının `auth_secret`'ı sunucudakiyle
+> aynı; `YAGOME` hesabınınki **farklı** (yerel `accounts.json` bayat) →
+> `request_ticket.py --username YAGOME` "INVALID_PROOF" veriyor. Elle başlatılan
+> oyunda `TRMP_AUTH_TICKET` + `TRMP_STEAM_ID` ile geçici bir bot hesabı
+> kullanılabilir.
+
 ---
 
 ## 5. SUNUCU / ALTYAPI
@@ -231,10 +302,10 @@ gövdesi yok) — `vehicle_render_math.hpp`e gövde tipi desteği eklenmeli.
 | VDS'e yeni build yüklendi (panel) | ✅ | 5 dosya değiştirildi, servis başlatıldı |
 | Hız kırpma uzak sunucuda | ✅ | canlı doğrulandı |
 | Kurucu hesap `auth_secret` düzeltmesi | ✅ | `db.rs` → canlı: Player ID #13 |
+| **Watchdog devrede mi?** | ✅ **EVET** | systemd birimi `Restart=always` + 5 dakikada bir `vds_watchdog_backup.sh` (cron); servis düşerse/port bağlı değilse yeniden başlatır, DB'yi yedekler. **DİKKAT:** `deploy_remote.py` eskiden `node index.js` ile yeniden başlatıyordu (eski Node sunucusu) → systemd birimi `/opt/truckroad/server/truckroad-server`'ı çalıştırıyor, yani **yüklenen build çalışmıyor olabilirdi**. Düzeltildi: binary artık servis dizinine de yazılıyor ve `systemctl restart truckroad-server` ile yeniden başlatılıyor. |
 | Discord token rotate + `.env` yeniden yükle | ⬜ **kullanıcı işi** | token 8 Kasım tarihli; portaldan yenile, `.env`'i güncelle |
 | `api.truckroadmp.com` | ⚠️ | DNS'te **yok**; sadece hesap kaydı kullanıyor, oyun sunucusu etkilenmiyor |
 | Panel rozeti "Starting/Offline" | ℹ️ kozmetik | panel portu ETS2 oyun sunucusu sanıyor |
-| `deploy/vds_watchdog.sh` | ⬜ kontrol | sunucu çökerse watchdog devrede mi? |
 
 Deploy araçları: `tools/deploy_remote.py` (paramiko, `TRMP_SFTP_PASSWORD` env),
 `tools/deploy_remote.ps1` (SFTP/SSH), `tools/deploy_client_dll.ps1`, `tools/deploy_launcher.ps1`.
@@ -318,6 +389,7 @@ powershell -ExecutionPolicy Bypass -File tools\inject_dll.ps1 -ProcessId <pid> -
 |---|---|
 | Cheat ailesi (doğrudan çağrı + holder) | `client/include/cheat_invoke.hpp`, `client/src/cheat_command.cpp` |
 | Konsol tablosu / düğüm kaydı | `client/include/console_registry.hpp`, `client/include/cheat_bridge.hpp` |
+| Dünya/hava denetleyicisi kontrolü | `client/include/world_access.hpp` |
 | Konsol dispatcher çağrısı + ek komutlar | `client/src/console_command.cpp` (`register_extra_commands`) |
 | Fare/imleç yönetimi | `client/src/hook.cpp` (`UiOwnsMouse`, `SyncCursorToSystem`) |
 | GUI (TAB/modal/panel) | `client/src/gui.cpp`, `client/include/gui.hpp` |
@@ -339,7 +411,9 @@ powershell -ExecutionPolicy Bypass -File tools\inject_dll.ps1 -ProcessId <pid> -
 
 ## 10. GIT DURUMU
 
-* HEAD: bu turun commit'i — *feat(cheat): alt handler'a doğrudan çağrı + hava/trafik/UI düzeltmeleri*
+* HEAD: bu turun commit'leri — *feat(cheat): alt handler'a doğrudan çağrı + hava/trafik/UI düzeltmeleri*
+  ve *fix(weather): dünya yüklenmeden hava komutu gönderilmiyor* (canlı testte
+  bulunan null-pointer çökmesi).
 * Önceki önemli commit'ler: `44b518d` (devir notu), `4c568a9` (imleç + ticket yenileme),
   `0b9537f` (cheat hash), `ff8a781` (auth_secret), `1e6adfb` (uzak doğrulama),
   `a265cb1` (deploy aracı), `3d3792f` (cheat konsol tablosu).

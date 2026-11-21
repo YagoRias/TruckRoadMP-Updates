@@ -80,6 +80,12 @@ private:
     /// its name hash - the dispatcher compares the hash of the first word of
     /// the line with that field.
     bool register_extra_commands();
+    /// True when the weather controller of the running world exists.
+    ///
+    /// `g_set_weather` writes into that controller - in the main menu and in
+    /// the garage it does not exist and the game would crash on the null
+    /// pointer. The pointers are read out of the command handler itself.
+    bool is_world_weather_available_now();
     /// Binds the dispatcher at most every 5 seconds and reports a failure only
     /// once per minute (otherwise a failed scan spams the log every frame).
     bool try_init_throttled();
@@ -88,6 +94,8 @@ private:
     uintptr_t m_executor = 0;   // game's console command dispatcher (ets2_exec_cmd)
     uintptr_t m_game_base = 0;  // base address of the game image (for pointer validation)
     uintptr_t m_game_end = 0;   // end address of the game image
+    uintptr_t m_weather_handler = 0;  // the g_set_weather handler (0 when unknown)
+    uint64_t m_extra_node_va = 0;     // the registered command node (0 when unknown)
     std::string m_bind_error;
     bool m_initialized = false;
     bool m_extra_registered = false;

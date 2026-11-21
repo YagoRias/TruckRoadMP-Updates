@@ -894,3 +894,98 @@ Liste temizleme: 0x141DE0650. Isimle arama: 0x1401E7C00.
 | `tools/ets2_re_cheattable.py` | cheat alt komut tablosunu doker |
 
 **CAPSTONE GEREKLI:** `python -m pip install capstone`
+
+## 21.11.2026 - CANLI TEST VE game_actor_u KEŞFI
+
+### CANLI TEST (elle baslatilan oyun + DLL enjeksiyonu)
+
+```
+[Network] Handshake accepted! Connected to server 'TruckRoadMP Dedicated Server #1' (60Hz) as Player ID #4
+[ConsoleCommand] Console command dispatcher bound (ets2_exec_cmd=0x7FF616147FC0).
+[ConsoleCommand] The console command 'g_set_weather' is registered in the console command table.
+[CheatCommand] The 'cheat' command family is registered in the console command table (node cheat).
+[CheatCommand] Cheat sub command 'export_truck' failed (the sub command handler reported a failure)
+```
+
+**=> Dogrudan cagri yolu CALISIYOR:** handler bulundu ve cagrildi; "unknown
+command" degil, handler'in kendi sonucu dondu (menude arac yok -> export basarisiz).
+
+### !!! OYUN COKTU - HAVA KOMUTU !!!
+
+Ilk denemede oyun `g_set_weather` komutuyla COKTU:
+
+```
+Exception Code: 0xC0000005   RVA 0x4FC2B7   (eurotrucks2.exe)
+RCX: 0x0
+```
+
+`0x1404FC280` = hava denetleyicisine yazan setter:
+
+```
+1404FC2B7  mov dword ptr [rcx + 0x3E78], edx   ; rcx = 0 -> NULL POINTER
+```
+
+ Zinciri:
+```
+140500873  mov rcx, [rip+...]      ; 0x143714FB0 = dunya durumu
+14050087A  mov rcx, [rcx + 0x998]  ; HAVA DENETLEYICISI
+140500881  call 0x1404FC280        ; ana menude denetleyici NULL
+```
+
+**ANA MENUDE (ve garajda) dunya durumu var ama hava denetleyicisi YOK.**
+`g_set_time` de ayni denetleyiciyi okuyor (`[rcx+0x4714]`) - o yuzden o da
+dikkat gerektiriyor.
+
+**COZUM:** `client/include/world_access.hpp` - dunya durumu globali ve denetleyici
+ofseti **`g_set_weather` handler'inin kodundan** okunur (sabit adres degil):
+```
+48 8B 0D <disp>   mov rcx, [rip+disp]    -> dunya durumu globali
+48 8B 89 <disp>   mov rcx, [rcx+disp]     -> denetleyici ofseti
+```
+Denetleyici null ise komut gönderilmez ("The weather command stays on hold").
+
+### game_actor_u::init - GERCEKTEN UYGULANMIS!
+
+Mangled isim taramasi (`tools/ets2_re_mangled.py`, `@prism@@` filtresi):
+
+```
+?init@game_actor_u@prism@@QEAAXQEAVvehicle_u@2@AEBVplacement_t@2@QEAVtrailer_u@2@
+  QEBV?$array_t@Vplacement_t@prism@@@2@_NAEBVstring@2@V?$enum_flags_t@W4vehicle_align_t@prism@@@2@4@Z
+```
+0x1422BC720 - **bu bir assert stub degil**: assert `[actor] No phys_vehicle data
+provided.` (0x1405D6E1F) icinde geciriliyor, yani fonksiyon GERCEKTEN calisiyor.
+
+```
+1405D6CF6  mov rcx, qword ptr [r14 + 0x1e6a0]   ; AKTORUN FIZIK GOVDESI
+1405D6CFD  call 0x1405CF450                      ; fizik govdeyi olustur
+1405D6D02  xor edx, edx
+1405D6D04  mov rcx, r14
+1405D6D07  call 0x1405E89A0
+1405D6D32  lea rcx, "[actor] Initialized at [%.1f;%.1f;%.1f]"
+```
+
+**=> `placement_t` aktoru OLUSTURMAYA degil, KONUMLANDIRMAYA yariyor.**
+Aktorun fizik govdesi `game_actor_u + 0x1E6A0` adresinde.
+
+### BULLET / PHYSX ARKA UCLARI YOK
+
+```
+_set_rel_placement@physics_soft_actor_bullet_t   0x14164BDD0 -> "To be implemented."
+_set_rel_placement@physics_soft_actor_physx_t    0x141664290 -> "To be implemented."
+```
+vtable slot analizi (k=36): **turetilmis sinifta override YOK** -> bu build'de
+fizik arka ucu (bullet/physx) derlenmemis. Yerlesim yazma yolu BASKA bir
+yerde olmali (turetilmis fizik sinifinin vtable'i).
+
+### TELEPORT BIR "ISTEK" MEKANIZMASI
+
+`0x1404D9F30` dunya durumuna istek yaziyor (+0x35B8 maske, +0x35BC, +0x3670) -
+motor bir sonraki karede tasliyor. Yerlesimi dogrudan yazmiyor.
+
+### DEPLOY ARACININ HATASI (duzeltildi)
+
+`tools/deploy_remote.py` servisi `node index.js` ile yeniden baslatiyordu (eski
+Node sunucusu) - oysa systemd birimi `/opt/truckroad/server/truckroad-server`
+calistiriyor. **Yuklenen build calismiyor olabilirdi.** Artik binary servis
+dizinine de yaziliyor ve `systemctl restart truckroad-server` ile yeniden
+baslatiliyor (systemd yoksa elle).

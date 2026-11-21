@@ -9,8 +9,12 @@ Yapilanlar:
   * sunucu binary'leri (x64 / arm64 / linux), index.js, bot.js, package.json
     ve .env dosyalari SFTP ile yuklenir,
   * binary'lere +x verilir,
-  * eski surec durdurulur ve `node index.js` ile yeniden baslatilir,
-  * sonuc yerinde dogrulanir (surec + UDP port).
+  * SERVIS DIZININE (/opt/truckroad/server) de guncel binary yazilir -
+    systemd birimi oradaki `truckroad-server` dosyasini calistirir; sadece
+    uzak dizine yuklemek servisin ESKI build'i calistirmaya devam etmesine
+    yol acar (deploy sessizce ise yaramaz),
+  * servis systemd ile yeniden baslatilir (yoksa elle),
+  * sonuc yerinde dogrulanir (servis + UDP port + journal).
 """
 from __future__ import annotations
 
@@ -39,6 +43,12 @@ FILES = [
 
 BINARIES = ("truckroad-server-x64", "truckroad-server-arm64", "truckroad-server-linux")
 
+# The systemd unit (deploy/truckroad-server.service) runs
+# /opt/truckroad/server/truckroad-server and the watchdog restarts that same
+# unit - so THAT is the file that has to be up to date.
+SERVICE_NAME = "truckroad-server.service"
+SERVICE_BINARY = "truckroad-server"
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="TruckRoadMP VDS deploy")
@@ -50,6 +60,8 @@ def main() -> int:
     parser.add_argument("--upload-only", action="store_true", help="Servisi yeniden baslatma")
     parser.add_argument("--skip-env", action="store_true",
                         help=".env dosyasini yukleme (uzaktaki ayarlari oldugu gibi birak)")
+    parser.add_argument("--service-dir", default="/opt/truckroad/server",
+                        help="systemd biriminin calistirdigi dizin (bos birakilirsa atlanir)")
     args = parser.parse_args()
 
     password = os.environ.get("TRMP_SFTP_PASSWORD", "")
@@ -95,6 +107,26 @@ def main() -> int:
                 continue
             remote = posixpath.join(args.remote_dir, name)
             sftp.chmod(remote, 0o755)
+
+        # ── The systemd directory ──────────────────────────────────────────
+        # The unit runs /opt/truckroad/server/truckroad-server and the watchdog
+        # restarts that unit - so the binary in THAT directory is the one that
+        # is actually executed. Uploading only to the remote directory would
+        # leave the old build running.
+        if args.service_dir and not args.upload_only:
+            try:
+                sftp.stat(args.service_dir)
+            except IOError:
+                print(f"    (uyari): {args.service_dir} yok - servis dizini atlandi")
+            else:
+                for name in ("truckroad-server-x64", "truckroad-server-linux"):
+                    if name not in uploaded:
+                        continue
+                    remote = os.path.join(args.service_dir, SERVICE_BINARY).replace("\\", "/")
+                    sftp.put(os.path.join(args.local_dir, name), remote)
+                    sftp.chmod(remote, 0o755)
+                    print(f"    servis binary'si guncellendi: {remote}")
+
         sftp.close()
 
         def run(command: str, timeout: int = 60) -> tuple[int, str, str]:
@@ -104,20 +136,31 @@ def main() -> int:
             return stdout.channel.recv_exit_status(), out, err
 
         if not args.upload_only:
-            print("[3/4] eski surec durduruluyor...")
-            run("pkill -f 'truckroad-server' || true")
-            time.sleep(2)
-            start = (f"cd {args.remote_dir} && nohup node index.js >> server_stdout.log 2>&1 & "
-                     "sleep 4; pgrep -af truckroad-server | head -5")
-            code, out, err = run(start)
-            print(f"    cikti: {out.strip() or '(bos)'}")
+            print("[3/4] servis yeniden baslatiliyor...")
+            code, out, err = run(
+                f"systemctl restart {SERVICE_NAME} 2>&1; sleep 3; "
+                f"systemctl is-active {SERVICE_NAME} 2>&1")
+            state = (out or "").strip()
+            print(f"    systemd: {state or '(bos)'}")
             if err.strip():
                 print(f"    hata: {err.strip()[:400]}")
 
+            if "active" not in state:
+                # systemd yok ya da calismiyor - elle baslat.
+                print("    systemd aktif degil - elle baslatiliyor...")
+                run("pkill -f 'truckroad-server' || true")
+                time.sleep(2)
+                start = (f"cd {args.remote_dir} && nohup ./truckroad-server-x64 >> server_stdout.log 2>&1 & "
+                         "sleep 4; pgrep -af truckroad-server | head -5")
+                code, out, err = run(start)
+                print(f"    cikti: {out.strip() or '(bos)'}")
+                if err.strip():
+                    print(f"    hata: {err.strip()[:400]}")
+
             time.sleep(2)
             code, out, err = run(
-                "cd {d} && ls -la truckroad-server-x64 truckroad-server-arm64 .env && "
-                "tail -n 12 server_stdout.log".format(d=args.remote_dir))
+                "systemctl is-active {s}; ss -uln | grep 24699; "
+                "journalctl -u {s} -n 10 --no-pager 2>&1 | tail -n 10".format(s=SERVICE_NAME))
             print("[4/4] uzaktaki durum:")
             for line in out.strip().splitlines():
                 print("    " + line)
