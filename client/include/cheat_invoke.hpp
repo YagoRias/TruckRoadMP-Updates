@@ -157,7 +157,11 @@ inline SubCommand find_sub_command(const ImageReader& reader, const std::string&
             if (!hit) break;
             offset = static_cast<uint64_t>(hit - bytes);
             if (std::memcmp(hit, needle.data(), needle.size()) == 0) {
-                name_vas.push_back(region.va + offset);
+                // The match must start a standalone string so suffixes like
+                // "CHEAT - no trailer to repair" are never confused with "repair".
+                if (offset == 0 || bytes[offset - 1] == '\0') {
+                    name_vas.push_back(region.va + offset);
+                }
             }
             ++offset;
         }
@@ -324,6 +328,123 @@ inline bool invoke_sub_command(uint64_t handler_va, uint64_t node_va,
 
     if (!ok) error = "the sub command handler reported a failure";
     return ok;
+}
+
+/// The two pointer chains that `cheat repair` dereferences without null checks
+/// (resolved dynamically from the handler's own instructions - zero hardcoded
+/// addresses, identical layout across ETS2 1.62.3.3s and ATS 1.62.2.2s):
+///
+///   Chain 1 (vehicle):
+///     [g_game_ctrl] -> +actor_off (0x31B0) -> +phys_veh_off (0x18) -> +veh_unit_off (0x1F8)
+///   Chain 2 (economy / car courier job):
+///     [g_economy]   -> +player_off (0x18)  -> +car_job_off (0x38)
+struct RepairAccess {
+    uint64_t game_ctrl_global_va = 0;
+    uint32_t actor_offset = 0;
+    uint32_t phys_vehicle_offset = 0;
+    uint32_t vehicle_unit_offset = 0;
+    uint64_t economy_global_va = 0;
+    uint32_t player_offset = 0;
+    uint32_t car_job_offset = 0;
+    bool valid = false;
+};
+
+inline bool is_in_writable_section(const ImageReader& reader, uint64_t va) {
+    for (const PeRegion& region : reader.regions()) {
+        if (!region.writable) continue;
+        if (va >= region.va && va < region.va + region.size) return true;
+    }
+    return false;
+}
+
+inline bool is_in_executable_section(const ImageReader& reader, uint64_t va) {
+    for (const PeRegion& region : reader.regions()) {
+        if (!region.executable) continue;
+        if (va >= region.va && va < region.va + region.size) return true;
+    }
+    return false;
+}
+
+/// Extracts `RepairAccess` directly from the `cheat repair` sub-handler code.
+inline RepairAccess parse_repair_access(const ImageReader& reader, uint64_t repair_handler_va) {
+    RepairAccess out;
+    if (repair_handler_va == 0) return out;
+    const uint8_t* code = reader.at(repair_handler_va);
+    if (!code) return out;
+
+    // Chain 1 inside first 0x160 bytes:
+    //   48 8B 3D <disp32>   mov rdi, [rip + g_game_ctrl]
+    //   48 8B BF <disp32>   mov rdi, [rdi + actor_off]
+    //   48 8B 5F <disp8>    mov rbx, [rdi + phys_veh_off]
+    //   48 8B 9B <disp32>   mov rbx, [rbx + veh_unit_off]
+    bool got_chain1 = false;
+    for (uint64_t off = 0; off + 25 <= 0x180; ++off) {
+        if (!reader.at(repair_handler_va + off + 24)) break;
+        if (code[off] != 0x48 || code[off + 1] != 0x8B || code[off + 2] != 0x3D) continue;
+        const uint64_t gc_va = rip_target(reader, repair_handler_va + off, 3);
+        if (!is_in_writable_section(reader, gc_va)) continue;
+
+        for (uint64_t o2 = off + 7; o2 + 18 <= off + 0x30 && o2 + 18 <= 0x180; ++o2) {
+            if (code[o2] != 0x48 || code[o2 + 1] != 0x8B || code[o2 + 2] != 0xBF) continue;
+            uint32_t actor_off = 0;
+            std::memcpy(&actor_off, code + o2 + 3, 4);
+
+            for (uint64_t o3 = o2 + 7; o3 + 11 <= o2 + 0x20 && o3 + 11 <= 0x180; ++o3) {
+                if (code[o3] != 0x48 || code[o3 + 1] != 0x8B || code[o3 + 2] != 0x5F) continue;
+                const uint32_t phys_off = code[o3 + 3];
+
+                for (uint64_t o4 = o3 + 4; o4 + 7 <= o3 + 0x20 && o4 + 7 <= 0x180; ++o4) {
+                    if (code[o4] != 0x48 || code[o4 + 1] != 0x8B || code[o4 + 2] != 0x9B) continue;
+                    uint32_t veh_off = 0;
+                    std::memcpy(&veh_off, code + o4 + 3, 4);
+
+                    out.game_ctrl_global_va = gc_va;
+                    out.actor_offset = actor_off;
+                    out.phys_vehicle_offset = phys_off;
+                    out.vehicle_unit_offset = veh_off;
+                    got_chain1 = true;
+                    break;
+                }
+                if (got_chain1) break;
+            }
+            if (got_chain1) break;
+        }
+        if (got_chain1) break;
+    }
+    if (!got_chain1) return out;
+
+    // Chain 2 inside [0x300 .. 0x900]:
+    //   48 8B 05 <disp32>   mov rax, [rip + g_economy]
+    //   48 8B 48 <disp8>    mov rcx, [rax + player_off]
+    //   48 8B 49 <disp8>    mov rcx, [rcx + car_job_off]
+    bool got_chain2 = false;
+    for (uint64_t off = 0x300; off + 15 <= 0x900; ++off) {
+        if (!reader.at(repair_handler_va + off + 14)) break;
+        if (code[off] != 0x48 || code[off + 1] != 0x8B || code[off + 2] != 0x05) continue;
+        const uint64_t econ_va = rip_target(reader, repair_handler_va + off, 3);
+        if (!is_in_writable_section(reader, econ_va)) continue;
+
+        for (uint64_t o2 = off + 7; o2 + 8 <= off + 0x18 && o2 + 8 <= 0x900; ++o2) {
+            if (code[o2] != 0x48 || code[o2 + 1] != 0x8B || code[o2 + 2] != 0x48) continue;
+            const uint32_t player_off = code[o2 + 3];
+
+            for (uint64_t o3 = o2 + 4; o3 + 4 <= o2 + 0x14 && o3 + 4 <= 0x900; ++o3) {
+                if (code[o3] != 0x48 || code[o3 + 1] != 0x8B || code[o3 + 2] != 0x49) continue;
+                const uint32_t job_off = code[o3 + 3];
+
+                out.economy_global_va = econ_va;
+                out.player_offset = player_off;
+                out.car_job_offset = job_off;
+                got_chain2 = true;
+                break;
+            }
+            if (got_chain2) break;
+        }
+        if (got_chain2) break;
+    }
+
+    out.valid = got_chain1 && got_chain2;
+    return out;
 }
 
 } // namespace cheat

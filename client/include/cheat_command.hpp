@@ -60,6 +60,12 @@ public:
     /// Why the handler could not be bound (empty when it is available).
     const std::string& bind_error() const { return m_bind_error; }
 
+    /// Why the most recent sub-command invocation failed or was refused by a safety guard.
+    std::string last_sub_error() const {
+        std::lock_guard<std::mutex> lock(m_sub_mutex);
+        return m_sub_error;
+    }
+
     /// Number of commands that were handed to the handler.
     size_t processed_count() const {
         std::lock_guard<std::mutex> lock(m_queue_mutex);

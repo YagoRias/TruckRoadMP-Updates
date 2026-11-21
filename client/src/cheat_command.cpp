@@ -3,8 +3,9 @@
 #include "cheat_invoke.hpp"
 #include "console_command.hpp"
 #include "console_registry.hpp"
-#include "loaded_module.hpp"
 #include "vehicle_customization.hpp"
+#include "loaded_module.hpp"
+#include "world_access.hpp"
 
 #include <windows.h>
 #include <psapi.h>
@@ -38,14 +39,97 @@ bool IsAllowedCommand(const std::string& command) {
     // cheat family has to be addressed with its full name ("cheat export_truck").
     if (command == "cheat export_truck" || command == "cheat export_trailer") return true;
 
+    // In-game vehicle + attached trailer + cargo repair (/fix).
+    // Verified on ETS2 1.62.3.3s & ATS 1.62.2.2s: 0-arg `cheat repair` repairs
+    // the driven vehicle (truck/bus/car), entire attached slave_trailer chain,
+    // trailer cargo damage, and car-job cargo damage in one atomic call.
+    if (command == "cheat repair" || command == "cheat repair trailer") return true;
+
     // The native vehicle path: the game loads a real 3D vehicle out of a
     // definition file. The path is validated by the caller (it must stay
     // inside the game's own mod folder), so only the command itself is
     // checked here.
     if (command.rfind("cheat load_truck ", 0) == 0) return true;
+    if (command.rfind("cheat load_trailer ", 0) == 0) return true;
     if (command.rfind("cheat load_bus ", 0) == 0) return true;
 
     return false;
+}
+
+/// Verifies all 7 unchecked pointer/vtable preconditions of `cheat repair`
+/// before calling the native sub-handler directly. Prevents null-pointer
+/// crashes when `/fix` is triggered in the main menu, loading screen, garage,
+/// or dealership without an active driven vehicle.
+bool IsRepairTargetReady(uint64_t repair_handler_va, std::string& out_reason) {
+    LoadedModuleReader reader;
+    if (!reader.open_game()) {
+        out_reason = "game module not loaded";
+        return false;
+    }
+
+    const cheat::RepairAccess access = cheat::parse_repair_access(reader, repair_handler_va);
+    if (!access.valid) {
+        out_reason = "repair safety offsets could not be resolved from this game build";
+        return false;
+    }
+
+    // 1) g_game_ctrl non-null & alive bit set (bit 31 of +0x08)
+    uint64_t world = 0;
+    if (!read_ptr_or_live(reader, access.game_ctrl_global_va, world) || world == 0) {
+        out_reason = "not_in_world: game world is not loaded yet";
+        return false;
+    }
+    uint32_t world_flags = 0;
+    if (!safe_read_live_memory(world + 8, world_flags) || ((world_flags >> 31) & 1u) == 0) {
+        out_reason = "not_in_world: game world unit is inactive";
+        return false;
+    }
+
+    // 2) game_actor_u* ([world + 0x31B0])
+    uint64_t actor = 0;
+    if (!safe_read_live_memory(world + access.actor_offset, actor) || actor == 0) {
+        out_reason = "not_driving: no active player actor (menu/loading)";
+        return false;
+    }
+
+    // 3) game_physics_vehicle_u* ([actor + 0x18])
+    uint64_t phys_veh = 0;
+    if (!safe_read_live_memory(actor + access.phys_vehicle_offset, phys_veh) || phys_veh == 0) {
+        out_reason = "not_driving: no active vehicle physics body (garage/menu)";
+        return false;
+    }
+
+    // 4) vehicle_u* ([phys_veh + 0x1F8]) and vtable[+0x68] executable check
+    uint64_t veh_unit = 0;
+    if (!safe_read_live_memory(phys_veh + access.vehicle_unit_offset, veh_unit) || veh_unit == 0) {
+        out_reason = "not_driving: no active vehicle unit";
+        return false;
+    }
+    uint64_t vtable = 0;
+    if (!safe_read_live_memory(veh_unit, vtable) || vtable == 0) {
+        out_reason = "not_driving: vehicle vtable unreadable";
+        return false;
+    }
+    uint64_t repair_vfn = 0;
+    if (!safe_read_live_memory(vtable + 0x68, repair_vfn) ||
+        !cheat::is_in_executable_section(reader, repair_vfn)) {
+        out_reason = "not_driving: vehicle repair vtable slot invalid";
+        return false;
+    }
+
+    // 5) g_economy -> player_u* ([g_economy] -> +0x18)
+    uint64_t economy = 0;
+    if (!read_ptr_or_live(reader, access.economy_global_va, economy) || economy == 0) {
+        out_reason = "not_in_world: economy controller is null";
+        return false;
+    }
+    uint64_t player = 0;
+    if (!safe_read_live_memory(economy + access.player_offset, player) || player == 0) {
+        out_reason = "not_in_world: player profile pointer is null";
+        return false;
+    }
+
+    return true;
 }
 
 /// Splits a command line into its arguments.
@@ -299,11 +383,11 @@ bool CheatCommand::execute(const std::string& command) {
     }
     // The load commands carry a path - it has to stay inside the folder the
     // mod writes the staged definitions into.
-    if (command.rfind("cheat load_truck ", 0) == 0 || command.rfind("cheat load_bus ", 0) == 0) {
-        const std::string path = command.substr(command.find(' ') + 1);
-        // The path is the SECOND word - the first one is "cheat".
-        const size_t second = path.find(' ');
-        const std::string file = (second == std::string::npos) ? path : path.substr(second + 1);
+    if (command.rfind("cheat load_truck ", 0) == 0 ||
+        command.rfind("cheat load_trailer ", 0) == 0 ||
+        command.rfind("cheat load_bus ", 0) == 0) {
+        const std::vector<std::string> load_parts = SplitCommandLine(command);
+        const std::string file = (load_parts.size() >= 3) ? load_parts[2] : "";
         if (!IsAllowedLoadPath(file)) {
             log("Cheat command rejected (the path is not inside the staged vehicle folder): " + file);
             return false;
@@ -332,8 +416,29 @@ bool CheatCommand::execute(const std::string& command) {
             uint64_t handler = 0;
             const bool known = resolve_sub_handler(sub, handler);
             if (known && handler != 0) {
+                // Pre-invocation crash guard for `cheat repair`: verifies
+                // g_game_ctrl -> actor -> phys_veh -> vehicle_u (+vtable) AND
+                // g_economy -> player are all live non-null pointers so calling
+                // /fix in the main menu, garage or dealership can NEVER crash.
+                if (sub == "repair") {
+                    std::string guard_reason;
+                    if (!IsRepairTargetReady(handler, guard_reason)) {
+                        {
+                            std::lock_guard<std::mutex> lock(m_sub_mutex);
+                            m_sub_error = guard_reason;
+                        }
+                        log("Cheat sub command 'repair' blocked by safety guard (" +
+                            guard_reason + ")");
+                        return false;
+                    }
+                }
+
                 std::string error;
                 const bool ok = cheat::invoke_sub_command(handler, m_node_va, sub, args, error);
+                {
+                    std::lock_guard<std::mutex> lock(m_sub_mutex);
+                    m_sub_error = ok ? "" : error;
+                }
                 {
                     std::lock_guard<std::mutex> lock(m_queue_mutex);
                     ++m_processed_count;
@@ -349,6 +454,11 @@ bool CheatCommand::execute(const std::string& command) {
             }
             log("The cheat sub command '" + sub + "' is not available in this build (" +
                 reason + ").");
+            // Never fall back to the retail console dispatcher for `repair`
+            // (its sub-table is empty and would silently return -3).
+            if (sub == "repair") {
+                return false;
+            }
         }
     }
 

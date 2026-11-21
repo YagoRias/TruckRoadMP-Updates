@@ -344,7 +344,8 @@ private:
     TelemetryReader* m_telemetry_reader = nullptr;
     VehicleTelemetryData* m_active_telemetry = nullptr;
     uint64_t m_last_repair_tick = 0;
-    /// Set while an in-game repair (console "cheat repair") is waiting for its result.
+    bool m_last_repair_succeeded = false;
+    /// Set while an in-game repair is awaiting confirmation from telemetry.
     uint64_t m_repair_pending_tick = 0;
     /// Damage sum that was measured before the repair was issued.
     float m_repair_wear_before = 0.0f;

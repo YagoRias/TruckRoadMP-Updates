@@ -96,6 +96,15 @@ static void test_scan_logic() {
         check(result.handler == 0, "an empty name is refused");
     }
 
+    {
+        // Suffix-only false positive check: "CHEAT - no trailer to repair" must
+        // NOT match sub-command "repair" because it doesn't start at a NUL boundary.
+        FakeImage image;
+        image.build("CHEAT - no trailer to repair", 0x3050);
+        const SubCommand result = find_sub_command(image, "repair");
+        check(result.handler == 0, "a suffix inside a longer message is refused");
+    }
+
     printf("  [ok] the scan logic\n");
 }
 
@@ -139,6 +148,7 @@ static void test_real_binary(const char* path, const char* label, bool exact_add
     };
     // The measured handlers of the 13.11.2026 build of ETS2.
     const Expectation expectations[] = {
+        { "repair",         0x1405BDE50 },
         { "export_truck",   0x1405C1250 },
         { "load_truck",     0x1405C13E0 },
         { "export_trailer", 0x1405C15D0 },
@@ -147,6 +157,7 @@ static void test_real_binary(const char* path, const char* label, bool exact_add
         { "load_bus",       0x1405C2440 },
     };
 
+    uint64_t repair_handler = 0;
     for (const Expectation& expectation : expectations) {
         const SubCommand result = find_sub_command(reader, expectation.name);
         char message[256];
@@ -156,6 +167,9 @@ static void test_real_binary(const char* path, const char* label, bool exact_add
         if (result.handler == 0) {
             printf("         reason: %s\n", result.error.c_str());
             continue;
+        }
+        if (std::strcmp(expectation.name, "repair") == 0) {
+            repair_handler = result.handler;
         }
         if (exact_addresses) {
             snprintf(message, sizeof(message), "the handler of '%s' is the measured one in %s",
@@ -175,6 +189,31 @@ static void test_real_binary(const char* path, const char* label, bool exact_add
         snprintf(message, sizeof(message), "the handler of '%s' is inside the code section",
                  expectation.name);
         check(in_code, message);
+    }
+
+    // Verify dynamic repair null-guard pointer chains on BOTH ETS2 and ATS!
+    if (repair_handler != 0) {
+        const RepairAccess access = parse_repair_access(reader, repair_handler);
+        char message[256];
+        snprintf(message, sizeof(message), "repair safety pointer chains parsed in %s", label);
+        check(access.valid, message);
+        if (access.valid) {
+            check(access.actor_offset == 0x31B0, "repair actor offset == 0x31B0");
+            check(access.phys_vehicle_offset == 0x18, "repair phys_vehicle offset == 0x18");
+            check(access.vehicle_unit_offset == 0x1F8, "repair vehicle_unit offset == 0x1F8");
+            check(access.player_offset == 0x18, "repair economy->player offset == 0x18");
+            check(access.car_job_offset == 0x38, "repair player->car_job offset == 0x38");
+            check(is_in_writable_section(reader, access.game_ctrl_global_va),
+                  "repair g_game_ctrl global in writable section");
+            check(is_in_writable_section(reader, access.economy_global_va),
+                  "repair g_economy global in writable section");
+            if (exact_addresses) {
+                check(access.game_ctrl_global_va == 0x143714FB0ULL,
+                      "ETS2 repair g_game_ctrl == 0x143714FB0");
+                check(access.economy_global_va == 0x1430AA900ULL,
+                      "ETS2 repair g_economy == 0x1430AA900");
+            }
+        }
     }
 
     printf("  [ok] %s\n", label);

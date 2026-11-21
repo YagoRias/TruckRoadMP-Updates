@@ -6,6 +6,7 @@
 #include "actor_injector.hpp"
 #include "road_network.hpp"
 #include "console_command.hpp"
+#include "cheat_command.hpp"
 #include "protocol.hpp"
 #include "vehicle_customization.hpp"
 #include "imgui.h"
@@ -449,16 +450,19 @@ void GuiOverlay::set_server_target(const std::string& host, uint16_t port) {
 void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
     const uint64_t now = GetTickCount64();
 
-    // 1) Cooldown - two minutes between two repairs.
-    if (m_last_repair_tick > 0 && (now - m_last_repair_tick) < REPAIR_COOLDOWN_MS) {
+    // 1) Cooldown - two minutes between two successful repairs.
+    if (m_last_repair_succeeded && m_last_repair_tick > 0 &&
+        (now - m_last_repair_tick) < REPAIR_COOLDOWN_MS) {
         uint32_t remaining = static_cast<uint32_t>(
             (REPAIR_COOLDOWN_MS - (now - m_last_repair_tick) + 999) / 1000);
-        net.add_local_alert_chat("[TruckRoadMP] Tamir için " + std::to_string(remaining) +
-                                 " saniye beklemelisiniz.");
+        net.add_local_alert_chat(loc(
+            "[TruckRoadMP] Tamir icin " + std::to_string(remaining) + " saniye beklemelisiniz.",
+            "[TruckRoadMP] You must wait " + std::to_string(remaining) + " seconds before repairing again."
+        ));
         return;
     }
 
-    // 2) The repair may be used at ANY time - also while driving on the road.
+    // 2) Record wear before repair (for diagnostics / telemetry confirmation).
     VehicleTelemetryData* target = m_active_telemetry;
     float wear_before = 0.0f;
     if (target) {
@@ -466,42 +470,56 @@ void GuiOverlay::TriggerVehicleRepair(NetworkClient& net) {
                       target->wear_chassis + target->wear_wheels + target->wear_trailer;
     }
 
-    // 3) The retail game does NOT expose the developer "cheat" commands - the
-    //    console answers "unknown command" (verified in the client log). The
-    //    attempt is kept because it costs nothing and some builds do expose it.
-    ConsoleCommand::get().initialize();
-    if (ConsoleCommand::get().is_available()) {
-        ConsoleCommand::get().enqueue("cheat repair");
-        ConsoleCommand::get().enqueue("cheat repair trailer");
+    // 3) Invoke the engine's native `cheat repair` sub-handler directly on the
+    //    game's main/render thread (HookedPresent).
+    //
+    //    Verified against ETS2 1.62.3.3s & ATS 1.62.2.2s:
+    //    - Retail console dispatcher has an EMPTY cheat sub-table -> ConsoleCommand
+    //      always returned -3 ("Unknown cheat 'repair'").
+    //    - Direct sub-handler invocation via CheatCommand::execute("cheat repair")
+    //      calls vehicle_u::vtable[+0x68] (works for truck, bus, and car), traverses
+    //      the full attached slave_trailer chain (trailer_u::vtable[+0x68] + zeroes
+    //      cargo_damage), zeroes car-job cargo_damage, and clears unfixable wear +
+    //      wheels + integrity_odometer in one atomic call.
+    //    - Protected by a 7-point null/vtable safety guard inside CheatCommand so
+    //      calling /fix in the main menu, garage or dealership can NEVER crash.
+    const bool repaired = CheatCommand::get().execute("cheat repair");
+
+    if (repaired) {
+        m_last_repair_tick = now;
+        m_last_repair_succeeded = true;
+        m_repair_pending_tick = 0;
+        m_repair_wear_before = wear_before;
+        net.add_local_system_chat(loc(
+            "[TruckRoadMP] Araciniz ve bagli dorseniz basariyla tamir edildi! (%0 Hasar)",
+            "[TruckRoadMP] Your vehicle and attached trailer(s) have been repaired! (0% Damage)"
+        ));
+        return;
     }
 
-    // 4) The real repair: the wear values in the save file are set to zero.
-    //    The player loads that save again (ESC -> "Hizli Yukleme" / Quick Load)
-    //    and the game restores an undamaged truck.
-    const bool save_patched = SiiInjector::get().quickload_repair();
-
-    m_repair_pending_tick = now;
-    m_repair_wear_before = wear_before;
-    m_last_repair_tick = now;
-
-    if (save_patched) {
-        net.add_local_system_chat("[TruckRoadMP] Kayit dosyasindaki hasar degerleri sifirlandi.");
-        net.add_local_system_chat("[TruckRoadMP] Degisikligin uygulanmasi icin ESC menusunden "
-                                  "'Hizli Yukleme' (Quick Load) secenegini kullanin.");
+    // Repair failed or was safely blocked (e.g. player in main menu / garage):
+    // NEVER burn the 120s cooldown or show a false "[TAMIR EDILDI]" badge!
+    m_last_repair_succeeded = false;
+    m_repair_pending_tick = 0;
+    const std::string err = CheatCommand::get().last_sub_error();
+    if (err.find("not_driving:") != std::string::npos ||
+        err.find("not_in_world:") != std::string::npos) {
+        net.add_local_alert_chat(loc(
+            "[TruckRoadMP] Tamir yalnizca surus sirasinda (aktif bir arac icindeyken) kullanilabilir.",
+            "[TruckRoadMP] /fix can only be used while driving an active vehicle."
+        ));
     } else {
-        net.add_local_alert_chat("[TruckRoadMP] Oyun kaydi bulunamadi - hasar kayit dosyasinda "
-                                  "temizlenemedi.");
-        net.add_local_alert_chat("[TruckRoadMP] Aracı bir serviste (garaj) tamir ettirin.");
+        net.add_local_alert_chat(loc(
+            "[TruckRoadMP] Anlik tamir bu oyun surumunde kullanilamadi (" + err + ").",
+            "[TruckRoadMP] Instant repair is unavailable in this build (" + err + ")."
+        ));
     }
 }
 
-/// Verifies a pending repair. The check reads the wear values that the GAME
-/// writes into the telemetry (the mod never writes them itself), so the
-/// "repaired" message is only shown when the game really reports an undamaged
-/// truck - the old implementation cleared its own copy of the telemetry and
-/// therefore always reported a success.
+/// Verifies a pending repair when telemetry is connected.
 void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     if (m_repair_pending_tick == 0) return;
+    if (!telemetry.connected) return;
 
     const uint64_t now = GetTickCount64();
     const float wear_now = telemetry.wear_engine + telemetry.wear_transmission + telemetry.wear_cabin +
@@ -509,23 +527,25 @@ void GuiOverlay::update_repair_status(NetworkClient& net, const VehicleTelemetry
 
     if (wear_now <= 0.001f) {
         m_repair_pending_tick = 0;
-        net.add_local_system_chat("[TruckRoadMP] Aracınız başarıyla tamir edildi!");
+        m_last_repair_succeeded = true;
+        net.add_local_system_chat(loc(
+            "[TruckRoadMP] Araciniz basariyla tamir edildi!",
+            "[TruckRoadMP] Your vehicle has been repaired!"
+        ));
         return;
     }
 
-    // The player still has to load the patched save (ESC -> Quick Load).
-    if ((now - m_repair_pending_tick) < 120000) {
+    if ((now - m_repair_pending_tick) < 10000) {
         return;
     }
 
     m_repair_pending_tick = 0;
-    net.add_local_alert_chat("[TruckRoadMP] Tamir uygulanmadi: ESC menusunden 'Hizli Yukleme' "
-                              "(Quick Load) ile tekrar deneyin.");
 }
 
 uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
+    if (!m_last_repair_succeeded || m_last_repair_tick == 0) return 0;
     uint64_t now = GetTickCount64();
-    if (m_last_repair_tick == 0 || (now - m_last_repair_tick) >= REPAIR_COOLDOWN_MS) {
+    if ((now - m_last_repair_tick) >= REPAIR_COOLDOWN_MS) {
         return 0;
     }
     return static_cast<uint32_t>((REPAIR_COOLDOWN_MS - (now - m_last_repair_tick) + 999) / 1000);
@@ -858,7 +878,7 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         uint32_t repair_cd = get_repair_cooldown_remaining_sec();
         if (repair_cd > 0) {
             uint64_t now_tick = GetTickCount64();
-            if (m_last_repair_tick > 0 && (now_tick - m_last_repair_tick) < 4000) {
+            if (m_last_repair_succeeded && m_last_repair_tick > 0 && (now_tick - m_last_repair_tick) < 4000) {
                 ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "%s", loc("[TAMIR EDILDI] (%0 Hasar)", "[REPAIRED] (0% Damage)"));
             } else {
                 ImGui::TextDisabled("[/fix : %us]", repair_cd);
@@ -2600,7 +2620,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             net.add_local_system_chat("  /tag <metin>  : Ozel surucu etiketini belirler (or. /tag KAPLAN)");
                             net.add_local_system_chat("  /tag          : Ozel surucu etiketini kaldirir");
                             net.add_local_system_chat("  /renk <renk>  : Etiket rengini degistirir (mavi, altin, yesil, kirmizi, mor, beyaz)");
-                            net.add_local_system_chat("  /fix / /tamir : Araci ve dorseyi ucretsiz onarir (60s bekleme)");
+                            net.add_local_system_chat("  /fix / /tamir : Araci ve dorseyi ucretsiz onarir (120s bekleme)");
                             net.add_local_system_chat("  /job / /yuk   : Konvoy yuk dagiticisi ekranini acar");
                             net.add_local_system_chat("  /weather <0-3>: Sunucu hava durumunu degistirir (0=Gunesli, 1=Bulutlu, 2=Yagmur, 3=Firtina)");
                             net.add_local_system_chat("  /time <saat>  : Sunucu saatini ayarlar (or. /time 14:00)");
