@@ -311,6 +311,14 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
     out_data.trailer_brand[0] = '\0';
     out_data.trailer_wheel_count = 0;
     out_data.trailer_wheel_radius = 0.0f;
+    out_data.local_scale = 0.0f;
+    out_data.park_brake = false;
+    out_data.electric_enabled = true;
+    out_data.engine_enabled = true;
+    out_data.special_ferry = false;
+    out_data.special_train = false;
+    out_data.special_refuel = false;
+    out_data.in_service_or_garage = false;
 
     auto now_tp = std::chrono::steady_clock::now();
     if (!m_mapped_view) {
@@ -410,7 +418,32 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                         out_data.roll = (std::abs(scs_roll) <= 1.0001) ? static_cast<float>(scs_roll * 360.0) : static_cast<float>(scs_roll);
                     }
 
-                    // Lights & Signals bitmask from Zone 5 (offset 1566: truck_b)
+                    // Local map time scale (common_f.scale, Zone 4 offset 700):
+                    // ~3.0 in cities/depots/service yards, ~19.0 on ETS2 highways / ~20.0 on ATS highways.
+                    if (m_mapped_size == 0 || m_mapped_size >= 704) {
+                        const float scs_scale = *reinterpret_cast<const float*>(raw + 700);
+                        if (std::isfinite(scs_scale) && scs_scale >= 0.5f && scs_scale <= 100.0f) {
+                            out_data.local_scale = scs_scale;
+                            SiiInjector::get().report_local_time_scale(scs_scale);
+                        }
+                    }
+
+                    // Lights & Signals + Parking/Electric/Engine from Zone 5 (offset 1566: truck_b)
+                    if (m_mapped_size == 0 || m_mapped_size >= 1590) {
+                        out_data.park_brake = (raw[1566] != 0);
+                        out_data.electric_enabled = (raw[1575] != 0);
+                        out_data.engine_enabled = (raw[1576] != 0);
+                    }
+
+                    // Special gameplay events from Zone 12 (offset 4300: special_b)
+                    if (m_mapped_size >= 4310) {
+                        out_data.special_ferry  = (raw[4306] != 0);
+                        out_data.special_train  = (raw[4307] != 0);
+                        out_data.special_refuel = (raw[4308] != 0);
+                    }
+                    out_data.in_service_or_garage =
+                        out_data.special_ferry || out_data.special_train || out_data.special_refuel;
+
                     uint32_t scs_flags = 0;
                     if (raw[1578] || raw[1580]) scs_flags |= FLAG_BLINKER_LEFT;
                     if (raw[1579] || raw[1581]) scs_flags |= FLAG_BLINKER_RIGHT;
@@ -438,6 +471,7 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     if (raw[1577]) scs_light_state |= LSTATE_WIPERS;
                     if (raw[1578] || raw[1580]) scs_light_state |= LSTATE_BLINKER_LEFT_TRL;
                     if (raw[1579] || raw[1581]) scs_light_state |= LSTATE_BLINKER_RIGHT_TRL;
+                    if (raw[1576]) scs_light_state |= LSTATE_ENGINE_ON;
                     out_data.light_state = scs_light_state;
 
                     // Brand and Model from Zone 9 (offset 2300 and 2428)

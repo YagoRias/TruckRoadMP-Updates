@@ -5,6 +5,7 @@
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
 #include "native_actor_runtime.hpp"
+#include "ncz_zones.hpp"
 #include "road_network.hpp"
 #include "console_command.hpp"
 #include "cheat_command.hpp"
@@ -646,6 +647,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     }
 
     render_watermark(net, telemetry);
+    render_ghost_ncz_hud(telemetry);
 
     // Kick / Ban / Offline / Reconnect notification panel
     render_connection_panel(net);
@@ -873,6 +875,52 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s: %zu | %s: %zu", loc("Oyuncu", "Players"), activeActors + 1, loc("AI Trafik", "AI Traffic"), aiCount);
 
+        // Compact NCZ & Ghost Mode HUD Badges (non-intrusive, live countdown & overlap state)
+        {
+            const ncz::LocalGhostNczStatus gncz = ncz::LocalGhostNczHub::get().snapshot();
+            const std::string ncz_badge = ncz::format_ncz_badge(gncz);
+            const std::string ghost_badge = ncz::format_ghost_badge(gncz);
+            const std::string zone_label = ncz::format_ncz_zone_label(gncz);
+
+            if (!ncz_badge.empty()) {
+                ImGui::SameLine();
+                ImGui::Text("|");
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(0.18f, 0.90f, 0.65f, 1.0f), "%s", ncz_badge.c_str());
+                if (ImGui::IsItemHovered()) {
+                    const std::string tip = zone_label.empty()
+                        ? std::string(loc("Carpismasiz Bolge (NCZ) Aktif", "No-Collision Zone (NCZ) Active"))
+                        : (std::string(loc("Carpismasiz Bolge: ", "No-Collision Zone: ")) + zone_label);
+                    ImGui::SetTooltip("%s", tip.c_str());
+                }
+                if (!zone_label.empty()) {
+                    ImGui::SameLine(0.0f, 4.0f);
+                    ImGui::TextColored(ImVec4(0.55f, 0.92f, 0.78f, 0.90f), "(%s)", zone_label.c_str());
+                }
+            }
+
+            if (!ghost_badge.empty()) {
+                ImGui::SameLine();
+                if (ncz_badge.empty()) {
+                    ImGui::Text("|");
+                    ImGui::SameLine();
+                }
+                const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.0f);
+                const ImVec4 ghost_col = (gncz.sat_overlap_active || gncz.held_by_overlap)
+                    ? ImVec4(1.0f, 0.58f + 0.25f * pulse, 0.14f, 1.0f)
+                    : ImVec4(0.28f, 0.88f, 1.0f, 1.0f);
+                ImGui::TextColored(ghost_col, "%s", ghost_badge.c_str());
+                if (ImGui::IsItemHovered()) {
+                    const char* tip = (gncz.sat_overlap_active || gncz.held_by_overlap)
+                        ? loc("Arac kesisimi algilandi - araclar ayrilana kadar hayalet mod acik tutuluyor.",
+                              "Vehicle overlap detected - Ghost Mode stays active until vehicles separate.")
+                        : loc("Gecici Hayalet Modu aktif (carpismasiz koruma).",
+                              "Temporary Ghost Mode active (collision protection).");
+                    ImGui::SetTooltip("%s", tip);
+                }
+            }
+        }
+
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();
@@ -938,6 +986,63 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         // Text
         draw->AddText(ImVec2(dot_center.x + 10.0f, p_min.y + 6.0f), IM_COL32(241, 245, 249, 240), badge_text);
     }
+}
+
+void GuiOverlay::render_ghost_ncz_hud(const VehicleTelemetryData& telemetry) {
+    if (m_cinema_mode || !telemetry.in_game) return;
+
+    const ncz::LocalGhostNczStatus gncz = ncz::LocalGhostNczHub::get().snapshot();
+    if (!gncz.sat_overlap_active) return;
+
+    ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    if (!draw) return;
+
+    const ImVec2 screen_sz = ImGui::GetIO().DisplaySize;
+    if (screen_sz.x < 100.0f || screen_sz.y < 100.0f) return;
+
+    const float cur_time = static_cast<float>(ImGui::GetTime());
+    const float pulse = 0.5f + 0.5f * std::sin(cur_time * 6.5f);
+
+    const std::string title = ncz::format_overlap_warning(gncz, is_english());
+    const char* subtitle = (gncz.ghost_remaining_sec > 0)
+        ? loc("Hayalet mod aktif - araclar ayrilmadan kati carpismaya gecilmez.",
+              "Ghost Mode active - solid collision stays disabled until vehicles separate.")
+        : loc("Sure doldu ancak kesisim suruyor - hayalet mod ayrilana kadar tutuluyor.",
+              "Timer expired while overlapping - Ghost Mode held until vehicles separate.");
+
+    const ImVec2 title_sz = ImGui::CalcTextSize(title.c_str());
+    const ImVec2 sub_sz   = ImGui::CalcTextSize(subtitle);
+    const float icon_w = 24.0f;
+    const float content_w = (std::max)(title_sz.x + icon_w + 10.0f, sub_sz.x);
+    const float box_w = content_w + 36.0f;
+    const float box_h = title_sz.y + sub_sz.y + 22.0f;
+    const float top_y = 64.0f;
+
+    const ImVec2 b_min((screen_sz.x - box_w) * 0.5f, top_y);
+    const ImVec2 b_max(b_min.x + box_w, b_min.y + box_h);
+
+    const int border_alpha = static_cast<int>(185 + 70 * pulse);
+    const int bg_red = static_cast<int>(42 + 24 * pulse);
+
+    draw->AddRectFilled(b_min, b_max, IM_COL32(bg_red, 18, 12, 232), 8.0f);
+    draw->AddRect(b_min, b_max, IM_COL32(245, 158, 11, border_alpha), 8.0f, 0, 2.0f);
+
+    // Vector warning triangle icon (avoids missing Unicode emoji glyphs in font ranges)
+    const float tx = b_min.x + 24.0f;
+    const float ty = b_min.y + 9.0f + title_sz.y * 0.5f;
+    const ImVec2 p_top(tx, ty - 8.5f);
+    const ImVec2 p_left(tx - 9.0f, ty + 7.5f);
+    const ImVec2 p_right(tx + 9.0f, ty + 7.5f);
+    draw->AddTriangleFilled(p_top, p_right, p_left, IM_COL32(251, 191, 36, 255));
+    draw->AddTriangle(p_top, p_right, p_left, IM_COL32(120, 53, 15, 255), 1.2f);
+    draw->AddLine(ImVec2(tx, ty - 4.0f), ImVec2(tx, ty + 2.0f), IM_COL32(24, 24, 27, 255), 2.0f);
+    draw->AddCircleFilled(ImVec2(tx, ty + 4.8f), 1.3f, IM_COL32(24, 24, 27, 255), 8);
+
+    // Highlighted main warning & subtle subtext
+    draw->AddText(ImVec2(b_min.x + 42.0f, b_min.y + 8.0f),
+                  IM_COL32(254, 243, 199, 255), title.c_str());
+    draw->AddText(ImVec2((screen_sz.x - sub_sz.x) * 0.5f, b_min.y + 12.0f + title_sz.y),
+                  IM_COL32(253, 211, 130, 225), subtitle);
 }
 
 void GuiOverlay::render_tab_menu(NetworkClient& net, const VehicleTelemetryData& telemetry) {

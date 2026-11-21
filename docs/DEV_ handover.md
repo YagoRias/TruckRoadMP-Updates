@@ -76,16 +76,11 @@ Konsol dispatcher'ı yolu hâlâ duruyor (yedek), ama artık gerekmiyor.
 * **Yapılacak:** 1.1 çözüldü → artık otomatik devreye giriyor; canlı doğrulanacak
   (log: "Araç tanımı transferi (0x12) canlı" + `<home>/exported_truck.sii` dosyası).
 
-### 1.3 `cheat load_truck <staged> -k` → motorun kendi yükleyicisiyle gerçek 3B araç
+### 1.3 `cheat load_truck <staged> -k` — **AŞILDI / SÜRÜŞ DÜNYASINDA KULLANILMAZ (§1.4'e geçildi)**
 
-* Kod yolu hazır: `client/src/vehicle_customization.cpp` → `stage_definition_file()` sonunda
-  `kNativeVehicleSpawnEnabled` anahtarı.
-* **Kapalı**; açılınca motor `cheat load_truck <yol> -k` çağrılır (yol `<game root>\trump_remote\`
-  altında olmalı → `IsAllowedLoadPath()` kontrolü).
-* **Argüman düzeni doğrulandı:** `argv[2]` = yol, `argv[3]` = "-k" (koru).
-  Yükleyici: `0x1405C0F20(rcx = &yol, edx = 0, r8d = koru)`.
-* **Risk:** `-k` ile oyuncunun aracı korunur, yeni araç eklenir; ama oyuncu yeni aracın
-  kontrolünü alırsa oyun bozulur → canlı test şart.
+* **23.11.2026 binary kanıtı (`0x1405C0F20` → `0x1405C110E`):** `-k` (keep) bayrağı **yalnızca UI tarayıcı/yapılandırıcı ekranlarında** (`0x140FA7540`) oyuncunun aktif aracını korur; sürüş dünyasında `-k` **yoksayılır** ve oyuncunun kendi `world+0x31B0` tırını değiştirir!
+* Bu nedenle `cheat load_truck` çoklu oyuncu uzak araç spawn'ı için **ölü yoldur** ve **`NativeActorRuntime` (§1.4)** ile tamamen değiştirilmiştir (`load_unit_tree` + bağımsız `game_physics_vehicle` / `game_trailer_actor` + `scene_add`, oyuncunun aktörüne hiç dokunmadan).
+* `client/src/vehicle_customization.cpp` içindeki eski `kNativeVehicleSpawnEnabled` bayrağı kapalı bırakılmalıdır; gerçek motor-native 3B araçlar §1.4'teki `/nativespawn on` veya `TRMP_NATIVE_SPAWN=1` ile yönetilir.
 
 ### 1.4 Spawn edilen aracın **60 Hz yerleşim yazıcısı** — **23.11.2026: TAMAMEN ÇÖZÜLDÜ (31/31 ETS2 + ATS)**
 
@@ -144,7 +139,7 @@ alır; panelin "Şimdi Bağlan" ve "Oyundan Çık" düğmeleri tıklanabilir olu
 Ana menüdeyken oyun kendi imlecini kaybeder (panel açık olduğu sürece) — bu
 bilinçli bir tercih.
 
-> Not: `tools/debug_console_list.cpp` geçici teşhis aracıdır — silinmeli ya da kalıcılaştırılmalı.
+> Not: Eski geçici teşhis aracı `tools/debug_console_list.cpp` repodan kaldırılmıştır; yerel çalışma dizininde kalmış untracked `tools/debug_console_list.exe` / `tools/_defs_dump.txt` artıkları varsa temizlenebilir.
 
 ### 2.2 "Yeniden bağlanma denemeleri tutkendi (10 deneme)"
 
@@ -275,15 +270,17 @@ Test: `tools/test_vehicle_render.cpp` (16 kontrol, 0 hata).
      --steam-id 76561198999999998 --name BOT_BETA --ticket <ticket> --mirror`
    * Ticket al: `python tools/request_ticket.py --host olivia.hidencloud.com --port 24699
      --steam-id 76561198999999998 --username BOT_BETA`
-   * **Motor-native** (gerçek mesh + fiziği) için 1.3 + 1.4 gerekiyor; o ana kadar
-     görünen araç modun kendi renderer'ı ile çizilir.
+   * **Motor-native 3B** (§1.4 `NativeActorRuntime`, 31/31 ETS2+ATS primitif) hazır ve
+     varsayılan olarak güvenli KAPALI'dır; oyun içi `/nativespawn on` veya
+     `TRMP_NATIVE_SPAWN=1` ile etkinleştirilebilir (kapalıyken modun kendi 3B
+     renderer'ı çizer).
 2. **İki gerçek istemci, biri DLC'li biri DLC'siz** → §3.
 
-> **Not:** `BOT_BETA`/`BOT_ALFA` hesaplarının `auth_secret`'ı sunucudakiyle
-> aynı; `YAGOME` hesabınınki **farklı** (yerel `accounts.json` bayat) →
-> `request_ticket.py --username YAGOME` "INVALID_PROOF" veriyor. Elle başlatılan
-> oyunda `TRMP_AUTH_TICKET` + `TRMP_STEAM_ID` ile geçici bir bot hesabı
-> kullanılabilir.
+> **Not (`YAGOME` / `INVALID_PROOF`):** 21.11'de gözlenen yerel/VDS `auth_secret`
+> kaymasının kök nedeni (`vault.rs` testlerinin canlı `accounts.json` dosyasını ezmesi +
+> çift-handshake yarışı) **23.11.2026 Hat A (`a4ebae4`) ile düzeltildi**. Tek satırlık
+> VDS deploy + `tools/deploy_remote.py --sync-account` sonrası `YAGOME` ve bot hesapları
+> aynı oturum doğrulama hattında sorunsuz çalışır.
 
 ---
 
@@ -320,8 +317,13 @@ Deploy araçları: `tools/deploy_remote.py` (paramiko, `TRMP_SFTP_PASSWORD` env)
 * **MSVC `std::string` yerine oyunun `GameString` düzeni** → `client/src/console_command.cpp`.
 * **`physics_soft_actor_bullet_t::_set_placement` (vtable slot k=34)** → **bu build'de
   gerçek uygulama YOK** (`vtable_find_impl.py`: "bulunamadi"). 22.11'de tekrar doğrulandı.
-* **`game_actor_u` vtable'ını `.rdata`'daki mutlak VA kod işaretçilerinden bulmak** →
-  **OLMAZ**: 0x1405Dxxxx aralığına hiçbir işaretçi yok (`tools/ets2_re_vtables.py`).
+* **`cheat load_truck <yol> -k` ile çoklu araç spawn'ı** → **OLMAZ**: `-k` bayrağı
+  sürüş dünyasında yoksayılır ve oyuncunun kendi aracını değiştirir (§1.3). Bunun yerine
+  §1.4 `NativeActorRuntime` (`load_unit_tree` + `game_physics_vehicle`) kullanılır.
+* **`game_actor_u::init` / `teleport` fonksiyonlarını "sanal / vtable" sanmak** →
+  **YANLIŞTI (22.11)**: ikisi de sanal DEĞİL, MSVC hot/cold kod bölmesinin x64 `.pdata`
+  **`UNW_FLAG_CHAININFO`** parçalarıdır (23.11'de kök adresleri `0x1405D6260` ve
+  `0x1405DCAF0` doğrudan çözüldü).
 * **`mulss xmm0, [rip+disp]` için 7 baytlık RIP hesabı** → **YANLIŞ**: talimat 8 bayt.
   (`client/include/actor_probe.hpp` artık gerçek uzunluğu alıyor.)
 * **`.rdata@0x1425D2180` civarındaki RVA tablosu = vtable sanma** → o bölge x64
@@ -350,33 +352,45 @@ cheat alt handler'lar: export_truck 0x1405C1250 · load_truck 0x1405C13E0
                        export_bus 0x1405C22B0 · load_bus 0x1405C2440
 ```
 
-### 22.11.2026 — AKTOR / YERLEŞİM ÖLÇÜMLERİ (ETS2 1.62.3.3s)
+### 23.11.2026 — DOĞRULANMIŞ AKTÖR, YERLEŞİM VE MOTOR-NATİVE ÖLÇÜMLERİ (ETS2 `1.62.3.3s` & ATS `1.62.2.2s`)
 
 ```
 position_t (16 bayt)      +0x00 float local X · +0x04 float local Y
                           +0x08 float local Z · +0x0C int16 grid X
                           +0x0E int16 grid Z     global = local + grid * 512.0
+placement_t (32 bayt)     +0x00 position_t (16 B) · +0x10 quat_t{w,x,y,z} (16 B)
 ölçek sabiti              0x142572C60 = 512.0f
-araç yöneticisi globali   0x143715020
+araç yöneticisi globali   0x143715020 (ETS2) / 0x14371BD98 (ATS)
   aktif araç yuvası       +0x350     (oyuncunun sürdüğü araç)
-  yüklenen araç yuvası    unit+0xF00 (cheat load_truck'ın yazdığı yer)
-  keep bayrağı            -k → aktif araç DEĞİŞMEZ, yalnızca birim yazılır
-game_actor_u::init        0x1405D6260   (sanal — doğrudan çağıranı yok)
-  actor+0x18              vehicle_u*
-  actor+0x1E6A0           fizik gövdesi
-  actor+0x20              bileşik nesne (trailer dizisi)
-fizik gövde init'i        0x1405CF450   (phys+0x10 araç, phys+0x18 collision)
-aktör teleport (taşıma)   0x1405DCCD1..0x1405DD63E
-aktör teleport (log)      0x1405DD6D0..0x1405DD86A
-dünya durumu globali       0x143714FB0
+  yüklenen araç yuvası    unit+0xF00 (yalnızca UI configurator'da -k korur; sürüşte -k yoksayılır)
+game_actor_u (oyuncu aktörü — UNW_FLAG_CHAININFO ile çözüldü, sanal DEĞİL!)
+  game_actor_u::init      0x1405D6260..0x1405D6E7D (7 parça; çağıran: world_u::create_game_actor 0x1404E07B0)
+  game_actor_u::teleport  0x1405DCAF0..0x1405DD8A5 (8 parça, 36 E8 çağrısı; oyuncu-özel, uzak araçta kullanılmaz)
+  actor + 0x18            game_physics_vehicle*  (vehicle_u* bunun içinde: gpv + 0x1F8!)
+  actor + 0x20            interior_u*
+  actor + 0xC8            game_trailer_actor*    (çoklu dorse zinciri: slave_trailer +0x1058)
+  actor + 0x1E6A0         tire_smoke (0x48 B; ana rijit gövdeler gpv+0x30 şasi & gpv+0x1278 kabin!)
+bağımsız uzak 3B araçlar (31/31 ETS2 + ATS, Convoy bağımsız — §1.4 NativeActorRuntime):
+  game_physics_vehicle    0x1668 B · factory 0x140974820 (ATS 0x140975560)
+                          vt+0x110 set_placement (0x140641E90) · vt+0x190 set_sim_active (0x14063EA30)
+                          vt+0x1E8 set_coll_layer (0x140643C00: 0=Ghost/NCZ, 6=şasi, 7=kabin)
+                          +0x2A0 light mask + apply_lights (0x140975F80) · +0x150 wheels · +0x6C0 steer
+  game_trailer_actor      0x12B0 B · factory 0x14062A330 (ATS 0x14062B070) · +0x1058 slave_trailer
+                          vt+0x110 set_placement (0x140771C60) · vt+0x1E8 set_coll_layer (0=Ghost, 8=dorse)
+  scene_add / remove      0x1415B0800 / 0x1415B08F0 · unit_destroy_free 0x1400FF360
+dünya durumu globali      0x143714FB0 (ETS2) / 0x14371BD28 (ATS)
+  +0x0998                 weather_ctrl (+0x3E80 time_of_day_min, +0x457C transition active)
   +0x2B30                 OYUN MODU yöneticisi (araç listesi DEĞİL)
-  +0x0998                 hava denetleyicisi
+  +0x2D90                 physics_scene
+  +0x31B0                 oyuncu game_actor_u*
   +0x35B8                 teleport istek bit maskesi (oyuncunun aracı)
+  +0x36A8 -> +0x20        canlı 3B scene_t*
 ```
 
-> **Not:** `game_actor_u` teleport ve `init` fonksiyonlarına **doğrudan (E8/E9)
-> referans yok** ve mutlak VA olarak binary'de hiçbir yerde tutulmuyorlar →
-> **sanal** fonksiyonlar. `game_actor_u` vtable'ı hâlâ bulunamadı (§1.4).
+> **Doğrulama:** 22.11'de `.pdata` zincir bilgisi (`UNW_FLAG_CHAININFO`) atlandığı için
+> sanal sanılan `game_actor_u::init` ve `teleport` fonksiyonları ile yanlış tahmin edilen
+> `actor+0x18/+0x20/+0x1E6A0` alanları 23.11'de tam düzeltildi ve tüm 31 bağımsız
+> motor-native primitif `tools/test_actor_probe.cpp` (**71/71**, ETS2 + ATS) ile doğrulandı.
 
 Detaylı RE notu: `tools/ETS2_ENGINE_RE_NOTES.md` (18.11.2026 bölümü: konsol
 dispatcher'ın gerçek arama mantığı, holder düzeni, cheat alt komut tablosu).
@@ -431,6 +445,7 @@ powershell -ExecutionPolicy Bypass -File tools\inject_dll.ps1 -ProcessId <pid> -
 | 3B render (mod kendi renderer'ı) | `client/include/vehicle_render_math.hpp` |
 | AI trafik çizimi & Hermite/SLERP/250ms DR | `client/include/interp_math.hpp`, `client/src/vehicle_manager.cpp` |
 | **Motor-native 3B runtime (§1.4)** | `client/include/native_actor_runtime.hpp`, `client/src/native_actor_runtime.cpp` (`/nativespawn on|off|status` veya `TRMP_NATIVE_SPAWN=1`) |
+| **NCZ / Ghost Mode UX & SAT 2B uyarı** | `client/include/ncz_zones.hpp`, `tools/test_ncz_ghost_ux.cpp` (`[GHOST: Ns]` / `[GHOST: OVERLAP]`, `[NCZ]`, yerleşik AB yedek şehir/liman tablosu) |
 | Motor primitifleri (31/31 ETS2+ATS) | `client/include/actor_probe.hpp`, `tools/test_actor_probe.cpp` (71/71 kontrol) |
 | DOS yol olayları & bölgesel hava tasarımı | `docs/ROAD_EVENTS_DESIGN.md` |
 | Sabah raporu & 5 dk kontrol listesi | `docs/MORNING_REPORT.md` |

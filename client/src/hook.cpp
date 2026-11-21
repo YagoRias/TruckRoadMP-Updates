@@ -12,6 +12,7 @@
 #include "engine_probe.hpp"
 #include "vehicle_customization.hpp"
 #include "native_actor_runtime.hpp"
+#include "ncz_zones.hpp"
 #include "sii_injector.hpp"
 
 #include "MinHook.h"
@@ -44,6 +45,32 @@ static std::vector<std::string> GetHookLogPaths() {
         paths.push_back(std::string(appData) + "\\truckroad-launcher\\client.log");
     }
 
+    return paths;
+}
+
+static std::vector<std::string> GetNczZoneCandidatePaths() {
+    std::vector<std::string> paths;
+    HMODULE self_mod = nullptr;
+    if (GetModuleHandleExA(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCSTR>(&GetNczZoneCandidatePaths), &self_mod) && self_mod) {
+        char dll_path[MAX_PATH] = { 0 };
+        if (GetModuleFileNameA(self_mod, dll_path, MAX_PATH) > 0) {
+            std::string full(dll_path);
+            const size_t slash = full.find_last_of("\\/");
+            if (slash != std::string::npos) {
+                const std::string dir = full.substr(0, slash);
+                paths.push_back(dir + "\\ncz_zones.txt");
+                paths.push_back(dir + "\\..\\ncz_zones.txt");
+            }
+        }
+    }
+    paths.push_back("ncz_zones.txt");
+    paths.push_back("bin\\ncz_zones.txt");
+    char appData[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
+        paths.push_back(std::string(appData) + "\\truckroad-launcher\\ncz_zones.txt");
+    }
     return paths;
 }
 
@@ -1128,6 +1155,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             HookLog(std::string("Native 3D runtime: ") +
                     NativeActorRuntime::get().get_status_summary());
 
+            ncz::LocalGhostNczHub::get().ensure_initialized(GetNczZoneCandidatePaths());
+            HookLog(std::string("NCZ registry initialized: ") +
+                    std::to_string(ncz::LocalGhostNczHub::get().zone_count()) + " zones (" +
+                    (ncz::LocalGhostNczHub::get().is_using_fallback() ? "built-in EU fallback" : "ncz_zones.txt") + ")");
+
             g_initialized = true;
             HookLog("DirectXHook HookedPresent initialized successfully for: " + playerName);
         } else {
@@ -1310,7 +1342,6 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     static int  s_cam_slot_pressed = -1;
     static auto s_cam_key_down_time = std::chrono::steady_clock::now();
     static auto s_session_start_time = std::chrono::steady_clock::now();
-    static auto s_ghost_until = std::chrono::steady_clock::now();
 
     bool is_in_game_world = g_telemetry_data.in_game &&
                             (std::abs(g_telemetry_data.pos_x) > 0.1 || std::abs(g_telemetry_data.pos_z) > 0.1);
@@ -1318,12 +1349,13 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     if (!is_in_game_world) {
         s_has_entered_session = false;
         s_cam_slot_pressed = -1;
+        ncz::LocalGhostNczHub::get().reset();
     } else if (!g_telemetry_data.game_paused && !s_has_entered_session) {
         s_has_entered_session = true;
         s_session_start_time = std::chrono::steady_clock::now();
         s_cam_slot_pressed = -1;
-        s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        HookLog("Entered active drive mode: cabin camera switch scheduled.");
+        ncz::LocalGhostNczHub::get().on_enter_session(s_session_start_time);
+        HookLog("Entered active drive mode: cabin camera switch scheduled (10s Spawn Ghost Mode active).");
 
         // The engine reads the speed limiter and profile-scoped world cvars when
         // entering the driving world; re-apply them cleanly and reset live weather/time
@@ -1394,8 +1426,66 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         }
     }
 
-    if (std::chrono::steady_clock::now() < s_ghost_until) {
-        g_telemetry_data.flags |= FLAG_GHOST_MODE;
+    // Evaluate local NCZ (spatial + telemetry) & SAT 2D vehicle overlap in BOTH
+    // ImGui 3D fallback mode and Native 3D actor mode so Ghost Mode countdown,
+    // [NCZ] badge, and overlap separation warnings are always live.
+    {
+        const auto now_ghost = std::chrono::steady_clock::now();
+        ncz::TelemetryNczInput ncz_in{};
+        ncz_in.in_game = is_in_game_world;
+        ncz_in.game_paused = g_telemetry_data.game_paused;
+        ncz_in.pos_x = g_telemetry_data.pos_x;
+        ncz_in.pos_z = g_telemetry_data.pos_z;
+        ncz_in.speed_kph = g_telemetry_data.speed_kph;
+        ncz_in.local_scale = g_telemetry_data.local_scale;
+        ncz_in.park_brake = g_telemetry_data.park_brake;
+        ncz_in.electric_enabled = g_telemetry_data.electric_enabled;
+        ncz_in.engine_enabled = g_telemetry_data.engine_enabled;
+        ncz_in.special_ferry = g_telemetry_data.special_ferry;
+        ncz_in.special_train = g_telemetry_data.special_train;
+        ncz_in.special_refuel = g_telemetry_data.special_refuel;
+        const bool garage_or_service_screen =
+            is_in_game_world && g_telemetry_data.game_paused &&
+            std::abs(g_telemetry_data.speed_kph) < 0.5f &&
+            ConsoleCommand::get().is_available() &&
+            !ConsoleCommand::get().is_world_ready_for_env();
+        ncz_in.in_service_or_garage = g_telemetry_data.in_service_or_garage || garage_or_service_screen;
+        ncz_in.server_in_ncz = (g_telemetry_data.flags & FLAG_IN_NCZ) != 0;
+
+        int overlap_count = 0;
+        if (is_in_game_world) {
+            const auto remotes = RemoteVehicleManager::get().get_active_vehicles();
+            std::vector<ncz::VehicleFootprint> footprints;
+            footprints.reserve(remotes.size());
+            for (const auto& rv : remotes) {
+                if (!rv.spawned || rv.is_ai_traffic) continue;
+                ncz::VehicleFootprint fp{};
+                fp.pos_x = rv.pos_x;
+                fp.pos_z = rv.pos_z;
+                fp.heading_deg = rv.heading;
+                fp.has_trailer = ((rv.flags & FLAG_TRAILER_ATTACHED) != 0) || rv.appearance.has_trailer;
+                fp.is_ai_traffic = rv.is_ai_traffic;
+                footprints.push_back(fp);
+            }
+            const bool local_has_trailer =
+                ((g_telemetry_data.flags & FLAG_TRAILER_ATTACHED) != 0) || g_telemetry_data.trailer_measured;
+            overlap_count = ncz::count_overlapping_vehicles_xz(
+                g_telemetry_data.pos_x, g_telemetry_data.pos_z,
+                g_telemetry_data.heading, local_has_trailer, footprints, 0.75);
+            const int native_overlaps = NativeActorRuntime::get().overlapping_vehicle_count();
+            if (native_overlaps > overlap_count) {
+                overlap_count = native_overlaps;
+            }
+        }
+
+        const ncz::LocalGhostNczStatus ghost_ncz =
+            ncz::LocalGhostNczHub::get().update(now_ghost, ncz_in, overlap_count);
+        if (ghost_ncz.in_ncz) {
+            g_telemetry_data.flags |= FLAG_IN_NCZ;
+        }
+        if (ghost_ncz.in_ghost_mode) {
+            g_telemetry_data.flags |= FLAG_GHOST_MODE;
+        }
     }
 
     PlayerSyncPacket rb_pkt{};

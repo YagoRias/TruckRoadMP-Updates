@@ -32,6 +32,19 @@ struct VehicleTelemetryData {
     float engine_rpm = 0.0f;
     int32_t gear = 0;
 
+    // SCS Telemetry Service / Parking / Map-Scale Indicators
+    // (Verified offsets in scsTelemetryMap_s: common_f.scale=700,
+    //  truck_b.parkBrake=1566, electricEnabled=1575, engineEnabled=1576,
+    //  special_b.ferry=4306, train=4307, refuel=4308)
+    float local_scale = 0.0f;          ///< Map time scale (3.0 city/depot, 19.0 ETS2 / 20.0 ATS highway)
+    bool  park_brake = false;          ///< Parking brake engaged
+    bool  electric_enabled = true;     ///< Truck ignition / electrical power on
+    bool  engine_enabled = true;       ///< Truck engine running
+    bool  special_ferry = false;       ///< Active ferry boarding / crossing event
+    bool  special_train = false;       ///< Active train shuttle event
+    bool  special_refuel = false;      ///< Active fuel station event
+    bool  in_service_or_garage = false;///< Derived in-service / garage / depot stop state
+
     // State Bitflags (TruckRoad::FLAG_*)
     uint32_t flags = 0;
 

@@ -233,6 +233,8 @@ public:
 
 private:
     void render_watermark(NetworkClient& net, const VehicleTelemetryData& telemetry);
+    /// Renders pulsing SAT 2D collision-overlap / Ghost hold HUD warning when active.
+    void render_ghost_ncz_hud(const VehicleTelemetryData& telemetry);
     /// Renders the kick / ban / offline / reconnect notification panel.
     void render_connection_panel(NetworkClient& net);
     /// Draws the remote players on the full screen world map (M key).

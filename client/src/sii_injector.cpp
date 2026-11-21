@@ -549,11 +549,19 @@ void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {
     m_local_time_valid = true;
 }
 
+void SiiInjector::report_local_time_scale(float local_scale) {
+    if (local_scale >= 0.5f && local_scale <= 100.0f) {
+        std::lock_guard<std::mutex> lock(m_clock_mutex);
+        m_local_time_scale = local_scale;
+    }
+}
+
 void SiiInjector::on_enter_drive_session() {
     std::lock_guard<std::mutex> lock(m_clock_mutex);
     m_initial_env_applied_in_world = false;
     m_last_live_prism_weather = -1;
     m_last_live_time_minutes = 0xFFFFFFFFu;
+    m_drift_controller.reset();
     m_last_time_cmd_tp = std::chrono::steady_clock::time_point{};
     m_last_weather_cmd_tp = std::chrono::steady_clock::time_point{};
 }
@@ -600,19 +608,20 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
                     local_tod = world_tod % 1440u;
                 }
 
-                const int64_t time_elapsed_ms = (m_last_time_cmd_tp.time_since_epoch().count() == 0)
-                    ? 100000
-                    : std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - m_last_time_cmd_tp).count();
+                const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now_tp.time_since_epoch()).count();
 
-                // Guard against ETS2's forward-only `g_set_time` +24h jump.
-                if (should_issue_forward_time_sync(local_valid, local_tod, server_tod,
-                                                   m_initial_env_applied_in_world)) {
-                    if ((server_tod != m_last_live_time_minutes || !m_initial_env_applied_in_world) &&
-                        time_elapsed_ms >= 3000) {
-                        issue_time = true;
-                        m_last_live_time_minutes = server_tod;
-                        m_last_time_cmd_tp = now_tp;
-                    }
+                // Adaptive drift-aware forward alignment controller with strict +24h guard:
+                //  - 1:19 highway (fast local): holds whenever ahead (ZERO +24h wraps!).
+                //  - 1:3 city (slow local): tightly catches up forward at +2 min threshold.
+                const ClockSyncDecision clk = m_drift_controller.evaluate(
+                    local_valid, local_tod, server_tod,
+                    time_scale, m_local_time_scale,
+                    m_initial_env_applied_in_world, now_ms);
+                if (clk.issue_g_set_time) {
+                    issue_time = true;
+                    m_last_live_time_minutes = server_tod;
+                    m_last_time_cmd_tp = now_tp;
                 }
 
                 const int64_t weather_elapsed_ms = (m_last_weather_cmd_tp.time_since_epoch().count() == 0)

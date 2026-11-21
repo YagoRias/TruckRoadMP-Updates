@@ -2,6 +2,7 @@
 
 #include "telemetry.hpp"
 #include "loaded_module.hpp"
+#include "ncz_zones.hpp"
 #include "protocol.hpp"
 #include "vehicle_manager.hpp"
 #include "world_access.hpp"
@@ -421,6 +422,7 @@ void NativeActorRuntime::teardown_all_entries() {
         teardown_entry(kv.second, scene);
     }
     m_entries.clear();
+    m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
     refresh_active_id_cache();
 }
 
@@ -836,6 +838,7 @@ void NativeActorRuntime::tick(double delta_time_sec,
 
     // Leaving driving world, disconnecting, or disabling native spawn -> clean despawn all.
     if (!is_enabled() || !m_bindings.valid || !net_connected || !local_telemetry.in_game) {
+        m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
         if (!m_entries.empty()) {
             teardown_all_entries();
         }
@@ -931,6 +934,10 @@ void NativeActorRuntime::tick(double delta_time_sec,
     }
 
     // 4. Spawn, pump, and drive every active in-AOI remote player at 60 Hz.
+    int tick_overlap_count = 0;
+    const bool local_protected =
+        (local_telemetry.flags & (FLAG_IN_NCZ | FLAG_GHOST_MODE)) != 0;
+
     for (auto& kv : m_entries) {
         NativeVehicleEntry& entry = kv.second;
         auto rm_it = remote_map.find(entry.player_id);
@@ -970,7 +977,14 @@ void NativeActorRuntime::tick(double delta_time_sec,
         const bool overlapping = interp::vehicles_overlap_xz(
             local_telemetry.pos_x, local_telemetry.pos_z, local_telemetry.heading, 1.35, local_half_l,
             st.pos_x, st.pos_z, st.heading, 1.35, remote_half_l, 0.75);
-        const bool in_ncz = (st.flags & FLAG_IN_NCZ) != 0 ||
+        if (overlapping) {
+            ++tick_overlap_count;
+        }
+        const bool remote_spatial_ncz =
+            ncz::LocalGhostNczHub::get().is_point_in_ncz(st.pos_x, st.pos_z);
+        const bool in_ncz = local_protected ||
+                            remote_spatial_ncz ||
+                            (st.flags & FLAG_IN_NCZ) != 0 ||
                             (st.flags & FLAG_GHOST_MODE) != 0 ||
                             ((st.flags & FLAG_COLLISION_ALLOWED) == 0 && (st.flags & FLAG_GHOST_MODE) != 0);
 
@@ -1009,6 +1023,7 @@ void NativeActorRuntime::tick(double delta_time_sec,
         apply_visual_replication(entry, st, dt_f, blink_on);
     }
 
+    m_overlapping_vehicle_count.store(tick_overlap_count, std::memory_order_relaxed);
     refresh_active_id_cache();
 }
 

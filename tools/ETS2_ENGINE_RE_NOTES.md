@@ -1,9 +1,24 @@
-# ETS2 Motor RE Notları (Euro Truck Simulator 2 v1.62.1.0s)
+# ETS2 / ATS Motor RE Notları (Doğrulanan Güncel Sürüm: ETS2 `1.62.3.3s` & ATS `1.62.2.2s`)
+
+> [!IMPORTANT]
+> **Güncel Özet Tablosu (23.11.2026 — ETS2 `1.62.3.3s` & ATS `1.62.2.2s`)**
+> Aşağıdaki kronolojik günlük 13.11–22.11 dönemine ait tarihsel/ara bulguları da içerir (bazıları 23.11'de düzeltilmiştir). Yeni çalışmalar için **tek yetkili referans** bu tablo ve en alttaki `23.11.2026` bölümüdür.
+
+| Alan | Doğrulanmış 23.11.2026 Gerçeği (ETS2 `1.62.3.3s` / ATS `1.62.2.2s`) | Kod & Test |
+|---|---|---|
+| **31/31 Motor-Native 3B Primitif (Convoy bağımsız)** | Bağımsız **`game_physics_vehicle`** (`0x1668` B, factory `0x140974820` / `0x140975560`) + **`game_trailer_actor`** (`0x12B0` B, factory `0x14062A330` / `0x14062B070`, `slave_trailer +0x1058`). `load_unit_tree<vehicle_u>` (`0x1405CAC30`/`0x1405CB970`) & `<trailer_u>` (`0x1404E8950`/`0x1404E9690`), `scene_add`/`remove` (`0x1415B0800`/`0x1415B08F0`), `unit_destroy_free` (`0x1400FF360`). | `actor_probe.hpp`, `native_actor_runtime.cpp`, `test_actor_probe.cpp` (**71/71**) |
+| **60 Hz Yerleşim, Fizik, Ghost/NCZ & Görsel** | `vt[+0x110]` `set_placement` (`0x140641E90`/`0x140642BD0`, 32 B `placement_t` = `position_t` 512.0f + `quat_t`); `vt[+0x190]` `set_sim_active(false)` (Bullet+PhysX dondurur); `vt[+0x1E8]` `set_coll_layer` (`0`=Ghost/NCZ, `6`=şasi, `7`=kabin, `8`=dorse); `[gpv+0x2A0]` + `apply_lights` (`0x140975F80`/`0x140976CC0`); `[+0x150]` tekerlek, `[+0x6C0]` direksiyon; `[+0xC68] >= 6` async yükleme hazır. | `native_actor_runtime.cpp`, `interp_math.hpp`, `test_interp_ghost.cpp` (**25/25**) |
+| **`game_actor_u` & `UNW_FLAG_CHAININFO` Düzeltmesi** | `game_actor_u::init` (`0x1405D6260`) ve `teleport` (`0x1405DCAF0`) **sanal DEĞİLDİR** (MSVC hot/cold `.pdata` zinciri). `actor+0x18` = `game_physics_vehicle*` (`vehicle_u*` = `gpv+0x1F8`), `+0x20` = `interior_u*`, `+0xC8` = `game_trailer_actor*`, `+0x1E6A0` = `tire_smoke` (gerçek rijit gövdeler: `gpv+0x30` şasi, `gpv+0x1278` kabin). `cheat load_truck <yol> -k` sürüş dünyasında `-k`'yi yoksayar (sadece UI configurator'da geçerli). | `docs/DEV_ handover.md` §1.3–1.4, §7 |
+| **`/fix` Anında Tamir (`cheat repair`)** | Doğrudan alt-handler çağrısı (`0x1405BDE50` ETS2 / `0x1405BEB90` ATS, 554 talimat, mod kilidi yok): sürülen tüm araç (`vehicle_u::vt+0x68`) + tam `slave_trailer` zinciri + kargo hasarı tek çağrıda sıfırlanır. 7 nokta bellek/vtable koruması (`IsRepairTargetReady`) + `read_ptr_or_live` (`VirtualQuery`). | `cheat_invoke.hpp`, `cheat_command.cpp`, `test_cheat_invoke.cpp` (**64/64**) |
+| **İkili `g_bad_weather_factor` & `g_set_weather`** | `g_bad_weather_factor` (`+0xA4 = 2`, **`config_local.cfg`**) **KESİNLİKLE İKİLİ (`"0.0"` kuru / `"1.0"` yağmur)** olmalıdır! Kesirli değerler yerel RNG başlatır; `"0.0"` iken `g_set_weather 1` ertesi karede kuruya döner. Geçiş bayrağı `[weather_ctrl + 0x457C]` (dünya yüklü değilken `weather_ctrl = [g_world + 0x998] == nullptr` -> çağrılmaz). İlk dünya girişi `g_set_weather <0|1> f`, canlı geçiş `i`. | `world_access.hpp`, `sii_injector.cpp`, `test_env_sync.cpp` |
+| **`g_set_time` +24s Sıçrama Koruması** | `g_set_time` (`0x1403FDCC0` -> `0x1404A6F50`) kesinlikle ileri yönlüdür: `(target - cur + 1440) % 1440`. Yerel saat 1 dk bile ilerideyse `+23s59dk` sıçrar! Canlı saat: `[weather_ctrl + 0x3E80]` + telemetri `time_abs % 1440`. Daima `should_issue_forward_time_sync` koruması ile yalnızca ileri hizalama yapılır; profil cvar'ları (`g_time_zones=0`, `g_road_events=0.0`, `g_detours=0.0`) `config_local.cfg`'ye yazılır. | `sii_injector.hpp`, `sii_injector.cpp`, `test_env_sync.cpp` |
+
+---
 
 Bu dosya, "uzak oyuncuların tırlarını gerçek 3B model olarak spawn etme" hedefi için
 yapılan tersine mühendisliğin **doğrulanmış** sonuçlarını içerir. Tüm adresler
 `D:\Steam\steamapps\common\Euro Truck Simulator 2\bin\win_x64\eurotrucks2.exe`
-(ImageBase `0x140000000`) içindir.
+(ImageBase `0x140000000`) içindir (13.11–22.11 tarihsel günlük aşağıda korunmuştur).
 
 ## PE yerleşimi (doğrulandı)
 
@@ -1235,3 +1250,35 @@ SCS'nin kendi bagimsiz spawn yolu (`0x141335850` ve `replay_preview_game_actor` 
   * `0 < f < 1` -> yerel RNG `[rbx+0x2af0]` ile rastgele sure -> desenkron! **Kesinlikle ikili (`0.0` / `1.0`) olmali.**
 * **`g_set_time`** (`0x142D96AC8` -> `0x1403FDCC0` -> `0x1404A6F50`): `"Usage: %s <hours> [minutes] ['0'|'1' remove_traffic]"`. Kesinlikle ileri yonlu `(target - cur + 1440) % 1440`: yerel saat 1 dk bile ilerideyse `+23s59dk` sicrar! Canli saat okumasi: **`[weather_ctrl + 0x3E80]`** + telemetri `time_abs % 1440`.
 * **Profil kapsamli (`+0xA4 = 2` -> `config_local.cfg`) cvar'lar:** `g_time_zones` (`0x1436A9A80`), `g_bad_weather_factor`, `g_road_events` (`0x142DA3CE0`), `g_detours` (`0x142DA3A60`). Global (`+0xA4 = 0`): `g_traffic`.
+
+---
+
+### 5. EK BINARY RE TARAMASI (`@re-probe` — ETS2 `1.62.3.3s` & ATS `1.62.2.2s`, 13/13 `count == 1`)
+
+#### 5.1 Bağımsız `game_physics_vehicle` Dış Silecek (Wiper) Animasyonu — **EVET, GÜVENLİ & BAĞIMSIZ**
+* `game_physics_vehicle` (`0x1668` B), asenkron yükleme tamamlandığında (`[gpv + 0xC68] >= 6`, `vt[57]` `0x140635350`) kendi dış silecek `model_inst_u*` örneğini **`[gpv + 0xFE0]`** konumunda oluşturur (`game_actor_u` veya `interior_u` gerekmez; `set_sim_active(false)` ile çalışır).
+* **Doğrulanan ofsetler (ETS2 & ATS ortak):**
+  * `gpv + 0xFE0`: `model_inst_u* wiper_inst` (`anim_state_t` dizi boyutu **`wiper_inst + 0x218`** — çağrıdan önce mutlaka `anim_idx < count` sınır kontrolü yapılmalı, aksi halde `int3` assert tetiklenir!)
+  * `gpv + 0x1050`: kabin aksesuar tutamacı → `get_cabin_data()` (`0x1408E2F20` ETS2 / `0x1408E3C60` ATS) → `accessory_cabin_data*` (`+0x288` LHD ön silecek `.pma`, `+0x3A8` RHD/UK ön silecek `.pma`, `+0x2A8` arka silecek `.pma`).
+  * UK/RHD kontrolü: `[gpv + 0x1F8]` (`vehicle_u*`) → `[+0x38]` aksesuar listesi → `find_accessory_by_type` (`0x14065C1F0` / `0x14065CF30`) → `*(uint8_t*)(int_data + 0x1112) != 0`.
+* **Tekil (`1/1`) fonksiyonlar:** `gpv::set_ext_anim_phase` (`0x140643650` / `0x140644390`), `model_inst::add_anim` (`0x141611AC0` / `0x141612640`), `setup_ext_anims_ref` (`0x1405E5B60` / `0x1405E68A0`, içinden `int_type_desc`, `find_accessory_by_type`, `load_anim_pma` RIP hedefleri dinamik çözülür).
+* **Güvenlik kuralı:** Yalnızca ana/render thread, `[gpv + 0xC68] >= 6`, `VirtualQuery` korumalı; `.pma` bir kez `load_anim_pma` + `add_anim(wiper_inst, pma, 0, 0x10, 0)` ile kaydedilip `anim_idx` önbelleğe alınır; despawn'da sıfırlanır.
+
+#### 5.2 `weather_ctrl` Yağmur Yoğunluğu & Saat Ölçeği (1:19 vs 1:3) Analizi
+* **Yağmur yoğunluğu (`[g_world + 0x998]`):**
+  * **`+0x4018`** (`float`): canlı `rain_intensity` (`0.0f..1.0f`, `sun_state` `+0x3F58 + 0xC0` içinde; parçacık sistemi `rain_sys::set_intensity` `0x140896400`/`0x140897140` ve cam damlacıklarını besler).
+  * **`+0x45E8`** (`float`): canlı `rain_wetness` (`0.0f..1.0f`, `weather_ctrl::wetness_tick` `0x1404EEADD`/`0x1404EF81D` tarafından her karede entegre edilir).
+  * **Güvenlik kararı:** Her iki alan **`VirtualQuery` ile güvenli OKUNABİLİR**, ancak **DOĞRUDAN YAZILMAMALIDIR** (`weather_ctrl::update_params` `0x1404F12E0`/`0x1404F2020` her karede tüm `+0x3F58..+0x4060` bloğunu `sun_profile`'dan ezer). `g_bad_weather_factor` kesinlikle ikili (`0.0`/`1.0`) + `g_set_weather <0|1> i/f` olarak korunur.
+* **Saat ölçeği (1:19 otoyol vs 1:3 şehir):**
+  * `world::update_local_scale` (`0x1404E7970` / `0x1404E86B0`) her karede `map_item::get_time_scale` (`0x1406BA0E0` / `0x1406BAE20`) sonucunu **`[g_world + 0x31BC]`** (`float local.scale`, SCS Telemetri `common_f.scale` offset `700`) üzerine yazar (`+0x0C` bit 25 → `3.0f` şehir; UK → `15.0f`; ETS2 otoyol → `19.0f` `0x14273C120` / ATS → `20.0f`; hız `< 0.1` → `3.0f`).
+  * `economy::tick` (`0x1404A5BB0` / `0x1404A68E0`) `dt_s * [g_world + 0x31BC]` ile `[economy + 0x1A0]` / `[economy + 0x19C]` ve (`[weather_ctrl + 0x4714] == 0` iken) `[weather_ctrl + 0x3E80]` / `+0x3E84` alanlarını ilerletir.
+  * **Güvenlik kararı: Güvenli yazılabilir sabit zaman ölçeği cvar/alanı YOKTUR.** `warp` (`0x142D96D60`) tüm fizik simülasyonunu ölçekler; `.data` ölçek sabitlerinin (`3.0f`/`19.0f`) GPS ETA, yakıt, yorgunluk, soğutma (`0x14063F8F0`) ve iş teslim sürelerine **15 & 21 çapraz referansı** vardır. En güvenli yol **`+24s` geri sıçrama koruması + `ClockDriftController` uyarlanabilir ileri hizalama + `common_f.scale` (`offset 700`) tabanlı 1:3 / 1:19 rejim takibidir** (`client/include/sii_injector.hpp`).
+
+#### 5.3 `.sbd` Cutscene / `journey_events` Yol Olayı Yükleyicisi — **BAĞIMSIZ ÇAĞRI GÜVENSİZ (Faz 3)**
+* `.sbd` (`"Selection Binary Data (*.sbd)"`) yalnızca **Harita Editörü** pano/dışa aktarma biçimidir (`edit_import` `0x140B6BBA0`, `/home/~clpbrd.sbd`); çalışma zamanı yol olayı biçimi değildir.
+* Çalışma zamanı yol olayları `journey_events_manager_u::generate_road_event` (`0x140574890` / `0x1405755D0`, `>6 KB`) → `cutscene_manager_u` (`[0x143715058]`) → `cutscene_manager::load_cutscene` (`0x140693E50` / `0x140694B90`) → `cutscene_data::load_map_items` (`0x1408F35C0`) zincirini kullanır.
+* **Çökme/bağımlılık riski:** Aktif yol `item_t`/`node_t` ve KDOP/sektör ağaçlarına (`0x140ADF090`, `0x1413D0380`) doğrudan yazma yapar ve `0x1404E6B50` çok oyunculu modda trafik nesneli olayları açıkça reddeder. **Karar:** Faz 1 kararlı şekilde **DX11 3B bariyer/koni/işaret çizimi** ile yürütülür; native cutscene entegrasyonu gelecek Faz 3 olarak belgelenir.
+
+#### 5.4 SCS Telemetri `in_service` / Park / Garaj Ofset Doğrulaması
+* `bin/scs-telemetry.dll` (89 kanal) ve `scsTelemetryMap_s` (14 bölge) içinde doğrudan `in_service` veya `in_garage` boolean kanalı **yoktur**.
+* Yalnızca `has_scs_coords` (`scsTelemetryMap_s`) dalında `m_mapped_size` sınır kontrolüyle okunabilen doğrulanmış ofsetler: `0` `sdkActive`, `4` `paused` (servis/garaj/ESC menüleri), `64` `common_ui.time_abs`, `700` `common_f.scale` (`3.0f` şehir/depo/servis/durgun vs `15/19/20` otoyol), `1566` `parkBrake`, `1575` `electricEnabled`, `1576` `engineEnabled`, `1577` `wipers`, `4306` `special_b.ferry`, `4307` `train`, `4308` `refuel` (`client/src/telemetry.cpp`, `client/include/ncz_zones.hpp`). MOZA v4 (`has_v4_coords`) ve legacy düzenleri bu alanları içermez.

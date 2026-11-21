@@ -90,6 +90,15 @@ public:
     /// Number of currently mounted native 3D player vehicles.
     size_t active_native_count() const;
 
+    /// Thread-safe: live count of native remote vehicles currently intersecting
+    /// the local truck/trailer (SAT 2D XZ overlap).
+    int overlapping_vehicle_count() const {
+        return m_overlapping_vehicle_count.load(std::memory_order_relaxed);
+    }
+
+    /// Thread-safe: true while any native remote vehicle intersects the local vehicle.
+    bool is_sat_overlap_active() const { return overlapping_vehicle_count() > 0; }
+
     /// Main-thread 60 Hz driver: pumps async loading, spawns staged vehicles,
     /// writes 60 Hz Hermite+SLERP+Bounded-DR placements, updates 10 s Ghost
     /// Mode / overlap separation / NCZ collision layers, replicates lights,
@@ -168,6 +177,7 @@ private:
     bool m_initialized = false;
     std::atomic<bool> m_enabled{kDefaultNativeSpawnEnabled};
     std::atomic<bool> m_teardown_all_requested{false};
+    std::atomic<int>  m_overlapping_vehicle_count{0};
 
     // Main-thread owned map of live native actors
     std::unordered_map<uint32_t, NativeVehicleEntry> m_entries;
