@@ -88,12 +88,23 @@ public:
 
     // Cursor mode (Active when modals/chat open, or when toggled in TAB via RMB)
     bool is_cursor_mode() const {
+        // The connection panel (kick / ban / offline) has its own buttons. It
+        // is a normal ImGui window - it does NOT open a modal - so without this
+        // the panel would never get the mouse and its buttons would be dead.
+        if (m_connection_panel_open) return true;
         if (is_modal_open() || m_show_chat) return true;
         if (m_show_tab) return m_mouse_input_active;
         return m_cursor_mode;
     }
     void set_cursor_mode(bool enable) { m_cursor_mode = enable; }
     void toggle_cursor_mode() { m_cursor_mode = !m_cursor_mode; }
+
+    /// True while the connection panel is on the screen.
+    ///
+    /// The panel can appear outside of a running game session (the server
+    /// connection drops in the main menu as well), so the mouse has to belong
+    /// to the mod even when the game is not in_game.
+    bool is_connection_panel_open() const { return m_connection_panel_open; }
 
     // Right-click mouse release inside the TAB menu (TruckersMP style).
     // While it is active the Windows cursor is free, the game camera stays locked and the
@@ -258,6 +269,9 @@ private:
     bool m_show_settings = false;
     bool m_cursor_mode = false; // Right-click cursor mode toggle
     bool m_mouse_input_active = false; // Right-click releases the mouse to the TAB menu
+    /// The connection panel (kick / ban / offline) is on the screen - it needs
+    /// the mouse, because it has buttons of its own.
+    bool m_connection_panel_open = false;
 
     // Modals
     bool m_show_context_popup = false;

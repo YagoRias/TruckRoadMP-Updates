@@ -1,7 +1,9 @@
 #include "cheat_command.hpp"
 #include "cheat_bridge.hpp"
+#include "cheat_invoke.hpp"
 #include "console_command.hpp"
 #include "console_registry.hpp"
+#include "loaded_module.hpp"
 #include "vehicle_customization.hpp"
 
 #include <windows.h>
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <string>
 
 namespace TruckRoad {
@@ -43,6 +46,38 @@ bool IsAllowedCommand(const std::string& command) {
     if (command.rfind("cheat load_bus ", 0) == 0) return true;
 
     return false;
+}
+
+/// Splits a command line into its arguments.
+///
+/// The game's own tokenizer breaks the line at spaces and removes the quotes
+/// around an argument - the mod does the same, so the arguments the engine
+/// sees are the ones the mod built.
+std::vector<std::string> SplitCommandLine(const std::string& command) {
+    std::vector<std::string> parts;
+    std::string current;
+    bool in_quotes = false;
+    bool has_token = false;
+
+    for (char c : command) {
+        if (c == '"') {
+            in_quotes = !in_quotes;
+            has_token = true;
+            continue;
+        }
+        if (c == ' ' && !in_quotes) {
+            if (has_token) {
+                parts.push_back(current);
+                current.clear();
+                has_token = false;
+            }
+            continue;
+        }
+        current.push_back(c);
+        has_token = true;
+    }
+    if (has_token) parts.push_back(current);
+    return parts;
 }
 
 /// True when the path of a "load_*" command is safe.
@@ -108,44 +143,7 @@ void LogLine(const std::string& msg) {
 
 /// A reader for the LOADED game module. In memory a virtual address is the
 /// base plus the offset, so the lookup is a bounds check.
-class LoadedModuleReader : public cheat::ImageReader {
-public:
-    bool open(HMODULE module) {
-        MODULEINFO info{};
-        if (!GetModuleInformation(GetCurrentProcess(), module, &info, sizeof(info))) return false;
-        m_base = reinterpret_cast<uintptr_t>(info.lpBaseOfDll);
-        m_size = info.SizeOfImage;
-        // The section table of the loaded image is the same as the one in the
-        // file - it is read from the image itself.
-        uint64_t image_base = 0;
-        if (!cheat::parse_pe_regions(reinterpret_cast<const uint8_t*>(m_base), m_size,
-                                     image_base, m_regions)) {
-            return false;
-        }
-        return true;
-    }
-
-    const uint8_t* at(uint64_t va) const override {
-        if (va < m_base || va >= m_base + m_size) return nullptr;
-        return reinterpret_cast<const uint8_t*>(va);
-    }
-
-    /// The loaded image is writable in its data sections - that is where the
-    /// console command list lives.
-    uint8_t* write_at(uint64_t va) override {
-        if (va < m_base || va >= m_base + m_size) return nullptr;
-        return reinterpret_cast<uint8_t*>(va);
-    }
-
-    const std::vector<cheat::PeRegion>& regions() const override { return m_regions; }
-    uint64_t image_base() const override { return m_base; }
-    uint64_t image_end() const override { return m_base + m_size; }
-
-private:
-    std::vector<cheat::PeRegion> m_regions;
-    uintptr_t m_base = 0;
-    size_t m_size = 0;
-};
+using cheat::ImageReader;
 
 } // namespace
 
@@ -312,54 +310,49 @@ bool CheatCommand::execute(const std::string& command) {
         }
     }
 
-    // ── The execution ────────────────────────────────────────────────────
-    // The cheat handler is NOT called directly. A console command handler does
-    // NOT receive the command as a plain string: the console dispatcher parses
-    // the line and builds a holder with an argv array (the argv is at +0x18,
-    // the argument count at +0x20 of that holder), and the handler reads the
-    // arguments from there.
+    // ── The direct path ───────────────────────────────────────────────────
+    // The retail game does not answer "cheat <sub command>" through its own
+    // console: the dispatcher finds the `cheat` node, but the cheat sub
+    // dispatcher looks the second word up in its OWN table - and that table is
+    // empty in the retail build ("Unknown cheat '%s'." -> -3).
     //
-    // Calling the handler with a bare std::string therefore reads past the
-    // end of the object and CRASHES the game. That was measured in a live
-    // test on 15.11.2026 (ETS2 1.62.3.3s): the crash landed inside the cheat
-    // sub command dispatcher at RVA 0x5B333F, right after the handler was
-    // bound.
+    // The sub handlers themselves are ordinary code though. The mod calls them
+    // directly with a hand made command holder - the holder has the exact
+    // layout the engine builds (see client/include/cheat_invoke.hpp), so the
+    // engine reads the arguments out of it the way it expects.
     //
-    // The console dispatcher is used instead: it builds the holder exactly the
-    // way the game does, it runs on the game's main thread and it answers
-    // "unknown command" (-3) instead of crashing when the command is not
-    // registered. The `cheat` node is linked into the console table by
-    // scan_and_bind(), so the family is found and the holder is the game's
-    // own - the safe path.
-    // The game rebuilds its console command table while it loads the profile,
-    // which overwrites the registration made at start up. The command family
-    // is therefore registered again right before the command runs.
-    ensure_registered();
+    // The holder lives in the memory of the mod and every string in it has no
+    // owner, so the engine never frees anything of the mod.
+    {
+        const std::vector<std::string> parts = SplitCommandLine(command);
+        if (parts.size() >= 2 && parts[0] == "cheat") {
+            const std::string sub = parts[1];
+            const std::vector<std::string> args(parts.begin() + 2, parts.end());
 
-    // The dispatcher hashes the WHOLE command line and compares it with the
-    // hash of the command node (and afterwards with its name). A node whose
-    // name is the complete command therefore matches it - the mod owns such a
-    // node and links it into the list right before the command runs.
-    if (command.rfind("cheat ", 0) == 0) {
-        m_owned_command = command;
-        m_owned_node.name = m_owned_command.c_str();
-        m_owned_node.handler = m_handler;
-        m_owned_node.hash = cheat::command_name_hash(m_owned_command);
-
-        HMODULE game = GetModuleHandleA("eurotrucks2.exe");
-        if (!game) game = GetModuleHandleA("amtrucks.exe");
-        LoadedModuleReader reader;
-        const uintptr_t dispatcher = ConsoleCommand::get().executor_address();
-        if (game && dispatcher != 0 && reader.open(game)) {
-            cheat::ConsoleList list;
-            std::string error;
-            if (cheat::find_console_list(reader, dispatcher, list, error)) {
-                if (!cheat::link_owned_node(reader, list, m_owned_node)) {
-                    log("The cheat command could not be linked into the console table.");
+            uint64_t handler = 0;
+            const bool known = resolve_sub_handler(sub, handler);
+            if (known && handler != 0) {
+                std::string error;
+                const bool ok = cheat::invoke_sub_command(handler, m_node_va, sub, args, error);
+                {
+                    std::lock_guard<std::mutex> lock(m_queue_mutex);
+                    ++m_processed_count;
                 }
+                log("Cheat sub command '" + sub + "' " +
+                    (ok ? "executed" : "failed (" + error + ")"));
+                return ok;
             }
+            log("The cheat sub command '" + sub + "' is not available in this build (" +
+                m_sub_error + ").");
         }
     }
+
+    // ── The fallback: the game's own console dispatcher ──────────────────
+    // The dispatcher hashes the FIRST word of the line and compares it with
+    // the name hash of the command node, so the `cheat` node has to be in the
+    // list. The game rebuilds its command table while it loads the profile -
+    // the registration is therefore repeated right before the command runs.
+    ensure_registered();
 
     const bool handled = ConsoleCommand::get().execute(command);
 
@@ -371,6 +364,45 @@ bool CheatCommand::execute(const std::string& command) {
     log("Cheat command handed to the console dispatcher: " + command +
         (handled ? " (handled)" : " (not registered in this build)"));
     return handled;
+}
+
+/// Finds the handler of a cheat sub command and remembers it.
+///
+/// The lookup scans the registration code of the cheat family, so it survives
+/// a game update as long as the names stay the same.
+bool CheatCommand::resolve_sub_handler(const std::string& sub, uint64_t& handler) {
+    {
+        std::lock_guard<std::mutex> lock(m_sub_mutex);
+        auto found = m_sub_handlers.find(sub);
+        if (found != m_sub_handlers.end()) {
+            handler = found->second;
+            return handler != 0;
+        }
+    }
+
+    HMODULE game = GetModuleHandleA("eurotrucks2.exe");
+    if (!game) game = GetModuleHandleA("amtrucks.exe");
+    if (!game) {
+        m_sub_error = "the game module was not found";
+        return false;
+    }
+
+    LoadedModuleReader reader;
+    if (!reader.open(game)) {
+        m_sub_error = "the game image could not be read";
+        return false;
+    }
+
+    const cheat::SubCommand found = cheat::find_sub_command(reader, sub);
+    uint64_t address = found.handler;
+    m_sub_error = found.error;
+
+    {
+        std::lock_guard<std::mutex> lock(m_sub_mutex);
+        m_sub_handlers[sub] = address;
+    }
+    handler = address;
+    return address != 0;
 }
 
 void CheatCommand::log(const std::string& msg) const {

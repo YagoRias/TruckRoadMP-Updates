@@ -128,8 +128,14 @@ static float s_cursor_y = 540.0f;
 /// game needs the mouse: its menu cursor is driven by the same raw input, and
 /// a swallowed delta freezes it - the menu items (Kariyere Devam Et, ...) could
 /// not be clicked at all.
+///
+/// The connection panel is the exception: it is a normal ImGui window with
+/// buttons of its own, and it can appear outside of a driving session (the
+/// server connection drops in the main menu as well). Without the mouse the
+/// "Simdi Baglan" button would be dead.
 static bool UiOwnsMouse() {
-    return g_gui.is_cursor_mode() && g_telemetry_data.in_game;
+    return g_gui.is_cursor_mode() &&
+           (g_telemetry_data.in_game || g_gui.is_connection_panel_open());
 }
 
 // Puts the ImGui cursor exactly on the system cursor.
@@ -1521,9 +1527,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        // While the TAB menu owns the mouse, ImGui has to capture it - otherwise the right
-        // mouse button would only reach the game and the player could not click on drivers.
-        ImGui::GetIO().WantCaptureMouse = g_gui.is_mouse_input_active();
+        // While the mod owns the mouse, ImGui has to capture it - otherwise the mouse
+        // buttons would only reach the game and the player could not click on the
+        // buttons of the TAB menu, of the modals or of the connection panel.
+        ImGui::GetIO().WantCaptureMouse = UiOwnsMouse();
 
         g_gui.render(g_net_client, g_telemetry_data);
 

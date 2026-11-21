@@ -725,3 +725,172 @@ cozulmedi. Uygulama `client/src/vehicle_customization.cpp` icinde
 `kNativeVehicleSpawnEnabled` anahtarinin arkasinda, kapali durumda.
 
 
+
+## 18.11.2026 (devam) - KIRILMA: "CHEAT" AILESININ ASIL SORUNU
+
+### !!! ONCEKI TESPIT YANLISTI !!!
+
+17.11.2026 bolumunde "argumanli komutlar konsol listesinden gecmiyor" yaziyordu
+ve cozum olarak "cvar tablosuna kaydet" plani cikarilmisti. **Bu TESPIT YANLIS.**
+
+Dispatcher'in komutu nasil buldugu (ETS2 1.62.3.3s, 13.11.2026 build, VA'lar):
+
+```
+1401E7FDF  mov rdx, [rcx]              ; komut metni (holder+0x00)
+1401E8018  lea rcx, [rbp - 0x30]        ; tokenizer tamponu
+1401E802E  mov r8b, 0x20                ; ayirici = bosluk
+1401E804F  call 0x140327060             ; tokenizer
+1401E8118  mov rcx, [rbp + 0x7d0]       ; argv[0] (token tamponundaki ilk token)
+1401E8140  imul r10d, r10d, 0x1f        ; h = h * 31 + c
+1401E8155  mov r8, [rip+0x25b3544]      ; liste basi -> 0x14279B6A0
+1401E8168  cmp dword ptr [r8+0x24], r10d ; dugumun +0x24 alani ile KARSILASTIR
+1401E816E  mov r9, qword ptr [r8+0x10]  ; dugumun adi
+1401E8183  cmp dl, byte ptr [rcx+r9]     ; token ile isim bayt bayt
+```
+
+**Dispatcher komut satirinin TAMAMINI degil, sadece İLK KELİMEYİ hash'ler.**
+`cheat export_truck` icin argv[0] = "cheat" -> hash 94627027 = `cheat` dugumunun
++0x24 alani. Arguman sayisi hicbir sey degistirmez.
+
+### -3 NEREDEN GELIYOR? CHEAT ALT DAGITICISINDAN!
+
+`cheat` handler'i (0x1405B3460) holder'i RCX'ten RDX'e tasir ve alt komut
+dagiticisine atlar (0x1405B3070):
+
+```
+1405B3469  lea rcx, [rip+...]            ; cheat manager globali (0x1436AA260)
+1405B3470  call 0x1401D3180              ; manageri olustur/kontrol et
+1405B3477  jle  -> return -2             ; manager yoksa "islenmis, bir sey yok"
+1405B3479  mov rcx, [rip+...]            ; manager ornegi (0x1437150E0)
+1405B3483  je  -> return -2
+1405B348D  jmp 0x1405B3070               ; ALT KOMUT DAGITICISI
+```
+
+Alt dagitici argv[1]'i kendi tablosuyla karsilastirir:
+
+```
+1405B333B  mov rax, [r10 + 0x18]         ; argv dizisi
+1405B333F  mov rdx, [rax + 0x28]         ; argv[1] (alt komut adi)
+1405B3343  mov rax, [r8 + 8]             ; tablo girisinin adi (+0x08)
+1405B3353  cmp cl, byte ptr [rax + rdx]  ; karsilastir
+1405B338B  lea rcx, "Unknown cheat '%s'."
+1405B339B  mov eax, 0xfffffffd           ; -3  <<< BURADA
+```
+
+**Canli testte gorulen -3 ("unknown command") BURADAN geliyor** - konsol
+listesinden degil. Konsol listesi dogru calisiyordu (canli olcum: cheat dugumu
+listenin basinda, gate=94627027). Hata, alt komut tablosunda "export_truck"
+bulunamadigi icindi.
+
+### CHEAT ALT KOMUT TABLOSU
+
+Tablo yurutme aninda cheat manager tarafindan kurulur: adim 0xA8, isim +0x08,
+handler +0xA0. Kayit kodu tek bir fonksiyonda (0x1405B2665..0x1405B2E66) ve
+her kayit bir cift LEA'dir:
+
+```
+lea rax, [rip+<isim>]      ; 48 8D 05
+lea r8,  [rip+<handler>]   ; 4C 8D 05
+mov [rbp+0x10], rax
+lea rdx, [rbp+0x10]
+call 0x1405B2E90           ; kayit et
+```
+
+**OLCULEN HANDLER ADRESLERI (ETS2 1.62.3.3s):**
+
+| alt komut | handler | | alt komut | handler |
+|---|---|---|---|---|
+| export_truck | 0x1405C1250 | | export_bus | 0x1405C22B0 |
+| load_truck | 0x1405C13E0 | | load_bus | 0x1405C2440 |
+| export_trailer | 0x1405C15D0 | | repair | 0x1405BDE50 |
+| load_trailer | 0x1405C1B20 | | teleport | 0x1405C6EA0 |
+
+Bu adresler bir oyun guncellemesiyle degisir - **adresi sabit kodlamak yerine
+isimden tarayarak bulmak gerekir** (`client/include/cheat_invoke.hpp`).
+
+### HOLDER VE ARGV DIZILERI (ELLE TUTMAK GEREKMIYOR)
+
+Oyunun konsol dispatcher'i handler'a su yapiyi verir:
+
+```
+holder +0x00  void*      komut dugumu
+holder +0x08  int32      queue id (-1 = aninda)
+holder +0x10  void*      argv nesnesi (yalnizca adres tabani olarak kullanilir)
+holder +0x18  DynString* argv dizisi
+holder +0x20  uint64     argc
+holder +0x28  uint64     argv kapasitesi
+```
+
+Argumanlar `string_dyn_t` (0x20 bayt):
+
+```
++0x00  const char* data      karakterler
++0x08  const char* begin     karakterlerin yattigi tampon  <<< OKUNAN ADRES
++0x10  uint32     size
++0x14  uint32     capacity
++0x18  void*      owner      heap blogu; 0 = serbest birakma yok
+```
+
+**Karakterler +0x08'den okunur.** Kanitlar:
+`uset` argv[1] -> argv_base+0x28, argv[2] -> argv_base+0x48 okuyor;
+`g_set_weather` argv[1] -> argv_base+0x28; `cheat export_truck` argv[2] ->
+argv_base+0x40; `cheat load_truck` "-k" -> argv_base+0x68.
+`0x140116640(rcx = holder+0x10, index)` argv[index]i donduruyor (adim 0x20).
+
+### COZUM: ALT HANDLER'A DOGRUDAN CAGIRMA
+
+`cheat` handler'i yerine **alt handler'a elle kurulmus bir holder ile** gidiliyor:
+konsol listesi ve alt komut tablosu devreye girmeden calisiyor.
+
+* `client/include/cheat_invoke.hpp` - tarama + holder kurulumu + cagri.
+* `tools/test_cheat_invoke.cpp` - gercek binary'ye karsi dogruluyor
+  (40 kontrol, 0 hata; export_truck/load_truck/export_trailer/load_trailer/
+  export_bus/load_bus adresleri birebir tutuyor).
+
+Guvenlik: `owner` alani 0 yazilir (motor 0 olmayan owner'i serbest birakmaz) ve
+argv dizisi modun kendi bellegindedir - motor sadece okur, hicbir seyi serbest
+birakmaz.
+
+### `cheat load_truck` ARGUMAN DUZENI
+
+```
+argc >= 2                       ; "cheat load_truck" yeterli
+argv[2] == "-k"  -> koru         ; yalnizca bu bicim: yol varsayilana kalir
+argv[2] = <yol>                 ; yuklenecek tanim dosyasi
+argv[3] == "-k"  -> koru         ; "cheat load_truck <yol> -k"  <-- BU
+```
+Yukleyici: `0x1405C0F20(rcx = &yol, edx = 0, r8d = koru)`.
+
+### `g_set_weather` NEDEN "UNKNOWN COMMAND"?
+
+`g_set_weather` dugumu static tabloda **var** (0x142DB94B0, handler 0x1405007D0)
+ve handler'i argc<=1 durumunda **-2** donuyor. Yani "unknown command" (-3)
+demek handler hic cagrilmamis -> **dugum konsol listesinde degil**.
+`g_set_time` (0x142D96AC8) listede ve calisiyor.
+
+**COZUM:** dugumu konsol listesine baglamak (0x1401E7C00'daki isim-hash
+arama fonksiyonunun yaptigi gibi) +0x24 alanina isim hash'ini yazmak.
+Mod bunu `client/src/console_command.cpp` -> `register_extra_commands()` ile
+yapiyor.
+
+### KONSOL LISTESININ YAPISI
+
+```
+0x14279B6A0  liste basi (bir dugum adresi)
+0x14279B6B0  bitis isareti (bir dugum; +0x08 -> listenin sonu)
+```
+Dugumler 0x30 adimli ve listenin ICINDE dururlar (kopya degil) - yani statik
+tablodaki dugumun +0x00 alani "sonraki" pointer'i olur.
+Liste temizleme: 0x141DE0650. Isimle arama: 0x1401E7C00.
+
+### YENI RE ARACLARI
+
+| arac | islev |
+|---|---|
+| `tools/ets2_re_disasm.py` | capstone ile VA araligini cozer (RIP-relative cozumle) |
+| `tools/ets2_re_findaddr.py` | bir .data adresine referans veren kodu bulur (ham bayt taramasi) |
+| `tools/ets2_re_findstr.py` | bir metni ve ona referans veren kodu bulur |
+| `tools/ets2_re_findnode.py` | isimden komut/cvar dugumunu ve ham alanlarini dondurur |
+| `tools/ets2_re_cheattable.py` | cheat alt komut tablosunu doker |
+
+**CAPSTONE GEREKLI:** `python -m pip install capstone`

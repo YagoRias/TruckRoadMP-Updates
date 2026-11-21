@@ -1,5 +1,8 @@
 #include "console_command.hpp"
+#include "cheat_bridge.hpp"
+#include "console_registry.hpp"
 #include "dynamic_scanner.hpp"
+#include "loaded_module.hpp"
 
 #include <windows.h>
 
@@ -8,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace TruckRoad {
 
@@ -44,6 +48,22 @@ const char* kExecCmdPatterns[] = {
     "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24 00 F4 FF FF",
     "48 89 4C 24 08 55 41 54 41 55 48 8D AC 24",
     "48 89 4C 24 08 55 41 54 41 55",
+};
+
+/// The commands the mod needs but the retail game does not link into its
+/// console command list.
+///
+/// `g_set_weather` exists in the game - the node carries the name, the handler
+/// and the queue id - but the retail build leaves it out of the list the
+/// dispatcher walks, so the command is answered with "unknown command" (-3).
+/// `g_set_time` IS in the list and works, which proves that the handler itself
+/// is fine.
+///
+/// The mod links the node into the list (the same way it links the `cheat`
+/// node) and writes the name hash into it - the dispatcher compares the hash
+/// of the FIRST word of the line with that field.
+const char* const kExtraCommands[] = {
+    "g_set_weather",
 };
 
 // Return code of the dispatcher for an unknown command name.
@@ -245,6 +265,11 @@ bool ConsoleCommand::execute(const std::string& command) {
         return false;
     }
 
+    // The game rebuilds its console command table while it loads the profile -
+    // the registration of the extra commands is therefore repeated right
+    // before the command runs.
+    register_extra_commands();
+
     using ExecCmdFn = int(__fastcall*)(const void*, int);
     ExecCmdFn fn = reinterpret_cast<ExecCmdFn>(m_executor);
 
@@ -277,6 +302,45 @@ bool ConsoleCommand::execute(const std::string& command) {
 
     log("Console command executed: " + command + " (rc=" + std::to_string(result) + ")");
     return true;
+}
+
+/// Links the commands the mod needs into the console command list of the game.
+///
+/// The nodes are complete in the game's command table - they are only missing
+/// from the list the dispatcher walks. Linking them in and writing their name
+/// hash makes the game find them.
+bool ConsoleCommand::register_extra_commands() {
+    if (m_executor == 0) return false;
+
+    LoadedModuleReader reader;
+    if (!reader.open_game()) return false;
+
+    cheat::ConsoleList list;
+    std::string error;
+    if (!cheat::find_console_list(reader, m_executor, list, error)) return false;
+
+    bool all_ok = true;
+    for (const char* name : kExtraCommands) {
+        const cheat::ScanResult node = cheat::scan_command_node(reader, name);
+        if (node.node_va == 0) {
+            log(std::string("The console command '") + name + "' was not found (" +
+                node.error + ").");
+            all_ok = false;
+            continue;
+        }
+        if (!cheat::register_command_node(reader, node.node_va, list, error)) {
+            log(std::string("The console command '") + name + "' stays inactive (" +
+                error + ").");
+            all_ok = false;
+            continue;
+        }
+        if (!m_extra_registered) {
+            log(std::string("The console command '") + name +
+                "' is registered in the console command table.");
+        }
+    }
+    m_extra_registered = true;
+    return all_ok;
 }
 
 } // namespace TruckRoad

@@ -687,8 +687,12 @@ void GuiOverlay::render_connection_panel(NetworkClient& net) {
                          (state == ConnectionState::Disconnected && net.is_reconnecting());
 
     if (!kicked && !banned && !offline) {
+        m_connection_panel_open = false;
         return;
     }
+    // The panel has buttons of its own ("Simdi Baglan", "Oyundan Cik"), so the
+    // mod needs the mouse while it is on the screen.
+    m_connection_panel_open = true;
 
     ImGuiIO& io = ImGui::GetIO();
     const float panel_w = 520.0f;

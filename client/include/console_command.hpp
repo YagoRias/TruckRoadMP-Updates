@@ -72,6 +72,14 @@ private:
     ~ConsoleCommand() = default;
 
     bool scan_and_bind();
+    /// Links the commands the mod needs into the console command list.
+    ///
+    /// `g_set_weather` exists in the game's command table but the retail build
+    /// leaves it out of the list the dispatcher walks, so the command is
+    /// answered with "unknown command". The mod links the node in and writes
+    /// its name hash - the dispatcher compares the hash of the first word of
+    /// the line with that field.
+    bool register_extra_commands();
     /// Binds the dispatcher at most every 5 seconds and reports a failure only
     /// once per minute (otherwise a failed scan spams the log every frame).
     bool try_init_throttled();
@@ -82,6 +90,7 @@ private:
     uintptr_t m_game_end = 0;   // end address of the game image
     std::string m_bind_error;
     bool m_initialized = false;
+    bool m_extra_registered = false;
     uint64_t m_last_scan_attempt_tick = 0;
     uint64_t m_last_fail_log_tick = 0;
 

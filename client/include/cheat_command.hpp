@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -82,6 +83,13 @@ private:
     /// - the registration made at start up is lost then. The command is
     /// therefore registered again right before it runs.
     bool ensure_registered();
+    /// Finds the handler of a cheat sub command ("export_truck", ...).
+    ///
+    /// The retail game answers the cheat family with "Unknown cheat" because
+    /// its own sub command table is empty. The handlers themselves are normal
+    /// code though - they are found in the registration code of the family
+    /// and called directly (see client/include/cheat_invoke.hpp).
+    bool resolve_sub_handler(const std::string& sub, uint64_t& handler);
     /// Binds the handler at most every 5 seconds and reports a failure only
     /// once per minute (a failed scan would otherwise spam the log).
     bool try_init_throttled();
@@ -97,6 +105,12 @@ private:
     bool m_initialized = false;
     uint64_t m_last_scan_attempt_tick = 0;
     uint64_t m_last_fail_log_tick = 0;
+
+    /// The cheat sub handlers that were found (name -> address).
+    std::map<std::string, uint64_t> m_sub_handlers;
+    /// Why the last sub command lookup failed.
+    std::string m_sub_error;
+    mutable std::mutex m_sub_mutex;
 
     mutable std::mutex m_queue_mutex;
     std::deque<std::string> m_pending;

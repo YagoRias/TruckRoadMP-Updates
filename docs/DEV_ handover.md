@@ -15,37 +15,57 @@
 | Oturum tokenı (strict) + Ed25519 ticket | ✅ **CANLI** | `Oturum tokeni alindi (sik mod)` |
 | Kendi hesabınla (YAGOME) giriş | ✅ **CANLI** (18.11'de düzeltildi) | `Handshake accepted! ... as Player ID #13` |
 | Oyunun kendi menüsü tıklanabilir | ✅ | "Kariyere Devam Et" çalışıyor |
-| **Modun UI düğmeleri (TAB/modal) tıklanabilir** | ❌ **EKSİK** | Kullanıcı: "altında kalıyor, tıklayamıyorum" |
-| **Cheat ailesi (`export_truck`/`load_truck`)** | ❌ **EKSİK** | Hâlâ "unknown command" |
-| **Motor-native uzaktaki araç (gerçek 3B mesh + fiziği)** | ❌ **EKSİK** | `kNativeVehicleSpawnEnabled = false` |
+| **Modun UI düğmeleri (TAB/modal) tıklanabilir** | 🟡 **DÜZELTİLDİ, CANLI TEST LAZIM** | `UiOwnsMouse()` + bağlantı paneli (bkz. §2.1) |
+| **Cheat ailesi (`export_truck`/`load_truck`)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Alt handler'a doğrudan çağrı (bkz. §1.1) |
+| **Motor-native uzaktaki araç (gerçek 3B mesh + fiziği)** | ❌ **EKSİK** | 60 Hz yerleşim yazıcısı hâlâ bulunamadı (bkz. §1.4) |
+| **`g_set_weather` (canlı yağmur senkronu)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Düğüm konsol listesine bağlandı (bkz. §2.4) |
+| **Dünya boş (trafik yok)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Sunucu AI trafiği artık mod tarafından çiziliyor (bkz. §2.5) |
 | **DLC'siz istemcide DLC'li aracın görünmesi (canlı)** | ❌ **EKSİK** | iki gerçek istemci gerekiyor |
 
 ---
 
 ## 1. MOTOR-NATIVE UZAK ARAÇ (en büyük açık kalem)
 
-### 1.1 `cheat` ailesi hâlâ erişilemiyor — çözüm: **cvar tablosuna** kayıt
+### 1.1 `cheat` ailesi — çözüldü: alt handler'a doğrudan çağrı
 
-**Tespit (canlı ölçüm, 18.11.2026):**
-
-* Konsol komut listesi **bağlı liste**, düğüm düzeni:
-  `+0x00 next · +0x10 isim · +0x18 handler · +0x20 queue id · +0x24 isim hash'i · +0x28 bayt`
-* Dispatcher **tüm komut satırını** hash'liyor (`h = h*31 + c`, tohum 0) ve node+0x24 ile karşılaştırıyor.
-  Referanslar (canlı): `exec=3127441 · echo=3107365 · uset=3599309 · cheat=94627027`.
-* **Argümanı olan komutlar komut listesinden GEÇMİYOR** — `uset g_x y` ve `g_set_time 13 52`
-  **cvar yolundan** çalışıyor (token builder `0x1401E81C2` + cvar manager `0x1401E8284`).
-  Liste yolu sadece **argümansız** komutlara yarıyor ("exec", "echo", "mm_dump").
-  Bu yüzden `cheat export_truck` liste yoluna eklenince bile bulunamıyor.
-
-**Kalan adım:** `cheat` adını **cvar tablosuna** kaydet; tip tanımı cheat handler'ını çağıracak
-şekilde işaretlenmeli. Bilinen izler:
+**ÖNEMLİ: 17.11'deki tespit YANLIŞTI.** Dispatcher komut satırının tamamını
+hash'lemez — **sadece ilk kelimeyi** hash'ler (`argv[0]`):
 
 ```
-cvar yolu      : 0x1401E8284 → [0x142225D20+0x18] = 0x14010C460 (hash-map tabanlı setter)
-cvar tablosu   : .data, 0x30 adım; +0x00 tip, +0x10 isim, +0x18 tip tanımı (.rdata), +0x24 hash
-tablo döküm    : tools/ets2_re_cmds.py <exe> [filtre]   (671 cvar)
-mevcut kod     : client/include/console_registry.hpp (register_command_node vb.)
+1401E8140  imul r10d, r10d, 0x1f        ; h = h * 31 + c
+1401E8168  cmp  dword ptr [r8+0x24], r10d ; node+0x24 ile karşılaştır
+1401E816E  mov  r9, qword ptr [r8+0x10]  ; node adı
+1401E8183  cmp  dl, byte ptr [rcx+r9]    ; token ile isim bayt bayt
 ```
+
+`cheat export_truck` → argv[0] = "cheat" → hash 94627027 = `cheat` düğümünün
++0x24 alanı. **Argüman sayısı hiçbir şeyi değiştirmez.** "Cvar tablosuna
+kaydet" planı bu yüzden yanlış yöne çıktı.
+
+**-3 asıl nereden geliyor?** Konsol listesinden değil — **cheat ALT
+DAĞITICISINDAN** (0x1405B3070). O, argv[1]'i kendi tablosunda arar; bulamazsa
+"Unknown cheat '%s'." yazıp -3 döner. Retail build'de **alt komut tablosu boş**.
+
+**Çözüm (uygulandı):** alt handler'lar binary'de normal kod olarak var; kayıt
+kodundaki "isim → handler" çiftlerinden taranarak bulunuyor ve **elle kurulmuş
+bir command holder ile doğrudan çağrılıyor** — konsol listesi ve alt komut
+tablosu devreye girmeden.
+
+```
+export_truck 0x1405C1250   load_truck 0x1405C13E0
+export_trailer 0x1405C15D0 load_trailer 0x1405C1B20
+export_bus 0x1405C22B0     load_bus 0x1405C2440
+```
+
+| Dosya | İş |
+|---|---|
+| `client/include/cheat_invoke.hpp` | tarama + holder kurulumu + çağrı (dokümanlı) |
+| `client/src/cheat_command.cpp` | doğrudan yolu kullanır, konsol yolu yedek |
+| `tools/test_cheat_invoke.cpp` | gerçek binary'ye karşı doğrulama (40 kontrol, 0 hata) |
+
+**Güvenlik:** `owner` alanı 0 yazılır (motor 0 olmayan owner'ı serbest bırakmaz),
+argv dizisi modun kendi belleğindedir — motor sadece okur.
+Konsol dispatcher'ı yolu hâlâ duruyor (yedek), ama artık gerekmiyor.
 
 ### 1.2 `cheat export_truck` → tam araç tanımı (0x12 transferi)
 
@@ -54,8 +74,8 @@ mevcut kod     : client/include/console_registry.hpp (register_command_node vb.)
 * `cheat export_truck` çalışınca oyun `<home>/exported_truck.sii` yazar (tüm modifikasyonlarla).
 * Alıcı taraf hazır: `net_client.cpp` 0x12 paketlerini toplar → `stage_definition_file()` ile
   `<game root>\trump_remote\base\vehicle\...` altına sanitize edilerek yazar.
-* **Yapılacak:** 1.1 çözülünce otomatik devreye girer; ardından canlı doğrulanır
-  (log: "Araç tanımı transferi (0x12) canlı").
+* **Yapılacak:** 1.1 çözüldü → artık otomatik devreye giriyor; canlı doğrulanacak
+  (log: "Araç tanımı transferi (0x12) canlı" + `<home>/exported_truck.sii` dosyası).
 
 ### 1.3 `cheat load_truck <staged> -k` → motorun kendi yükleyicisiyle gerçek 3B araç
 
@@ -63,6 +83,8 @@ mevcut kod     : client/include/console_registry.hpp (register_command_node vb.)
   `kNativeVehicleSpawnEnabled` anahtarı.
 * **Kapalı**; açılınca motor `cheat load_truck <yol> -k` çağrılır (yol `<game root>\trump_remote\`
   altında olmalı → `IsAllowedLoadPath()` kontrolü).
+* **Argüman düzeni doğrulandı:** `argv[2]` = yol, `argv[3]` = "-k" (koru).
+  Yükleyici: `0x1405C0F20(rcx = &yol, edx = 0, r8d = koru)`.
 * **Risk:** `-k` ile oyuncunun aracı korunur, yeni araç eklenir; ama oyuncu yeni aracın
   kontrolünü alırsa oyun bozulur → canlı test şart.
 
@@ -81,7 +103,7 @@ mevcut kod     : client/include/console_registry.hpp (register_command_node vb.)
 
 ## 2. UI ETKİLEŞİMİ (kullanıcının bildirdiği sorun)
 
-### 2.1 Modun UI düğmeleri tıklanamıyor
+### 2.1 Modun UI düğmeleri tıklanamıyor — **DÜZELTİLDİ (canlı test lazım)**
 
 **Kök neden (iki katmanlı):**
 
@@ -92,18 +114,28 @@ mevcut kod     : client/include/console_registry.hpp (register_command_node vb.)
    `is_cursor_mode()`'a girmiyor → ham input **düğme tıklamalarını ImGui'ye taşımıyor**.
    Kullanıcının gördüğü "Şimdi Bağlan" düğmesi bu yüzden ölü.
 
-**Uygulanacak reçete (bu turda denendi, derlenmedi, geri alındı):**
+**Uygulandı (derlendi, canlı test bekliyor):**
 
 ```
-gui.hpp   : bool m_connection_panel_open = false; ekle
-            is_cursor_mode(): if (m_connection_panel_open) return true;
-            bool is_connection_panel_open() const { return m_connection_panel_open; }
+gui.hpp   : bool m_connection_panel_open = false; eklendi
+            is_cursor_mode(): if (m_connection_panel_open) return true;   eklendi
+            is_connection_panel_open() eklendi
 gui.cpp   : render_connection_panel() → panel çizilirken m_connection_panel_open = true,
             çizilmiyorken false.
 hook.cpp  : UiOwnsMouse() → g_gui.is_cursor_mode() && (g_telemetry_data.in_game
                                               || g_gui.is_connection_panel_open())
-hook.cpp  : ImGui::GetIO().WantCaptureMouse = UiOwnsMouse();   (1526. satır)
+hook.cpp  : ImGui::GetIO().WantCaptureMouse = UiOwnsMouse();
 ```
+
+**Ham input tarafı zaten hazırdı:** `hook.cpp` WM_INPUT/GetRawInputBuffer
+işleyicileri LMB/RMB/wheel olaylarını `io.AddMouseButtonEvent(...)` ile ImGui'ye
+zaten taşıyordu — sadece `UiOwnsMouse()` false olduğu için o dal hiç çalışmıyordu.
+Yani **tek eksik olan `UiOwnsMouse()` idi**.
+
+**Beklenen davranış:** bağlantı paneli açıkken (kick / ban / offline) mod fareyi
+alır; panelin "Şimdi Bağlan" ve "Oyundan Çık" düğmeleri tıklanabilir olur.
+Ana menüdeyken oyun kendi imlecini kaybeder (panel açık olduğu sürece) — bu
+bilinçli bir tercih.
 
 > Not: `tools/debug_console_list.cpp` geçici teşhis aracıdır — silinmeli ya da kalıcılaştırılmalı.
 
@@ -121,6 +153,44 @@ hook.cpp  : ImGui::GetIO().WantCaptureMouse = UiOwnsMouse();   (1526. satır)
 * Oyun kendi menüsünde imleci sürüyor; modun ImGui imleci `SyncCursorToSystem()` ile
   gerçek OS imlecine bağlandı (4c568a9) → **kayma düzeldi**, ama panelin tıklanabilirliği
   için 2.1 gerekiyor.
+
+### 2.4 `g_set_weather` "unknown command" — **DÜZELTİLDİ (canlı test lazım)**
+
+**Tespit:** `g_set_weather` düğümü static tabloda **var**
+(0x142DB94B0, handler 0x1405007D0) ve handler'ı argc<=1 durumunda **-2** döndürüyor.
+Yani "unknown command" (-3) demek handler **hiç çağrılmamış** → düğüm konsol
+listesinde değil. `g_set_time` (0x142D96AC8) listede ve çalışıyor.
+
+**Çözüm:** düğümü konsol listesine bağlamak + `+0x24` alanına isim hash'ini
+yazmak (oyunun 0x1401E7C00'deki isim-hash arama fonksiyonunun yaptığı gibi).
+
+```
+client/src/console_command.cpp : register_extra_commands()
+    - "g_set_weather" düğümünü bulur (scan_command_node)
+    - konsol listesine bağlar (register_command_node)
+    - komut çalıştırılmadan HEMEN ÖNCE tekrarlanır (oyun profil yüklerken
+      listeyi yeniden kuruyor)
+```
+
+### 2.5 Dünya boş (trafik yok) — **DÜZELTİLDİ (canlı test lazım)**
+
+**Sorun:** hem oyunun kendi trafiği kapalıydı (`uset g_traffic "0.0"`) hem de mod
+sunucudan gelen AI trafiğini çizmiyordu (`if (v.is_ai_traffic) continue;`)
+→ dünya tamamen boş.
+
+**Çözüm:** sunucu trafik otoritesi olduğu için **mod trafiği kendisi çiziyor**.
+Oyunun kendi trafiği kapalı kalıyor (çift araç olmasın diye).
+
+```
+client/src/vehicle_manager.cpp
+  - render_vehicles(): AI trafik atlaması kaldırıldı
+  - collect_render_states(): AI araçları tip başına sabit renk alıyor
+    (0=araba gri, 1=tır beyaz, 2=otobüs mavi, 3=panelvan turuncu)
+```
+
+**Not:** AI araçlar şimdilik genel TIR geometrisiyle çiziliyor (araba/otobüs
+gövdesi yok) — `vehicle_render_math.hpp`e gövde tipi desteği eklenmeli.
+İsim etiketi AI araçlarına çizilmiyor (doğru davranış).
 
 ---
 
@@ -175,11 +245,15 @@ Deploy araçları: `tools/deploy_remote.py` (paramiko, `TRMP_SFTP_PASSWORD` env)
 
 * **MSVC RTTI** (release build'de yok) → vtable bulmak için kullanılamaz.
 * **Cheat handler'a doğrudan `std::string` vermek** → CRASH (RVA `0x5B333F`, 15.11 canlı testi).
-  Holder düzeni: argv `+0x18`, argc `+0x20`; cheat handler RCX→RDX taşır.
+  Çözüm: doğru holder (bkz. §1.1) — argv `+0x18`, argc `+0x20`; cheat handler RCX→RDX taşır.
 * **`physics_soft_actor_bullet_t` / `_physx`** → bu build'de yok.
 * **Convoy / `mp_` API'si, `remote_vehicle_base_u`, `_set_placement`** → hepsi assert stub.
 * **`compute_remote_placement`** → "not implemented" stub.
-* **`cheat` komutunu konsol listesine bağlamak** → argümanlı komutlar listeden geçmiyor (bkz. §1.1).
+* **"Argümanlı komutlar konsol listesinden geçmiyor"** → **YANLIŞTI** (§1.1). Dispatcher
+  sadece İLK KELİMEYİ hash'ler; argüman sayısı etkisiz. Bu yanlış tespit yüzünden
+  "cvar tablosuna kaydet" planı yapılmıştı — o yol da ölü.
+* **`cheat` komutunu konsol listesine bağlamak** → liste tarafı zaten çalışıyordu; asıl
+  sorun alt komut tablosuydu. Bağlamak tek başına yetmiyor (§1.1).
 * **MSVC `std::string` yerine oyunun `GameString` düzeni** → `client/src/console_command.cpp`.
 
 ---
@@ -189,15 +263,23 @@ Deploy araçları: `tools/deploy_remote.py` (paramiko, `TRMP_SFTP_PASSWORD` env)
 ```
 eurotrucks2.exe  ImageBase 0x140000000
 konsol dispatcher VA 0x1401E7FC0   (ATS: +0x40 fark)
-liste başı globali 0x14279B6A0 · bitiş işareti 0x14279B6B0
+liste başı globali 0x14279B6A0 · bitiş işareti 0x14279B6B0 · liste temizleme 0x141DE0650
+isimle arama (hash+isim) 0x1401E7C00
 cheat düğümü 0x142DCAC28 (ad 0x1422B6CCC, handler 0x1405B3460)
 ATS cheat düğümü 0x142DD1988 (handler 0x1405B41A0)
 ad hash'i (h=h*31+c) exec=3127441 echo=3107365 uset=3599309 cheat=94627027
-holder: +0x10 cvar manager · +0x18 argv · +0x20 argc
-cheat alt-dispatcher 0x1405B3070 · cvar yolu 0x1401E8284 → 0x14010C460
+g_set_time düğümü 0x142D96AC8 (listede) · g_set_weather düğümü 0x142DB94B0 (LİSTEDE DEĞİL)
+holder: +0x00 node · +0x08 queue · +0x10 argv nesnesi · +0x18 argv · +0x20 argc · +0x28 kapasite
+argv elemanı (string_dyn_t, 0x20): +0x00 data · +0x08 begin (karakterler) · +0x10 size
+                                   · +0x14 capacity · +0x18 owner
+cheat alt-dispatcher 0x1405B3070 (tablo: adım 0xA8, isim +0x08, handler +0xA0)
+cheat alt handler'lar: export_truck 0x1405C1250 · load_truck 0x1405C13E0
+                       export_trailer 0x1405C15D0 · load_trailer 0x1405C1B20
+                       export_bus 0x1405C22B0 · load_bus 0x1405C2440
 ```
 
-Detaylı RE notu: `tools/ETS2_ENGINE_RE_NOTES.md` (17.11.2026 bölümü canlı ölçümleri içerir).
+Detaylı RE notu: `tools/ETS2_ENGINE_RE_NOTES.md` (18.11.2026 bölümü: konsol
+dispatcher'ın gerçek arama mantığı, holder düzeni, cheat alt komut tablosu).
 
 ---
 
@@ -207,6 +289,8 @@ Detaylı RE notu: `tools/ETS2_ENGINE_RE_NOTES.md` (17.11.2026 bölümü canlı �
 # testler
 cargo test --workspace
 g++ -std=c++17 -I client/include -o tools\test_cheat_bridge.exe tools\test_cheat_bridge.cpp
+g++ -std=c++17 -I client/include -o tools\test_cheat_invoke.exe tools\test_cheat_invoke.cpp
+.\tools\test_cheat_invoke.exe        # cheat alt handler taraması (gerçek binary'ye karşı)
 python tools\sync_test.py                      # yerel senkron + kırpma
 python tools\remote_verify.py --host olivia.hidencloud.com --port 24699   # uzak canlı doğrulama
 
@@ -232,25 +316,31 @@ powershell -ExecutionPolicy Bypass -File tools\inject_dll.ps1 -ProcessId <pid> -
 
 | Konu | Dosya |
 |---|---|
-| Cheat ailesi + konsol tablosu | `client/include/console_registry.hpp`, `client/src/cheat_command.cpp` |
-| Konsol dispatcher çağrısı | `client/src/console_command.cpp` |
+| Cheat ailesi (doğrudan çağrı + holder) | `client/include/cheat_invoke.hpp`, `client/src/cheat_command.cpp` |
+| Konsol tablosu / düğüm kaydı | `client/include/console_registry.hpp`, `client/include/cheat_bridge.hpp` |
+| Konsol dispatcher çağrısı + ek komutlar | `client/src/console_command.cpp` (`register_extra_commands`) |
 | Fare/imleç yönetimi | `client/src/hook.cpp` (`UiOwnsMouse`, `SyncCursorToSystem`) |
 | GUI (TAB/modal/panel) | `client/src/gui.cpp`, `client/include/gui.hpp` |
+| Yüklenen modül okuyucu | `client/include/loaded_module.hpp` |
 | Ağ + oturum tokenı | `client/src/net_client.cpp` |
 | Oturum paylaşılan belleği | `client/include/session_shared.hpp`, `launcher-rust/src/game.rs` |
 | Araç tanımı/stand-in | `client/src/vehicle_customization.cpp`, `launcher-rust/src/standin.rs` |
 | 3B render (mod kendi renderer'ı) | `client/include/vehicle_render_math.hpp` |
+| AI trafik çizimi | `client/src/vehicle_manager.cpp` (`render_vehicles`, `collect_render_states`) |
 | Motor-native spawn (kapalı) | `client/src/vehicle_customization.cpp` (`kNativeVehicleSpawnEnabled`) |
 | Sunucu | `server/src/main.rs`, `server/src/db.rs`, `server/src/anticheat.rs` |
 | Protokol | `shared/src/packet.rs`, `shared/src/crypto.rs` |
 | Testler | `tools/sync_test.py`, `tools/remote_verify.py`, `tools/standalone_test_bot.py`, `tools/request_ticket.py`, `tools/test_*.cpp` |
-| RE araçları | `tools/ETS2_ENGINE_RE_NOTES.md`, `tools/rtti_vtable.py`, `tools/vtable_find_impl.py`, `tools/ets2_re_cmds.py`, `tools/ets2_re_cmdnode.py` |
+| RE araçları | `tools/ETS2_ENGINE_RE_NOTES.md`, `tools/ets2_re_disasm.py`, `tools/ets2_re_findaddr.py`, `tools/ets2_re_findstr.py`, `tools/ets2_re_findnode.py`, `tools/ets2_re_cheattable.py`, `tools/rtti_vtable.py`, `tools/vtable_find_impl.py` |
+
+> RE araçları `capstone` gerektirir: `python -m pip install capstone`
 
 ---
 
 ## 10. GIT DURUMU
 
-* HEAD: `4c568a9` — *fix(ui): imleci gercek OS imlecine bagla + ticket yenileme*
-* Önceki önemli commit'ler: `0b9537f` (cheat hash), `ff8a781` (auth_secret), `1e6adfb`
-  (uzak doğrulama), `a265cb1` (deploy aracı), `3d3792f` (cheat konsol tablosu).
-* **Push edilmedi** — hiçbir commit remote'a gönderilmedi.
+* HEAD: bu turun commit'i — *feat(cheat): alt handler'a doğrudan çağrı + hava/trafik/UI düzeltmeleri*
+* Önceki önemli commit'ler: `44b518d` (devir notu), `4c568a9` (imleç + ticket yenileme),
+  `0b9537f` (cheat hash), `ff8a781` (auth_secret), `1e6adfb` (uzak doğrulama),
+  `a265cb1` (deploy aracı), `3d3792f` (cheat konsol tablosu).
+* **Push edildi** (origin/master).

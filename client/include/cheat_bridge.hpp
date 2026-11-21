@@ -154,20 +154,24 @@ struct ScanResult {
     std::string error;          ///< why the scan failed (empty on success)
 };
 
-/// Searches the image for the "cheat" command node.
+/// Searches the image for a command node by its name.
 ///
-/// The scan looks for the name "cheat" in the read only sections, then for the
+/// The scan looks for the name in the read only sections, then for the
 /// pointer to that name in the writable sections (the command nodes live
 /// there). Every candidate is validated: the node has to carry the name and a
 /// handler inside the image. The handler is only accepted when EXACTLY ONE
 /// node was found - an ambiguous result disables the feature instead of
 /// calling the wrong code.
-inline ScanResult scan_cheat_handler(const ImageReader& reader) {
+inline ScanResult scan_command_node(const ImageReader& reader, const char* wanted_name) {
     ScanResult result;
 
-    // 1) The name "cheat" in the read only sections.
-    static const char kName[] = "cheat";
-    const size_t name_length = sizeof(kName);      // with the terminating zero
+    if (!wanted_name || !*wanted_name) {
+        result.error = "no command name given";
+        return result;
+    }
+
+    // 1) The name in the read only sections.
+    const size_t name_length = std::strlen(wanted_name) + 1;   // with the terminating zero
 
     std::vector<uint64_t> name_vas;
     for (const PeRegion& region : reader.regions()) {
@@ -175,8 +179,9 @@ inline ScanResult scan_cheat_handler(const ImageReader& reader) {
         const uint8_t* bytes = reader.at(region.va);
         if (!bytes) continue;
         const uint64_t limit = reader.usable_size(region);
+        if (limit < name_length) continue;
         for (uint64_t offset = 0; offset + name_length <= limit; ++offset) {
-            if (std::memcmp(bytes + offset, kName, name_length) != 0) continue;
+            if (std::memcmp(bytes + offset, wanted_name, name_length) != 0) continue;
             const uint64_t va = region.va + offset;
             // A name that is not at the start of a string is not a command name.
             if (offset > 0 && bytes[offset - 1] != '\0') continue;
@@ -189,7 +194,8 @@ inline ScanResult scan_cheat_handler(const ImageReader& reader) {
     }
 
     if (name_vas.empty()) {
-        result.error = "the command name 'cheat' was not found in the image";
+        result.error = std::string("the command name '") + wanted_name +
+                       "' was not found in the image";
         return result;
     }
 
@@ -197,7 +203,6 @@ inline ScanResult scan_cheat_handler(const ImageReader& reader) {
     //    at offset 0x10, the handler at offset 0x18.
     constexpr uint64_t kNameOffset = 0x10;
     constexpr uint64_t kHandlerOffset = 0x18;
-    constexpr uint64_t kNodeSize = 0x30;
 
     std::vector<uint64_t> handlers;
     std::vector<uint64_t> nodes;
@@ -249,11 +254,11 @@ inline ScanResult scan_cheat_handler(const ImageReader& reader) {
 
     result.candidates = static_cast<uint32_t>(nodes.size());
     if (nodes.empty()) {
-        result.error = "no command node named 'cheat' was found";
+        result.error = std::string("no command node named '") + wanted_name + "' was found";
         return result;
     }
     if (handlers.size() != 1) {
-        result.error = "the 'cheat' command is ambiguous (" +
+        result.error = std::string("the '") + wanted_name + "' command is ambiguous (" +
                        std::to_string(handlers.size()) + " different handlers)";
         return result;
     }
@@ -261,6 +266,18 @@ inline ScanResult scan_cheat_handler(const ImageReader& reader) {
     result.handler = static_cast<uintptr_t>(handlers[0]);
     result.node_va = nodes[0];
     return result;
+}
+
+/// Searches the image for the "cheat" command node.
+///
+/// The scan looks for the name "cheat" in the read only sections, then for the
+/// pointer to that name in the writable sections (the command nodes live
+/// there). Every candidate is validated: the node has to carry the name and a
+/// handler inside the image. The handler is only accepted when EXACTLY ONE
+/// node was found - an ambiguous result disables the feature instead of
+/// calling the wrong code.
+inline ScanResult scan_cheat_handler(const ImageReader& reader) {
+    return scan_command_node(reader, "cheat");
 }
 
 /// A reader for a PE file on disk. Used by the test to verify the scan

@@ -96,6 +96,8 @@ struct RemoteVehicleRenderState {
     uint32_t flags = 0, light_state = 0;
     bool has_extended = false;
     bool is_ai_traffic = false;
+    /// The type of an AI traffic vehicle: 0=Car, 1=Truck, 2=Bus, 3=Van.
+    uint8_t ai_vehicle_type = 0;
     /// The paint colour of the remote truck (0..1).
     float paint_r = 0.72f, paint_g = 0.16f, paint_b = 0.13f;
     /// The visible configuration (cabin, chassis, accessories, trailer body).

@@ -512,11 +512,22 @@ void RemoteVehicleManager::collect_render_states(std::vector<RemoteVehicleRender
         s.light_state = v.light_state;
         s.has_extended = v.has_extended;
         s.is_ai_traffic = v.is_ai_traffic;
+        s.ai_vehicle_type = v.ai_vehicle_type;
         s.appearance = v.appearance;
 
         // The paint colour: the configuration the owner sent is the most
         // accurate source, the tuning is the fallback.
-        if (v.has_customization) {
+        if (v.is_ai_traffic) {
+            // The AI traffic has no configuration and no tuning - it gets a
+            // fixed colour per type, so the cars, the trucks and the buses can
+            // be told apart in the world.
+            switch (v.ai_vehicle_type) {
+                case 0: s.paint_r = 0.55f; s.paint_g = 0.57f; s.paint_b = 0.60f; break; // car
+                case 1: s.paint_r = 0.82f; s.paint_g = 0.82f; s.paint_b = 0.80f; break; // truck
+                case 2: s.paint_r = 0.20f; s.paint_g = 0.42f; s.paint_b = 0.78f; break; // bus
+                default: s.paint_r = 0.86f; s.paint_g = 0.55f; s.paint_b = 0.18f; break; // van
+            }
+        } else if (v.has_customization) {
             s.paint_r = static_cast<float>(v.customization.color_r) / 255.0f;
             s.paint_g = static_cast<float>(v.customization.color_g) / 255.0f;
             s.paint_b = static_cast<float>(v.customization.color_b) / 255.0f;
@@ -552,10 +563,9 @@ void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleRender
               });
 
     for (const RemoteVehicleRenderState& v : vehicles) {
-        // The native AI traffic is drawn by the game itself - drawing it here
-        // again would double the vehicles.
-        if (v.is_ai_traffic) continue;
-
+        // The AI traffic is drawn here as well: the server owns the traffic and
+        // the native traffic of the game is switched off (`uset g_traffic "0.0"`),
+        // so this is the only place where it can appear.
         const float distance = vrm::horizontal_distance(v.pos_x, v.pos_z, cam.pos_x, cam.pos_z);
         if (distance > lod) continue;
 
