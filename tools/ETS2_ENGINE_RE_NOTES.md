@@ -989,3 +989,189 @@ Node sunucusu) - oysa systemd birimi `/opt/truckroad/server/truckroad-server`
 calistiriyor. **Yuklenen build calismiyor olabilirdi.** Artik binary servis
 dizinine de yaziliyor ve `systemctl restart truckroad-server` ile yeniden
 baslatiliyor (systemd yoksa elle).
+
+## 22.11.2026 - AKTOR YERLESIMI: position_t, ARAC YONETICISI, TELEPORT
+
+Bu bolum 21.11'deki "60 Hz yazici" arayisinin devamidir. Asagidaki butun
+olculer ETS2 1.62.3.3s (13.11.2026 build, eurotrucks2.exe) uzerinde YAPILDI
+ve ATS (amtrucks.exe) ile capraz dogrulandi.
+
+### !!! DUZELTME: world+0x2B30 "arac listesi" DEGIL !!!
+
+Onceki not "dunya durumu +0x2B30 = arac listesi?" diye tahmin etmisti.
+**Yanlis.** `0x1405C0F48` (arac yukleyicisi) gosteriyor:
+
+```
+1405c0f35  mov rax, qword ptr [rip + ...]   ; 0x143714FB0 = dunya durumu
+1405c0f48  mov rcx, qword ptr [rax + 0x2b30]
+1405c0f4f  test rcx, rcx
+1405c0f52  je ...
+1405c0f54  mov rax, qword ptr [rcx]
+1405c0f57  call qword ptr [rax + 0xe8]     ; sanal cagri -> OYUN MODU kimligi
+1405c0f61  cmp eax, r12d                   ; istenen modla karsilastir
+1405c0f64  je ...
+1405c0f94  lea rcx, "CHEAT - works only in %s mode!"
+```
+
+**world+0x2B30 = OYUN MODU YONETICISI.** Dunya durumu 0x143714FB0 ve alan
+haritasi `tools/ets2_re_worldmap.py <exe> 0x143714FB0` ile cikariyor:
++0x2B30 (229 kullanim), +0x31B0 (164), +0x2FF8 (137), +0x0998 (34 = hava
+denetleyicisi), +0x2D90 (44), +0x2DA0 (14).
+
+### position_t (YENI, ONEMLI PRIMITIF)
+
+Motor dunnya konumunu duz float ucunde degil, **16 baytlik** bir yerde tutuyor:
+
+```
++0x00  float    local X     izgara hucresi icindeki koordinat
++0x04  float    local Y
++0x08  float    local Z
++0x0C  int16    grid X      hucre indeksi
++0x0E  int16    grid Z
+```
+
+Global koordinat = local + grid * **512.0** (olcek sabiti 0x142572C60 = 512.0f).
+int16 hucre indeksi +-32767 hucreyi kapsar -> +-16.7M birim (ETS2 haritasinin
+tamami).
+
+**Uc ayri yerde dogrulandi:**
+1. `game_actor_u::init` -> "[actor] Initialized at [%.1f;%.1f;%.1f]" (0x1405D6D32)
+   `mulss xmm0, [0x142572C60]` 0x1405D6D53 ve 0x1405D6D70
+2. `game_actor_u` teleport -> "[actor] Teleported from [...] to [...]" (0x1405DD70C)
+   `movss xmm7, [0x142572C60]` 0x1405DCCF7
+3. Loglayici fonksiyon 0x1405DD6D0 (xmm7 ayni olcek)
+
+Hesaplama formulu (her uc yerde de ayni):
+```
+movsx eax, word ptr [pos + 0x0E]     ; grid Z
+cvtsi2ss xmm0, eax
+mulss  xmm0, 512.0
+addss  xmm0, dword ptr [pos + 0x08]  ; local Z
+```
+
+**DERS:** `mulss xmm0, [rip+disp]` **8 baytliktir** (F3 0F 59 05 + disp32),
+7 degil. 7 bayt varsaymak yanlis adres verir (bizim ilk denememiz boyle
+oldu). Artik `client/include/actor_probe.hpp` icindeki `rip_target` komutun
+**gercek uzunlugunu** aliyor.
+
+### ARAC YONETICISI GLOBALI = 0x143715020
+
+```
+0x140FA7540 (birim = "unit", rsi):
+   mov qword ptr [rsi + 0x0F00], r14   ; YUKLENEN arac birime yazilir
+   test r12b, r12b                    ; "keep" bayragi
+   jne  ...                           ; keep=1 -> etkinlestirme YOK
+   mov rcx, qword ptr [rip + ...]     ; 0x143715020 = ARAC YONETICISI
+   lea rdx, [rsi + 0x0F00]
+   add rcx, 0x350                      ; AKTIF arac yuvasi
+   call 0x140519100                   ; yuvayi yaz (smart pointer atama)
+```
+
+* `[0x143715020 + 0x350]` = **aktif arac** (oyuncunun surdugu)
+* `[unit + 0x0F00]` = **yeni yuklenen arac**
+* `0x140519100` = smart pointer atamasi (refcount yonetimi)
+
+**"keep" bayraginin onemi:** `-k` verilirse yuklenen arac birime yazilir ama
+**AKTIF arac degismez**. `-k` verilmezse yuklenen arac oyuncunun aracinin
+yerine gecer.
+
+### game_actor_u
+
+```
+0x1405D6260  game_actor_u::init(vehicle_u* const&, placement_t const&,
+                                 trailer_u* const&, array_t<placement_t> const&,
+                                 bool, string const&, enum_flags_t<vehicle_align_t>)
+   actor + 0x18     = vehicle_u*
+   actor + 0x1E6A0  = fizik govdesi
+   actor + 0x20     = bilesik (trailer dizisi olan) nesne
+```
+
+* `init` **sanal** fonksiyon (dogrudan cagranicisi YOK) -> vtable uzerinden.
+* `init`in icindeki fizik govde cagrisi `0x1405CF450(phys_body, veri, vehicle_u*)`
+  -> fizik govde `+0x10`'da araci, `+0x18`'de collision verisini tutuyor.
+* Ayni `0x1405CF450` fonksiyonu `0x14062B9DF`den de cagriliyor; orada fizik
+  govde `+0x12A0`'da -> aile baska bir sinifta da ayni kodu kullanıyor.
+
+### TELEPORT: AKTORU YERINDEN KALDIRAN FONKSIYON
+
+Loglar:
+```
+0x1422BC4D0  "[actor] Teleported from [%.1f;%.1f;%.1f] to [%.1f;%.1f;%.1f]"
+0x1422BC510  "[actor] Teleport position is occupied by trailer! %g;%g;%g"
+0x1422BC7D8  "[actor] No phys_vehicle data provided."
+0x1422BC800  "[actor] Vehicle suspension class is %s."
+0x1422BC8B0  "[actor] Initialized at [%.1f;%.1f;%.1f]"
+```
+
+| Fonksiyon | VA | Rolu |
+|---|---|---|
+| teleport (buyuk) | 0x1405DCCD1..0x1405DD63E | gercek tasima; "occupied by trailer" kontrolu burada |
+| teleport (loglayici) | 0x1405DD6D0..0x1405DD86A | "Teleported from ... to ..." yaziyor |
+| init | 0x1405D6260 | aktoru kuruyor |
+
+**ONEMLI:** Bu fonksiyonlarin **hicbirine dogrudan (E8/E9) referans yok** ve
+binary'de **mutlak VA olarak hicbir yerde tutulmuyorlar** -> sanal fonksiyonlar
+(MSVC vtable'i degil, SCS'in kendi RVA tablosu uzerinden). Bu yuzden vtable
+bulmak **gerekiyor** ama RTTI yok.
+
+`.rdata`daki MSVC vtable'larinda 0x1405Dxxxx araligina **hicbir** isaretci yok
+(tarama: `tools/ets2_re_vtables.py`). Bu, SCS'in vtable'lari 32-bit RVA olarak
+tutuyor olabilecegini dusunce yonlendirdi; .rdata@0x1425D2180 bolgesinde
+gorulen RVA tablosu ise x64 **unwind/EH** verisi (cagirmada kullanilmadi).
+
+**SONUC (bu turun sonu):** yerlesim yazicinin ADRESI bulundu, **CAGRILMA
+YOLU** bulunamadi. `game_actor_u` vtable'i (ve dolayisiyla teleport'un slot
+indeksi) hala acik.
+
+### TELEPORT "ISTEK" MEKANIZMASI (0x1404D9F30) BIR KISIT
+
+Dunya durumu +0x35B8 bir **bit maskesi** (0x1/0x2/0x4 baytlari), +0x35BC bir
+koordinat. Bu yol **oyuncunun aracini** tasir (0x1404DC060'daki per-frame
+isleyici 0x18/0x19/0x1A bitlerini okuyup temizliyor). Spawn edilen bir
+aktore uygulanamaz.
+
+### OLU YOLLAR (TEKRAR DENEME)
+
+* `physics_soft_actor_bullet_t::_set_placement` (slot k=34) -> **bu build'de
+  gercek uygulama YOK** (vtable_find_impl.py: "bulunamadi"). TEKRAR EDILME.
+* `game_actor_u` vtable'ini .rdata'daki mutlak VA kod isaretcilerinden bulmak
+  -> **olmaz** (0x1405Dxxxx'e isaretci yok).
+* Mangled isim tek basina vtable bulmaya yetmez (assert stub tuzagi).
+* `mulss xmm0, [rip+disp]` icin 7 baytlik RIP hesabi kullanmak -> **yanlis**
+  (8 baytlik talimat).
+
+### YENI RE ARACLARI (bu tur)
+
+| arac | islev |
+|---|---|
+| `tools/ets2_re_pdata.py` | x64 unwind (.pdata) tablosundan fonksiyon sinirlari + cagri listesi |
+| `tools/ets2_re_vtables.py` | .rdata'daki MSVC vtable adaylarini tarar, hedef araligini raporlar |
+| `tools/ets2_re_vtable_rva.py` | 32-bit RVA tablolarini (unwind/EH) 32-bit olarak doker |
+| `tools/ets2_re_worldmap.py` | bir globalin alan ofset haritasini cikarir |
+| `tools/ets2_re_funcstart.py` | fonksiyon baslangicini ve ic cagrilarini bulur |
+| `tools/ets2_re_nametable.py` | SCS sinif ad tablosunun etrafini dumper |
+| `tools/ets2_re_table_dump.py` | bir .rdata tablosunu qword olarak doker |
+| `tools/ets2_re_scan.py` | bir ofset deseninin .text icindeki tum kullanimi |
+| `client/include/actor_probe.hpp` | **runtime** primitive cozumleyici (asagida) |
+| `tools/test_actor_probe.cpp` | gercek binary'ye karsi dogrulama (28 kontrol) |
+
+### RUNTIME PRIMITIVE COZUMLEYICI
+
+`client/include/actor_probe.hpp` - oyun guncellemesine dayanikli olsun diye
+adresler SERT kodlanmaz, binary'den **desenle** bulunur:
+
+* arac yoneticisi globali + aktif/yuklenen arac yuvalari (0x143715020 / 0x350 /
+  0xF00) -> `4C 89 B6` + `48 8B 0D` + `48 81 C1` deseni
+* `game_actor_u::init` -> mangled adin **tam adi** ("?init@game_actor_u@prism@@")
+  koddan referans alinip o referansin ait oldugu fonksiyon bulunuyor
+* izgara olcegi (512.0) -> `mulss xmm0, [rip+disp]` + `movsx` (word) ayirt edici
+
+`tools/test_actor_probe.cpp` sonuc (28 kontrol, 0 hata):
+
+```
+ETS2: manager=0x143715020 active=0x350 loaded=0xF00 scale=512.0 init=0x1405D6E2B
+ATS : manager=0x14371BD98 active=0x350 loaded=0xF00 scale=512.0 init=0x1405D7B6B
+```
+
+Yani **ATS'te de ayni slot ofsetleri** cikiyor - slot'lar build'e bagli
+degil, oyunun semasina ait.

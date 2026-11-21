@@ -3,6 +3,8 @@
 #include "cheat_command.hpp"
 #include "sii_sanitize.hpp"
 #include "vehicle_appearance.hpp"
+#include "actor_probe.hpp"
+#include "loaded_module.hpp"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -823,6 +825,46 @@ void LogCustomization(const std::string& msg) {
 /// loader reads the definitions from.
 constexpr const char* kRemoteModFolder = "trump_remote";
 
+/// Resolves the engine primitives the native spawn needs and writes them into
+/// the client log.
+///
+/// The vehicle manager holds the ACTIVE vehicle (the one the player drives) and
+/// the unit holds the vehicle that was loaded last - that is where the spawned
+/// vehicle of `cheat load_truck` ends up. The grid scale belongs to the
+/// position type of the engine (three local floats plus two 16 bit grid
+/// offsets), which the placement writer has to fill in.
+///
+/// Everything is read out of the game binary at runtime, so a game update that
+/// moves the addresses does not break anything - the scan simply fails and the
+/// native spawn stays disabled.
+void LogNativeVehiclePrimitives() {
+    static bool logged = false;
+    if (logged) return;
+    logged = true;
+
+    LoadedModuleReader reader;
+    if (!reader.open_game()) {
+        LogCustomization("The game module could not be opened - the native vehicle "
+                         "primitives are unknown.");
+        return;
+    }
+
+    const native::NativeVehicleProbe probe = native::probe_native_vehicle(reader);
+    if (!probe.valid) {
+        LogCustomization("The native vehicle primitives were not found: " + probe.error);
+        return;
+    }
+
+    char buffer[320];
+    snprintf(buffer, sizeof(buffer),
+             "Native vehicle primitives: the vehicle manager is at 0x%llX, the active "
+             "vehicle at +0x%X, the loaded vehicle at +0x%X, the grid scale is %.1f.",
+             static_cast<unsigned long long>(probe.manager_global_va),
+             probe.manager_active_slot, probe.unit_loaded_slot,
+             static_cast<double>(probe.grid_scale));
+    LogCustomization(buffer);
+}
+
 /// Hands the staged definition to the engine's own vehicle loader
 /// ("cheat load_truck"), which creates a real 3D vehicle.
 ///
@@ -1026,6 +1068,8 @@ bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t
     // written yet (the engine's placement writer for a spawned actor is still
     // unknown), so the vehicle would stand still at the spawn point. The
     // switch is flipped for the live test.
+    LogNativeVehiclePrimitives();
+
     if (kNativeVehicleSpawnEnabled) {
         CheatCommand::get().enqueue("cheat load_truck \"" + path + "\" -k");
         LogCustomization("Requested the engine native spawn of '" + path + "'.");
