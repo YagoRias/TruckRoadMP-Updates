@@ -55,6 +55,14 @@ public:
     /// Runs a console command immediately. MAIN THREAD ONLY.
     bool execute(const std::string& command);
 
+    /// True when the running game world's environment controller is loaded
+    /// (safe to run `g_set_time` / `g_set_weather`). Safe to call from any thread.
+    bool is_world_ready_for_env();
+
+    /// Reads the engine's current time-of-day (0..1439 minutes) and active
+    /// weather transition flag directly from the live weather controller.
+    bool read_world_clock_and_weather(uint32_t& out_tod_min, bool& out_transition_active);
+
     /// Human readable reason why the dispatcher could not be bound (empty when available).
     const std::string& bind_error() const { return m_bind_error; }
 

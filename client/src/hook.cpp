@@ -11,6 +11,7 @@
 #include "cheat_command.hpp"
 #include "engine_probe.hpp"
 #include "vehicle_customization.hpp"
+#include "sii_injector.hpp"
 
 #include "MinHook.h"
 #include "imgui.h"
@@ -1153,8 +1154,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         if (!s_world_cvars_applied) {
             s_world_cvars_applied = true;
             ConsoleCommand::get().initialize();
-            ConsoleCommand::get().enqueue("uset g_road_events 0.0");
-            ConsoleCommand::get().enqueue("uset g_detours 0.0");
+            ConsoleCommand::get().enqueue("uset g_time_zones \"0\"");
+            ConsoleCommand::get().enqueue("uset g_bad_weather_factor \"0.0\"");
+            ConsoleCommand::get().enqueue("uset g_road_events \"0.0\"");
+            ConsoleCommand::get().enqueue("uset g_detours \"0.0\"");
 
             char limit_buf[64];
             snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%.0f\"",
@@ -1162,16 +1165,17 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             ConsoleCommand::get().enqueue(limit_buf);
             ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
             ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
-            HookLog(std::string("Speed limiter applied to the game engine: ") + limit_buf +
-                    " + uset g_use_speed_limiter 1");
+            HookLog(std::string("World sync + speed limiter applied to the game engine: ") + limit_buf +
+                    " + uset g_use_speed_limiter 1 + g_time_zones 0");
         }
     }
-    // ── Hız sınırı: SUNUCU KARARININ MOTORA UYGULANMASI ───────────────────
+    // ── Hız sınırı & Dünya Kilidi: SUNUCU KARARININ MOTORA UYGULANMASI ────
     //
     // Sınır sunucudan gelir (ServerNotice/SpeedLimit). Bağlantı yoksa
-    // varsayılan 130 kullanılır. Sınır PERİYODİK olarak yeniden uygulanır:
-    // oyun içinden ya da başka bir mod tarafından kapatılsa bile fiziksel
-    // sınır geri gelir. "130'u aşma" kuralı böylece dayanıklı olur.
+    // varsayılan 130 kullanılır. Sınır ve deterministik dünya cvar'ları
+    // (g_time_zones=0, g_road_events=0.0, g_detours=0.0) PERİYODİK olarak
+    // yeniden uygulanır: oyun içinden ya da profil yüklemesiyle değiştirilseler
+    // bile sunucu otoritesi korunur.
     {
         static auto last_speed_limit_apply = std::chrono::steady_clock::now();
         const auto limit_now = std::chrono::steady_clock::now();
@@ -1185,8 +1189,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             ConsoleCommand::get().enqueue(limit_buf);
             ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
             ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
-            HookLog(std::string("Hiz siniri yeniden uygulandi: ") + limit_buf +
-                    " + uset g_use_speed_limiter 1");
+            ConsoleCommand::get().enqueue("uset g_time_zones \"0\"");
+            ConsoleCommand::get().enqueue("uset g_road_events \"0.0\"");
+            ConsoleCommand::get().enqueue("uset g_detours \"0.0\"");
+            HookLog(std::string("Hiz siniri + dunya kilidi yeniden uygulandi: ") + limit_buf +
+                    " + uset g_use_speed_limiter 1 + g_time_zones 0");
         }
     }
 
@@ -1313,16 +1320,23 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         s_ghost_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         HookLog("Entered active drive mode: cabin camera switch scheduled.");
 
-        // The engine reads the speed limiter when the truck is created, so the
-        // server-authoritative limit is applied again for every new session.
+        // The engine reads the speed limiter and profile-scoped world cvars when
+        // entering the driving world; re-apply them cleanly and reset live weather/time
+        // state so the next server packet applies inside the loaded world.
         {
+            const int limit_kph = g_net_client.is_connected()
+                ? g_net_client.get_server_speed_limit_kph()
+                : static_cast<int>(TRUCKROAD_SPEED_LIMIT_KPH);
             char limit_buf[64];
-            snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%.0f\"",
-                     TRUCKROAD_SPEED_LIMIT_KPH);
+            snprintf(limit_buf, sizeof(limit_buf), "uset g_truck_speed_limit \"%d\"", limit_kph);
             ConsoleCommand::get().enqueue(limit_buf);
             ConsoleCommand::get().enqueue("uset g_use_speed_limiter \"1\"");
             ConsoleCommand::get().enqueue("uset g_hud_speed_limit \"1\"");
-            HookLog(std::string("Speed limiter re-applied for the new session: ") + limit_buf);
+            ConsoleCommand::get().enqueue("uset g_time_zones \"0\"");
+            ConsoleCommand::get().enqueue("uset g_road_events \"0.0\"");
+            ConsoleCommand::get().enqueue("uset g_detours \"0.0\"");
+            SiiInjector::get().on_enter_drive_session();
+            HookLog(std::string("Speed limiter + world lock re-applied for the new session: ") + limit_buf);
         }
     }
 

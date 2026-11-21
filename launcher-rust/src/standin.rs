@@ -45,8 +45,9 @@ use crate::mods;
 //  The block types are the ones the engine resolves a path by:
 //      accessory_chassis_data            -> the chassis (model + collision)
 //      accessory_trailer_body_data       -> the body (model + collision)
-//      vehicle_paint_job_data            -> the paint job
-//      vehicle_wheel_data                -> the wheel
+//      accessory_paint_job_data          -> the paint job
+//      accessory_wheel_data              -> the wheel
+//      accessory_cargo_data              -> the 1.54+ decoupled cargo proxy
 //      trailer_def                       -> the physical definition of a trailer
 //      accessory_cabin_data              -> the cabin of a truck
 //
@@ -54,8 +55,9 @@ use crate::mods;
 //  a definition that names a missing asset makes the game CRASH.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The DLC families the stand-ins are built for.
+/// The DLC families the stand-ins are built for (trailers, 1.54+ cargo/machinery, trucks).
 const K_STAND_IN_FAMILIES: &[&str] = &[
+    // Trailer DLCs
     "krone",
     "schmitz",
     "kogel",
@@ -65,12 +67,72 @@ const K_STAND_IN_FAMILIES: &[&str] = &[
     "tirsan",
     "feldbinder",
     "hs_schoch",
+    "trailers",
+    // 1.54+ Cargo & Machinery DLCs
+    "heavy_cargo",
+    "oversize",
+    "jcb",
+    "volvo_construction",
+    "farm_machinery",
+    "forest_harvesting",
+    "bobcat",
+    "krone_agriculture",
+    // Truck DLCs
+    "daf_2021",
+    "daf_xd",
+    "man_tgx_2020",
+    "iveco_sway",
+    "volvo_fh_2021",
+    "volvo_fh_2024",
 ];
 
-/// The physical definition of the trailer. Its values (mass, length, axles,
-/// volume, body type) are the base game ones - only the name of the block
-/// changes.
-const K_BASE_TRAILER_DEF: &str = "def/vehicle/trailer_defs/scs.box.bdouble_2_2.curtain.sii";
+/// Verified base-game `trailer_defs/scs.*.sii` profiles covering every major
+/// `(body_type, chain_type)` class so DLC trailers match real geometry, axle
+/// count, and length (never forcing a silo or lowbed onto a b-double curtain).
+const K_TRAILER_DEF_PROFILES: &[(&str, &str)] = &[
+    ("curtain",   "def/vehicle/trailer_defs/scs.box.single_3.curtain.sii"),
+    ("reefer",    "def/vehicle/trailer_defs/scs.box.single_3.reefer.sii"),
+    ("dryvan",    "def/vehicle/trailer_defs/scs.box.single_3.dryvan.sii"),
+    ("flatbed",   "def/vehicle/trailer_defs/scs.flatbed.single_3.flatbed_s.sii"),
+    ("container", "def/vehicle/trailer_defs/scs.gooseneck.single_3_40.container.sii"),
+    ("fueltank",  "def/vehicle/trailer_defs/scs.fueltank.single_3.fueltank.sii"),
+    ("silo",      "def/vehicle/trailer_defs/scs.silo.single_3_10.silo.sii"),
+    ("lowbed",    "def/vehicle/trailer_defs/scs.lowbed.single_3.short.sii"),
+    ("log",       "def/vehicle/trailer_defs/scs.log.single_3.steel.sii"),
+    ("bdouble",   "def/vehicle/trailer_defs/scs.box.bdouble_2_2.curtain.sii"),
+    ("double",    "def/vehicle/trailer_defs/scs.box.double_3_1.curtain.sii"),
+    ("hct",       "def/vehicle/trailer_defs/scs.box.hct_3_2_3.curtain.sii"),
+];
+
+/// Default fallback trailer def when a family has no specialised profile.
+const K_BASE_TRAILER_DEF: &str = "def/vehicle/trailer_defs/scs.box.single_3.curtain.sii";
+
+/// Selects the closest vanilla `trailer_def` profile key for a DLC family.
+fn preferred_trailer_profile_for(family: &str) -> &'static str {
+    match family {
+        "feldbinder" => "silo",
+        "heavy_cargo" | "oversize" | "jcb" | "volvo_construction" | "bobcat"
+        | "farm_machinery" | "krone_agriculture" => "lowbed",
+        "forest_harvesting" => "log",
+        "tirsan" => "flatbed",
+        _ => "curtain",
+    }
+}
+
+/// True for DLC families that supply 1.54+ decoupled cargo models needing a Tier 3 proxy.
+fn is_cargo_dlc_family(family: &str) -> bool {
+    matches!(
+        family,
+        "heavy_cargo"
+            | "oversize"
+            | "jcb"
+            | "volvo_construction"
+            | "farm_machinery"
+            | "forest_harvesting"
+            | "bobcat"
+            | "krone_agriculture"
+    )
+}
 
 /// The keys that are dropped when a base game block is copied into a
 /// stand-in. They either name a file of the base game that is not needed (the
@@ -433,9 +495,20 @@ struct StandInAssets {
     trailer_paint: Block,
     trailer_wheel: Block,
     trailer_def: Block,
+    trailer_def_profiles: HashMap<String, Block>,
+    cargo_proxy: Option<Block>,
     truck_chassis: Block,
     truck_cabin: Block,
     truck_paint: Block,
+}
+
+/// True for the definitions of a base game 1.54+ cargo accessory (`accessory_cargo_data`).
+fn is_cargo_accessory_def(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/def/vehicle/cargo/") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    parts.len() == 2 && parts[1].starts_with("accessory_") && parts[1].ends_with(".sii")
 }
 
 /// True for the definitions of the chassis of a base game trailer.
@@ -676,15 +749,52 @@ fn discover_assets(game_root: &Path, index: &ArchiveIndex) -> Result<StandInAsse
     )
     .ok_or("no base game truck paint job is installed")?;
 
-    // The physical definition of the trailer.
-    let Some(text) = index.read_text(game_root, &format!("/{}", K_BASE_TRAILER_DEF)) else {
-        return Err("the base game trailer definition is not readable".to_string());
+    // Discover multi-profile vanilla `trailer_def` entries (single_3 curtain/reefer/
+    // dryvan/flatbed/container/fueltank/silo/lowbed/log, bdouble, double, hct).
+    let mut trailer_def_profiles: HashMap<String, Block> = HashMap::new();
+    for (profile_key, rel_path) in K_TRAILER_DEF_PROFILES {
+        let Some(text) = index.read_text(game_root, &format!("/{}", rel_path)) else {
+            continue;
+        };
+        let Ok(blocks) = parse_sii(&text) else {
+            continue;
+        };
+        if let Some(block) = find_block(&blocks, "trailer_def") {
+            trailer_def_profiles.insert((*profile_key).to_string(), block.clone());
+        }
+    }
+
+    // Default physical definition of the trailer (falls back to any discovered profile).
+    let trailer_def = if let Some(b) = trailer_def_profiles.get("curtain").cloned() {
+        b
+    } else {
+        let Some(text) = index.read_text(game_root, &format!("/{}", K_BASE_TRAILER_DEF)) else {
+            return Err("the base game trailer definition is not readable".to_string());
+        };
+        let blocks =
+            parse_sii(&text).map_err(|e| format!("the base game trailer definition: {}", e))?;
+        find_block(&blocks, "trailer_def")
+            .cloned()
+            .ok_or_else(|| {
+                "the base game trailer definition has no trailer_def block".to_string()
+            })?
     };
-    let blocks =
-        parse_sii(&text).map_err(|e| format!("the base game trailer definition: {}", e))?;
-    let trailer_def = find_block(&blocks, "trailer_def")
-        .cloned()
-        .ok_or_else(|| "the base game trailer definition has no trailer_def block".to_string())?;
+
+    // Tier 3 (1.54+ decoupled cargo proxy): discover a verified vanilla cargo model
+    // (`accessory_cargo_data`) whose model/collision assets all exist in base archives.
+    let cargo_proxy = discover(
+        game_root,
+        index,
+        is_cargo_accessory_def,
+        &[
+            "cargo/excavator/accessory_excavator.sii",
+            "cargo/bricks/accessory_bricks.sii",
+            "cargo/acetylene/accessory_container_20.sii",
+            "cargo/",
+        ],
+        "accessory_cargo_data",
+        &["model", "collision"],
+    );
 
     Ok(StandInAssets {
         trailer_chassis,
@@ -692,6 +802,8 @@ fn discover_assets(game_root: &Path, index: &ArchiveIndex) -> Result<StandInAsse
         trailer_paint,
         trailer_wheel,
         trailer_def,
+        trailer_def_profiles,
+        cargo_proxy,
         truck_chassis,
         truck_cabin,
         truck_paint,
@@ -700,7 +812,13 @@ fn discover_assets(game_root: &Path, index: &ArchiveIndex) -> Result<StandInAsse
 
 /// The files of one family - the name and the content of each of them.
 fn family_files(family: &str, assets: &StandInAssets) -> Vec<(String, String)> {
-    vec![
+    let profile_key = preferred_trailer_profile_for(family);
+    let selected_trailer_def = assets
+        .trailer_def_profiles
+        .get(profile_key)
+        .unwrap_or(&assets.trailer_def);
+
+    let mut files = vec![
         (
             format!(
                 "base/def/vehicle/trailer/trump_standin_{}_chassis.sii",
@@ -727,7 +845,7 @@ fn family_files(family: &str, assets: &StandInAssets) -> Vec<(String, String)> {
             ),
             render_block(
                 &assets.trailer_paint,
-                "vehicle_paint_job_data",
+                "accessory_paint_job_data",
                 &format!(".trump_standin_{}_paint", family),
             ),
         ),
@@ -738,14 +856,14 @@ fn family_files(family: &str, assets: &StandInAssets) -> Vec<(String, String)> {
             ),
             render_block(
                 &assets.trailer_wheel,
-                "vehicle_wheel_data",
+                "accessory_wheel_data",
                 &format!(".trump_standin_{}_wheel", family),
             ),
         ),
         (
             format!("base/def/vehicle/trailer_defs/trump_standin_{}.sii", family),
             render_block(
-                &assets.trailer_def,
+                selected_trailer_def,
                 "trailer_def",
                 &format!("trailer_def.trump_standin.{}", family),
             ),
@@ -773,11 +891,29 @@ fn family_files(family: &str, assets: &StandInAssets) -> Vec<(String, String)> {
             format!("base/def/vehicle/truck/trump_standin_{}_paint.sii", family),
             render_block(
                 &assets.truck_paint,
-                "vehicle_paint_job_data",
+                "accessory_paint_job_data",
                 &format!(".trump_standin_{}_paint", family),
             ),
         ),
-    ]
+    ];
+
+    if is_cargo_dlc_family(family) {
+        if let Some(cargo) = &assets.cargo_proxy {
+            files.push((
+                format!(
+                    "base/def/vehicle/cargo/trump_standin_{}_cargo.sii",
+                    family
+                ),
+                render_block(
+                    cargo,
+                    "accessory_cargo_data",
+                    &format!(".trump_standin_{}_cargo", family),
+                ),
+            ));
+        }
+    }
+
+    files
 }
 
 /// Writes a file and creates the folders it lives in.
@@ -1361,8 +1497,48 @@ mod tests {
                 btype: "trailer_def".to_string(),
                 name: "trailer_def.x".to_string(),
                 depth: 1,
-                items: vec![("chassis_mass".to_string(), "11720".to_string())],
+                items: vec![
+                    ("chassis_mass".to_string(), "11720".to_string()),
+                    ("body_type".to_string(), "curtainside".to_string()),
+                ],
             },
+            trailer_def_profiles: {
+                let mut m = HashMap::new();
+                m.insert(
+                    "silo".to_string(),
+                    Block {
+                        btype: "trailer_def".to_string(),
+                        name: "trailer_def.scs.silo".to_string(),
+                        depth: 1,
+                        items: vec![
+                            ("chassis_mass".to_string(), "5800".to_string()),
+                            ("body_type".to_string(), "silo".to_string()),
+                        ],
+                    },
+                );
+                m.insert(
+                    "lowbed".to_string(),
+                    Block {
+                        btype: "trailer_def".to_string(),
+                        name: "trailer_def.scs.lowbed".to_string(),
+                        depth: 1,
+                        items: vec![
+                            ("chassis_mass".to_string(), "8200".to_string()),
+                            ("body_type".to_string(), "lowbed".to_string()),
+                        ],
+                    },
+                );
+                m
+            },
+            cargo_proxy: Some(Block {
+                btype: "accessory_cargo_data".to_string(),
+                name: ".cargo".to_string(),
+                depth: 1,
+                items: vec![
+                    ("model".to_string(), "\"/vehicle/cargo.pmd\"".to_string()),
+                    ("collision".to_string(), "\"/vehicle/cargo.pmc\"".to_string()),
+                ],
+            }),
             truck_chassis: Block {
                 btype: "accessory_chassis_data".to_string(),
                 name: ".chassis".to_string(),
@@ -1404,10 +1580,10 @@ mod tests {
         assert!(body.contains("model: \"/vehicle/b.pmd\""));
 
         let paint = find("trailer/trump_standin_krone_paint.sii");
-        assert!(paint.contains("vehicle_paint_job_data : .trump_standin_krone_paint"));
+        assert!(paint.contains("accessory_paint_job_data : .trump_standin_krone_paint"));
 
         let wheel = find("trailer/trump_standin_krone_wheel.sii");
-        assert!(wheel.contains("vehicle_wheel_data : .trump_standin_krone_wheel"));
+        assert!(wheel.contains("accessory_wheel_data : .trump_standin_krone_wheel"));
         assert!(wheel.contains("model: \"/vehicle/w.pmd\""));
 
         let def = find("trailer_defs/trump_standin_krone.sii");
@@ -1421,10 +1597,34 @@ mod tests {
         assert!(cab.contains("accessory_cabin_data : .trump_standin_krone_cab"));
 
         let truck_paint = find("truck/trump_standin_krone_paint.sii");
-        assert!(truck_paint.contains("vehicle_paint_job_data : .trump_standin_krone_paint"));
+        assert!(truck_paint.contains("accessory_paint_job_data : .trump_standin_krone_paint"));
+
+        // Feldbinder selects the silo trailer_def profile (not curtainsider b-double).
+        let feld_files = family_files("feldbinder", &assets);
+        let feld_def = feld_files
+            .iter()
+            .find(|(n, _)| n.contains("trailer_defs/trump_standin_feldbinder.sii"))
+            .map(|(_, c)| c.as_str())
+            .unwrap_or("");
+        assert!(feld_def.contains("body_type: silo"));
+
+        // Heavy Cargo DLC selects lowbed profile + emits Tier 3 cargo proxy (`accessory_cargo_data`).
+        let hc_files = family_files("heavy_cargo", &assets);
+        let hc_def = hc_files
+            .iter()
+            .find(|(n, _)| n.contains("trailer_defs/trump_standin_heavy_cargo.sii"))
+            .map(|(_, c)| c.as_str())
+            .unwrap_or("");
+        assert!(hc_def.contains("body_type: lowbed"));
+        let hc_cargo = hc_files
+            .iter()
+            .find(|(n, _)| n.contains("cargo/trump_standin_heavy_cargo_cargo.sii"))
+            .map(|(_, c)| c.as_str())
+            .unwrap_or("");
+        assert!(hc_cargo.contains("accessory_cargo_data : .trump_standin_heavy_cargo_cargo"));
 
         // Every file of the family is valid SII text.
-        for (name, content) in &files {
+        for (name, content) in files.iter().chain(feld_files.iter()).chain(hc_files.iter()) {
             parse_sii(content).unwrap_or_else(|e| panic!("{}: {}", name, e));
         }
     }

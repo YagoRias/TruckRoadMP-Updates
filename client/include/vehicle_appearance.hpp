@@ -586,78 +586,107 @@ struct DlcArchiveEntry {
 inline const DlcArchiveEntry* dlc_archive_table(size_t& out_count) {
     static const DlcArchiveEntry kTable[] = {
         // ── The trailer DLCs ──────────────────────────────────────────────
-        { "krone",         "dlc_krone.scs" },
-        { "schwarzmuller", "dlc_schwarzmuller.scs" },
-        { "kassbohrer",    "dlc_kassbohrer.scs" },
-        { "kogel",         "dlc_kogel.scs" },
-        { "schmitz",       "dlc_schmitz.scs" },
-        { "wielton",       "dlc_wielton.scs" },
-        { "tirsan",        "dlc_tirsan.scs" },
-        { "feldbinder",    "dlc_feldbinder.scs" },
-        { "hs_schoch",     "dlc_hs_schoch.scs" },
-        { "jcb",           "dlc_jcb.scs" },
-        { "trailers",      "dlc_trailers.scs" },
+        { "krone",              "dlc_krone.scs" },
+        { "schwarzmuller",      "dlc_schwarzmuller.scs" },
+        { "kassbohrer",         "dlc_kassbohrer.scs" },
+        { "kogel",              "dlc_kogel.scs" },
+        { "schmitz",            "dlc_schmitz.scs" },
+        { "wielton",            "dlc_wielton.scs" },
+        { "tirsan",             "dlc_tirsan.scs" },
+        { "feldbinder",         "dlc_feldbinder.scs" },
+        { "hs_schoch",          "dlc_hs_schoch.scs" },
+        { "trailers",           "dlc_trailers.scs" },
         // The "Trailers" pack carries several brands.
-        { "nore",          "dlc_trailers.scs" },
-        { "stoka",         "dlc_trailers.scs" },
-        { "zawiesie",      "dlc_trailers.scs" },
-        { "grote",         "dlc_trailers.scs" },
-        { "synagro",       "dlc_trailers.scs" },
-        { "eurostar",      "dlc_trailers.scs" },
-        { "synergy",       "dlc_trailers.scs" },
-        { "sun_roll",      "dlc_trailers.scs" },
-        { "trebm",         "dlc_trailers.scs" },
-        { "fassi",         "dlc_trailers.scs" },
-        { "euler",         "dlc_trailers.scs" },
-        { "koenig",        "dlc_trailers.scs" },
-        { "vulcan",        "dlc_trailers.scs" },
-        { "agroliner",     "dlc_trailers.scs" },
-        { "zorse",         "dlc_trailers.scs" },
+        { "nore",               "dlc_trailers.scs" },
+        { "stoka",              "dlc_trailers.scs" },
+        { "zawiesie",           "dlc_trailers.scs" },
+        { "grote",              "dlc_trailers.scs" },
+        { "synagro",            "dlc_trailers.scs" },
+        { "eurostar",           "dlc_trailers.scs" },
+        { "synergy",            "dlc_trailers.scs" },
+        { "sun_roll",           "dlc_trailers.scs" },
+        { "trebm",              "dlc_trailers.scs" },
+        { "fassi",              "dlc_trailers.scs" },
+        { "euler",              "dlc_trailers.scs" },
+        { "koenig",             "dlc_trailers.scs" },
+        { "vulcan",             "dlc_trailers.scs" },
+        { "agroliner",          "dlc_trailers.scs" },
+        { "zorse",              "dlc_trailers.scs" },
 
-        // ── The paint job packs ───────────────────────────────────────────
-        { "lines",          "dlc_lines.scs" },
-        { "streetart",      "dlc_streetart.scs" },
-        { "super_stripes",  "dlc_super_stripes.scs" },
-        { "metallics",      "dlc_metallics.scs" },
-        { "metallics2",     "dlc_metallics2.scs" },
-        { "christmas",      "dlc_christmas.scs" },
-        { "halloween",      "dlc_halloween.scs" },
-        { "fantasy",        "dlc_fantasy.scs" },
-        { "nature",         "dlc_nature.scs" },
-        { "north",          "dlc_north.scs" },
-        { "pirates",        "dlc_pirates.scs" },
-        { "prehistoric",     "dlc_prehistoric.scs" },
-        { "vikings",        "dlc_vikings.scs" },
-        { "valentine",      "dlc_valentine.scs" },
-        { "pink_ribbon",    "dlc_pink_ribbon.scs" },
-        { "space",          "dlc_space.scs" },
-        { "toys",           "dlc_toys.scs" },
-        { "winter",         "dlc_winter.scs" },
-        { "dragon",         "dlc_dragon.scs" },
-        { "raven",          "dlc_raven.scs" },
-        { "greek",          "dlc_greek_paintjobs.scs" },
-        { "lunar",          "dlc_lunar_new_year.scs" },
-        { "dutch_style",    "dlc_dutch_style.scs" },
+        // ── Cargo & Machinery DLCs (1.54+ decoupled cargo models) ─────────
+        { "heavy_cargo",        "dlc_heavy_cargo.scs" },
+        { "oversize",           "dlc_oversize.scs" },
+        { "jcb",                "dlc_jcb.scs" },
+        { "volvo_construction", "dlc_volvo_construction.scs" },
+        { "farm_machinery",     "dlc_farm_machinery.scs" },
+        { "forest_harvesting",  "dlc_forest_harvesting.scs" },
+        { "bobcat",             "dlc_bobcat.scs" },
+        { "krone_agriculture",  "dlc_krone_agriculture.scs" },
+
+        // ── The paint job & cabin/flag packs ──────────────────────────────
+        { "lines",              "dlc_lines.scs" },
+        { "streetart",          "dlc_streetart.scs" },
+        { "super_stripes",      "dlc_super_stripes.scs" },
+        { "metallics",          "dlc_metallics.scs" },
+        { "metallics2",         "dlc_metallics2.scs" },
+        { "christmas",          "dlc_christmas.scs" },
+        { "halloween",          "dlc_halloween.scs" },
+        { "fantasy",            "dlc_fantasy.scs" },
+        { "nature",             "dlc_nature.scs" },
+        { "north",              "dlc_north.scs" },
+        { "pirates",            "dlc_pirates.scs" },
+        { "prehistoric",        "dlc_prehistoric.scs" },
+        { "vikings",            "dlc_vikings.scs" },
+        { "valentine",          "dlc_valentine.scs" },
+        { "pink_ribbon",        "dlc_pink_ribbon.scs" },
+        { "space",              "dlc_space.scs" },
+        { "toys",               "dlc_toys.scs" },
+        { "winter",             "dlc_winter.scs" },
+        { "dragon",             "dlc_dragon.scs" },
+        { "raven",              "dlc_raven.scs" },
+        { "greek",              "dlc_greek_paintjobs.scs" },
+        { "lunar",              "dlc_lunar_new_year.scs" },
+        { "dutch_style",        "dlc_dutch_style.scs" },
+        { "phys_flags",         "dlc_phys_flags.scs" },
+        { "rocket_league",      "dlc_rocket_league.scs" },
+        { "pcg",                "dlc_pcg.scs" },
 
         // ── The tuning packs ──────────────────────────────────────────────
-        { "actros",       "dlc_actros_tuning.scs" },
-        { "daf_tuning",   "dlc_daf_tuning_pack.scs" },
-        { "mighty",       "dlc_mighty_griffin.scs" },
-        { "renault_t",    "dlc_renault_t_tuning.scs" },
-        { "volvo_tuning", "dlc_volvo_tuning_pack.scs" },
-        { "rims",         "dlc_rims.scs" },
-        { "goodyear",     "dlc_goodyear.scs" },
-        { "michelin",     "dlc_michelin.scs" },
+        { "actros_tuning",      "dlc_actros_tuning.scs" },
+        { "daf_tuning",         "dlc_daf_tuning_pack.scs" },
+        { "daf_tuning_pack",    "dlc_daf_tuning_pack.scs" },
+        { "mighty",             "dlc_mighty_griffin.scs" },
+        { "mighty_griffin",     "dlc_mighty_griffin.scs" },
+        { "renault_t_tuning",   "dlc_renault_t_tuning.scs" },
+        { "volvo_tuning",       "dlc_volvo_tuning_pack.scs" },
+        { "volvo_tuning_pack",  "dlc_volvo_tuning_pack.scs" },
+        { "rims",               "dlc_rims.scs" },
+        { "goodyear",           "dlc_goodyear.scs" },
+        { "michelin",           "dlc_michelin.scs" },
 
-        // ── The truck DLCs ─────────────────────────────────────────────────
-        { "daf",          "dlc_daf_xd.scs" },
-        { "man_tgx",      "dlc_man_tgx_2020.scs" },
-        { "iveco",        "dlc_iveco_sway.scs" },
-        { "renault",      "dlc_renault_etech_t.scs" },
-        { "scania_s",     "dlc_scania_s_2024e.scs" },
-        { "volvo_fh",     "dlc_volvo_fh_2021.scs" },
-        { "vabis",        "dlc_vabis.scs" },
-        { "westfalia",    "dlc_westfalia.scs" },
+        // ── Exact dot-qualified DLC truck models (ETS2 1.62) ──────────────
+        // Never use bare brand names ("daf", "iveco", "renault") — those would
+        // falsely classify vanilla def.scs trucks (`daf.xf`, `iveco.hiway`, `renault.t`).
+        { "daf.2021",           "dlc_daf_2021.scs" },
+        { "daf_2021",           "dlc_daf_2021.scs" },
+        { "daf.xd",             "dlc_daf_xd.scs" },
+        { "daf_xd",             "dlc_daf_xd.scs" },
+        { "daf.xf_electric",    "dlc_daf_xf_electric.scs" },
+        { "daf_xf_electric",    "dlc_daf_xf_electric.scs" },
+        { "man.tgx_2020",       "dlc_man_tgx_2020.scs" },
+        { "man_tgx_2020",       "dlc_man_tgx_2020.scs" },
+        { "iveco.sway",         "dlc_iveco_sway.scs" },
+        { "iveco_sway",         "dlc_iveco_sway.scs" },
+        { "renault.etech_t",    "dlc_renault_etech_t.scs" },
+        { "renault_etech_t",    "dlc_renault_etech_t.scs" },
+        { "scania.s_2024e",     "dlc_scania_s_2024e.scs" },
+        { "scania_s_2024e",     "dlc_scania_s_2024e.scs" },
+        { "volvo.fh_2021",      "dlc_volvo_fh_2021.scs" },
+        { "volvo_fh_2021",      "dlc_volvo_fh_2021.scs" },
+        { "volvo.fh_2024",      "dlc_volvo_fh_2024.scs" },
+        { "volvo_fh_2024",      "dlc_volvo_fh_2024.scs" },
+        { "vabis",              "dlc_vabis.scs" },
+        { "westfalia",          "dlc_westfalia.scs" },
     };
     out_count = sizeof(kTable) / sizeof(kTable[0]);
     return kTable;
@@ -665,8 +694,8 @@ inline const DlcArchiveEntry* dlc_archive_table(size_t& out_count) {
 
 /// The archive of the DLC a definition path belongs to ("dlc_krone.scs").
 ///
-/// The family is a segment of the definition path ("/krone/...") and the
-/// archive sits in the game root under the same name - so the local ownership
+/// The family is a segment of the definition path ("/krone/..." or "/krone.profiliner/...")
+/// and the archive sits in the game root under the same name - so the local ownership
 /// of a part is decided by looking at the game folder, without unpacking the
 /// (LZMA compressed) archives.
 ///
@@ -679,15 +708,23 @@ inline std::string dlc_archive_of(const std::string& definition_path) {
     size_t count = 0;
     const DlcArchiveEntry* table = dlc_archive_table(count);
     for (size_t i = 0; i < count; ++i) {
-        if (path.find(std::string("/") + table[i].family + "/") != std::string::npos) {
+        const std::string fam(table[i].family);
+        if (path.find("/" + fam + "/") != std::string::npos ||
+            path.find("/" + fam + ".") != std::string::npos) {
             return std::string(table[i].archive);
         }
         // The wheel of a DLC is named after it, not after a folder:
-        // "/def/vehicle/t_wheel/krone_385_65_r22_5.sii".
-        if (path.find("/t_wheel/") != std::string::npos &&
-            path.find(std::string("/t_wheel/") + table[i].family + "_") != std::string::npos) {
+        // "/def/vehicle/t_wheel/krone_385_65_r22_5.sii" or "/f_tire/michelin_*.sii".
+        if ((path.find("/t_wheel/") != std::string::npos ||
+             path.find("/f_tire/") != std::string::npos ||
+             path.find("/r_tire/") != std::string::npos ||
+             path.find("/trailer_wheel/") != std::string::npos) &&
+            path.find("/" + fam + "_") != std::string::npos) {
             return std::string(table[i].archive);
         }
+    }
+    if (path.find("/flags_") != std::string::npos || path.find("flag_dlc") != std::string::npos) {
+        return "dlc_phys_flags.scs";
     }
     return std::string();
 }
@@ -701,23 +738,329 @@ inline std::string dlc_family_of(const std::string& definition_path) {
     size_t count = 0;
     const DlcArchiveEntry* table = dlc_archive_table(count);
     for (size_t i = 0; i < count; ++i) {
-        if (path.find(std::string("/") + table[i].family + "/") != std::string::npos) {
-            return std::string(table[i].family);
+        const std::string fam(table[i].family);
+        if (path.find("/" + fam + "/") != std::string::npos ||
+            path.find("/" + fam + ".") != std::string::npos) {
+            return fam;
         }
-        // The wheel of a DLC is named after it, not after a folder:
-        // "/def/vehicle/t_wheel/krone_385_65_r22_5.sii".
-        if (path.find("/t_wheel/") != std::string::npos &&
-            path.find(std::string("/t_wheel/") + table[i].family + "_") != std::string::npos) {
-            return std::string(table[i].family);
+        if ((path.find("/t_wheel/") != std::string::npos ||
+             path.find("/f_tire/") != std::string::npos ||
+             path.find("/r_tire/") != std::string::npos ||
+             path.find("/trailer_wheel/") != std::string::npos) &&
+            path.find("/" + fam + "_") != std::string::npos) {
+            return fam;
         }
     }
+    if (path.find("/flags_") != std::string::npos || path.find("flag_dlc") != std::string::npos) {
+        return "phys_flags";
+    }
     return std::string();
+}
+
+/// 4-Tier DLC Fallback classification.
+enum class PartFallbackTier {
+    Tier1SafetyCritical, ///< Chassis, cabin, headlights, rear bumper/lights, wheels, paint, powertrain — NEVER delete
+    Tier2Trailer,        ///< Owned/freight trailer chassis, body, trailer_def, slave_trailer chain
+    Tier3Cargo,          ///< 1.54+ decoupled cargo model/accessory proxy (prevents empty trailer / ghost collision)
+    Tier4Cosmetic,       ///< Cabin ornaments, flags, lightbars, bullbars, badges — safe to strip + compact slots
+};
+
+/// Classifies a definition path + optional SII block type into one of the 4 fallback tiers.
+inline PartFallbackTier classify_part_tier(const std::string& definition_path,
+                                           const std::string& block_type = "") {
+    const std::string path = to_lower_ascii(definition_path);
+    const std::string btype = to_lower_ascii(block_type);
+
+    // Tier 3: 1.54+ decoupled cargo models & accessories
+    if (btype == "vehicle_cargo_accessory" || btype == "accessory_cargo_data" ||
+        contains(path, "/def/vehicle/cargo/") || contains(path, "/def/cargo/")) {
+        return PartFallbackTier::Tier3Cargo;
+    }
+
+    // Tier 1: Wheels are ALWAYS safety-critical (both truck and trailer)
+    if (btype == "vehicle_wheel_accessory" || btype == "accessory_wheel_data" ||
+        contains(path, "/f_tire/") || contains(path, "/r_tire/") ||
+        contains(path, "/f_rim/") || contains(path, "/r_rim/") ||
+        contains(path, "/f_disc/") || contains(path, "/r_disc/") ||
+        contains(path, "/f_hub/") || contains(path, "/r_hub/") ||
+        contains(path, "/f_nuts/") || contains(path, "/r_nuts/") ||
+        contains(path, "/f_cover/") || contains(path, "/r_cover/") ||
+        contains(path, "/t_wheel/") || contains(path, "/trailer_wheel/")) {
+        return PartFallbackTier::Tier1SafetyCritical;
+    }
+
+    // Tier 2: Trailer chassis/body/definition/slave chain
+    if (btype == "trailer" || btype == "trailer_def" || btype == "accessory_trailer_body_data" ||
+        contains(path, "/def/vehicle/trailer/") ||
+        contains(path, "/def/vehicle/trailer_owned/") ||
+        contains(path, "/def/vehicle/trailer_defs/") ||
+        path.compare(0, 12, "trailer_def.") == 0) {
+        return PartFallbackTier::Tier2Trailer;
+    }
+
+    // Tier 1: Safety-critical truck structure, lighting, paint, and core powertrain
+    if (btype == "vehicle_paint_job_accessory" || btype == "accessory_paint_job_data" ||
+        btype == "accessory_chassis_data" || btype == "accessory_cabin_data" ||
+        contains(path, "/chassis/") || contains(path, "/cabin/") ||
+        contains(path, "/head_light/") || contains(path, "/r_bumper/") ||
+        contains(path, "/r_light/") || contains(path, "/paint_job/") ||
+        contains(path, "/company_paint_job/") || contains(path, "/interior/") ||
+        contains(path, "/engine/") || contains(path, "/transmission/") ||
+        contains(path, "/sound/")) {
+        return PartFallbackTier::Tier1SafetyCritical;
+    }
+
+    // Tier 4: Purely cosmetic add-ons (cabin toys, flags, bullbars, lightbars, horns, beacons, etc.)
+    return PartFallbackTier::Tier4Cosmetic;
+}
+
+/// Maps any truck path/brand hint to a verified vanilla ETS2 `def.scs` truck folder.
+inline std::string vanilla_base_truck_for(const std::string& path_or_make) {
+    const std::string p = to_lower_ascii(path_or_make);
+    if (contains(p, "daf")) return "daf.xf_euro6";
+    if (contains(p, "iveco")) return "iveco.hiway";
+    if (contains(p, "man")) return "man.tgx";
+    if (contains(p, "mercedes") || contains(p, "actros")) return "mercedes.actros2014";
+    if (contains(p, "renault")) return "renault.t";
+    if (contains(p, "volvo")) return "volvo.fh16_2012";
+    return "scania.s_2016";
+}
+
+/// Tier 1 Fallback: substitutes any missing safety-critical part with a verified
+/// vanilla `def.scs` default. NEVER returns empty for a Tier 1 slot.
+inline std::string tier1_vanilla_fallback(const std::string& definition_path,
+                                          const std::string& preferred_make = "") {
+    const std::string p = to_lower_ascii(definition_path);
+
+    // ── Wheels & tires (verified in ETS2 1.62.3.3s def.scs) ──────────────
+    if (contains(p, "/trailer_wheel/r_tire/")) return "/def/vehicle/trailer_wheel/r_tire/385_65_r22_r.sii";
+    if (contains(p, "/trailer_wheel/r_disc/")) return "/def/vehicle/trailer_wheel/r_disc/disc_0_01.sii";
+    if (contains(p, "/trailer_wheel/r_hub/"))  return "/def/vehicle/trailer_wheel/r_hub/hub_0_01.sii";
+    if (contains(p, "/trailer_wheel/r_nuts/")) return "/def/vehicle/trailer_wheel/r_nuts/nuts_steel_0_01.sii";
+    if (contains(p, "/t_wheel/"))              return "/def/vehicle/t_wheel/single.sii";
+    if (contains(p, "/f_tire/"))               return "/def/vehicle/f_tire/1.sii";
+    if (contains(p, "/r_tire/"))               return "/def/vehicle/r_tire/1.sii";
+    if (contains(p, "/f_disc/") || contains(p, "/f_rim/")) return "/def/vehicle/f_disc/front_disc_01.sii";
+    if (contains(p, "/r_disc/") || contains(p, "/r_rim/")) return "/def/vehicle/r_disc/rear_disc_01.sii";
+    if (contains(p, "/f_hub/"))                return "/def/vehicle/f_hub/front_hub_01.sii";
+    if (contains(p, "/r_hub/"))                return "/def/vehicle/r_hub/rear_hub_01.sii";
+    if (contains(p, "/f_nuts/"))               return "/def/vehicle/f_nuts/front_nuts_01_steel.sii";
+    if (contains(p, "/r_nuts/"))               return "/def/vehicle/r_nuts/rear_nuts_01_steel.sii";
+    if (contains(p, "/f_cover/"))              return "/def/vehicle/f_cover/front_hub_cover_01.sii";
+    if (contains(p, "/r_cover/"))              return "/def/vehicle/r_cover/rear_hub_cover_01.sii";
+
+    // ── Trailer paint fallback ───────────────────────────────────────────
+    if (contains(p, "/company_paint_job/") || contains(p, "/trailer/")) {
+        return "/def/vehicle/trailer/scs_box/curtain_sider/company_paint_job/default.sii";
+    }
+
+    // ── Truck structural / lighting / powertrain defaults (def.scs) ──────
+    const std::string base = vanilla_base_truck_for(preferred_make.empty() ? p : preferred_make);
+    if (contains(p, "/head_light/")) {
+        return "/def/vehicle/truck/" + base + "/head_light/standard.sii";
+    }
+    if (contains(p, "/r_light/")) {
+        return "/def/vehicle/truck/scania.s_2016/accessory/r_light/stock.sii";
+    }
+    if (contains(p, "/r_bumper/")) {
+        if (base == "daf.xf_euro6")        return "/def/vehicle/truck/daf.xf_euro6/accessory/r_bumper/stock.sii";
+        if (base == "mercedes.actros2014") return "/def/vehicle/truck/mercedes.actros2014/accessory/r_bumper/4x2_stock.sii";
+        if (base == "renault.t")           return "/def/vehicle/truck/renault.t/accessory/r_bumper/standard.sii";
+        if (base == "volvo.fh16_2012")     return "/def/vehicle/truck/volvo.fh16_2012/accessory/r_bumper/stock.sii";
+        return "/def/vehicle/truck/scania.s_2016/accessory/r_bumper/duty_blk.sii";
+    }
+    if (contains(p, "/chassis/")) {
+        return "/def/vehicle/truck/" + base + "/chassis/4x2.sii";
+    }
+    if (contains(p, "/cabin/")) {
+        if (base == "daf.xf_euro6")        return "/def/vehicle/truck/daf.xf_euro6/cabin/space.sii";
+        if (base == "iveco.hiway")         return "/def/vehicle/truck/iveco.hiway/cabin/hiway_cab.sii";
+        if (base == "man.tgx")             return "/def/vehicle/truck/man.tgx/cabin/xl_cab.sii";
+        if (base == "mercedes.actros2014") return "/def/vehicle/truck/mercedes.actros2014/cabin/bigspace.sii";
+        if (base == "renault.t")           return "/def/vehicle/truck/renault.t/cabin/high_sleeper.sii";
+        if (base == "volvo.fh16_2012")     return "/def/vehicle/truck/volvo.fh16_2012/cabin/l2h1.sii";
+        return "/def/vehicle/truck/scania.s_2016/cabin/highline.sii";
+    }
+    if (contains(p, "/interior/")) {
+        if (base == "daf.xf_euro6")        return "/def/vehicle/truck/daf.xf_euro6/interior/excl_fl.sii";
+        if (base == "iveco.hiway")         return "/def/vehicle/truck/iveco.hiway/interior/standard.sii";
+        if (base == "man.tgx")             return "/def/vehicle/truck/man.tgx/interior/exclusive.sii";
+        if (base == "mercedes.actros2014") return "/def/vehicle/truck/mercedes.actros2014/interior/exclusive.sii";
+        if (base == "renault.t")           return "/def/vehicle/truck/renault.t/interior/antracite_24_high.sii";
+        if (base == "volvo.fh16_2012")     return "/def/vehicle/truck/volvo.fh16_2012/interior/exclusive.sii";
+        return "/def/vehicle/truck/scania.s_2016/interior/cab_s_high_black_dark.sii";
+    }
+    if (contains(p, "/engine/")) {
+        if (base == "daf.xf_euro6")        return "/def/vehicle/truck/daf.xf_euro6/engine/mx11_270.sii";
+        if (base == "iveco.hiway")         return "/def/vehicle/truck/iveco.hiway/engine/cursor11_420hp.sii";
+        if (base == "man.tgx")             return "/def/vehicle/truck/man.tgx/engine/d2066_235.sii";
+        if (base == "mercedes.actros2014") return "/def/vehicle/truck/mercedes.actros2014/engine/engine_1842.sii";
+        if (base == "renault.t")           return "/def/vehicle/truck/renault.t/engine/de13tc_440.sii";
+        if (base == "volvo.fh16_2012")     return "/def/vehicle/truck/volvo.fh16_2012/engine/d13c420.sii";
+        return "/def/vehicle/truck/scania.s_2016/engine/dc13_370.sii";
+    }
+    if (contains(p, "/transmission/")) {
+        if (base == "scania.s_2016" || base == "renault.t") {
+            return "/def/vehicle/truck/" + base + "/transmission/allison.sii";
+        }
+        return "/def/vehicle/truck/" + base + "/transmission/12_speed.sii";
+    }
+    if (contains(p, "/paint_job/")) {
+        return "/def/vehicle/truck/" + base + "/paint_job/color0.sii";
+    }
+    return "/def/vehicle/truck/" + base + "/chassis/4x2.sii";
+}
+
+/// Tier 2 Fallback: matches a DLC `trailer_def.<dlc>.*` token to the closest
+/// verified vanilla `def.scs` `trailer_def.scs.*` preserving `(chain_type, body_type, axles, length)`.
+inline std::string tier2_vanilla_trailer_def_match(const std::string& trailer_def_name,
+                                                   const std::string& hint_path = "") {
+    const std::string s = to_lower_ascii(trailer_def_name + " " + hint_path);
+
+    const bool is_hct     = contains(s, "hct");
+    const bool is_bdouble = !is_hct && (contains(s, "bdouble") || contains(s, "b_double"));
+    const bool is_double  = !is_hct && !is_bdouble && contains(s, "double");
+    const bool is_2axle   = !is_hct && !is_bdouble && !is_double &&
+                            (contains(s, "single_2") || contains(s, "_2."));
+
+    if (contains(s, "silo") || contains(s, "feldbinder") || contains(s, "kip")) {
+        if (is_hct)     return "trailer_def.scs.silo.hct_3_3_2.silo";
+        if (is_bdouble) return "trailer_def.scs.silo.bdouble_3_3.silo";
+        if (is_double)  return "trailer_def.scs.silo.double_3_2.silo";
+        return "trailer_def.scs.silo.single_3_10.silo";
+    }
+    if (contains(s, "foodtank") || contains(s, "food_tank") || contains(s, "food")) {
+        return is_2axle ? "trailer_def.scs.foodtank.single_2.chrome"
+                        : "trailer_def.scs.foodtank.single_3.chrome";
+    }
+    if (contains(s, "chemtank") || contains(s, "chem_tank") || contains(s, "chem")) {
+        return is_2axle ? "trailer_def.scs.chemtank.single_2.chrome"
+                        : "trailer_def.scs.chemtank.single_3.chrome";
+    }
+    if (contains(s, "gastank") || contains(s, "gas_tank") || contains(s, "lpg")) {
+        return is_2axle ? "trailer_def.scs.gastank.single_2.gastank"
+                        : "trailer_def.scs.gastank.single_3.gastank";
+    }
+    if (contains(s, "fueltank") || contains(s, "tank") || contains(s, "cistern")) {
+        return is_2axle ? "trailer_def.scs.fueltank.single_2.fueltank"
+                        : "trailer_def.scs.fueltank.single_3.fueltank";
+    }
+    if (contains(s, "lowloader") || contains(s, "lowboy") || contains(s, "oversize") || contains(s, "heavy")) {
+        return is_2axle ? "trailer_def.scs.lowloader.single_2_ln.long"
+                        : "trailer_def.scs.lowloader.single_3_ln.long";
+    }
+    if (contains(s, "lowbed")) {
+        return is_2axle ? "trailer_def.scs.lowbed.single_2s.short"
+                        : "trailer_def.scs.lowbed.single_3.short";
+    }
+    if (contains(s, "dumper") || contains(s, "tipper") || contains(s, "pto")) {
+        return is_2axle ? "trailer_def.scs.dumper.single_2.alu"
+                        : "trailer_def.scs.dumper.single_3.alu";
+    }
+    if (contains(s, "log") || contains(s, "timber") || contains(s, "forest")) {
+        if (is_hct)     return "trailer_def.scs.log.hct_3_2_3.steel";
+        if (is_bdouble) return "trailer_def.scs.log.bdouble_3_3.steel";
+        return "trailer_def.scs.log.single_3.steel";
+    }
+    if (contains(s, "livestock")) {
+        return "trailer_def.scs.livestock.single_3b.belly_pnt";
+    }
+    if (contains(s, "container") || contains(s, "gooseneck") || contains(s, "boxliner")) {
+        if (is_hct)     return "trailer_def.scs.flatbed.hct_3_2_3.container";
+        if (is_bdouble) return "trailer_def.scs.gooseneck.bdouble_2_2.container";
+        if (is_double)  return "trailer_def.scs.flatbed.double_3_1.container";
+        if (contains(s, "20")) return "trailer_def.scs.gooseneck.single_3_20.container";
+        return "trailer_def.scs.gooseneck.single_3_40.container";
+    }
+    if (contains(s, "flatbed") || contains(s, "platform") || contains(s, "plate") || contains(s, "brick")) {
+        if (is_hct)     return "trailer_def.scs.flatbed.hct_3_2_3.flatbed_s";
+        if (is_double)  return "trailer_def.scs.flatbed.double_3_1.flatbed_s";
+        return is_2axle ? "trailer_def.scs.flatbed.single_2.flatbed_s"
+                        : "trailer_def.scs.flatbed.single_3.flatbed_s";
+    }
+    if (contains(s, "reefer") || contains(s, "cool") || contains(s, "fridge") || contains(s, "refrigerated")) {
+        if (is_hct)     return "trailer_def.scs.box.hct_3_2_3.reefer";
+        if (is_bdouble) return "trailer_def.scs.box.bdouble_2_2.reefer";
+        if (is_double)  return "trailer_def.scs.box.double_3_1.reefer";
+        return "trailer_def.scs.box.single_3.reefer";
+    }
+    if (contains(s, "insulated")) {
+        if (is_hct)     return "trailer_def.scs.box.hct_3_2_3.insulated";
+        if (is_bdouble) return "trailer_def.scs.box.bdouble_2_2.insulated";
+        if (is_double)  return "trailer_def.scs.box.double_3_1.insulated";
+        return "trailer_def.scs.box.single_3.insulated";
+    }
+    if (contains(s, "dryvan") || contains(s, "dry_van") || contains(s, "dryliner") || contains(s, "box")) {
+        if (is_hct)     return "trailer_def.scs.box.hct_3_2_3.dryvan";
+        if (is_bdouble) return "trailer_def.scs.box.bdouble_2_2.dryvan";
+        if (is_double)  return "trailer_def.scs.box.double_3_1.dryvan";
+        return "trailer_def.scs.box.single_3.dryvan";
+    }
+    if (is_hct)     return "trailer_def.scs.box.hct_3_2_3.curtain";
+    if (is_bdouble) return "trailer_def.scs.box.bdouble_2_2.curtain";
+    if (is_double)  return "trailer_def.scs.box.double_3_1.curtain";
+    return "trailer_def.scs.box.single_3.curtain";
+}
+
+/// Tier 2 Fallback: vanilla `def.scs` trailer part path (mirrors SCS's own
+/// `/def/vehicle/trailer/fallback.sii` & `fallback_slave.sii`).
+inline std::string tier2_vanilla_trailer_part_fallback(const std::string& def_path,
+                                                       bool is_slave_trailer = false) {
+    const std::string p = to_lower_ascii(def_path);
+    if (contains(p, "paint_job")) {
+        return "/def/vehicle/trailer/scs_box/curtain_sider/company_paint_job/default.sii";
+    }
+    if (contains(p, "/t_wheel/") || contains(p, "/trailer_wheel/")) {
+        return tier1_vanilla_fallback(def_path);
+    }
+    if (contains(p, "/body/") || contains(p, "body.sii")) {
+        return "/def/vehicle/trailer_owned/scs.box/body/curtain_78.sii";
+    }
+    return is_slave_trailer
+        ? "/def/vehicle/trailer/scs_box/curtain_sider/chassis_ca.sii"
+        : "/def/vehicle/trailer/scs_box/curtain_sider/chassis.sii";
+}
+
+/// Tier 3 Fallback (ETS2 1.54+ decoupled Cargo DLC proxy):
+/// Substitutes a missing DLC cargo accessory/model with a verified vanilla
+/// `def.scs` cargo proxy of matching loading class & bounding volume so the
+/// trailer is never rendered empty with ghost collision.
+inline std::string tier3_vanilla_cargo_proxy(const std::string& cargo_path) {
+    const std::string p = to_lower_ascii(cargo_path);
+    const bool is_model_match = contains(p, "/model_");
+
+    if (contains(p, "20ft") || contains(p, "_20") || contains(p, "cont_20")) {
+        return is_model_match
+            ? "/def/vehicle/cargo/acetylene/model_area_20.sii"
+            : "/def/vehicle/cargo/acetylene/accessory_container_20.sii";
+    }
+    if (contains(p, "40ft") || contains(p, "_40") || contains(p, "cont_40") || contains(p, "container")) {
+        return is_model_match
+            ? "/def/vehicle/cargo/acetylene/model_area_40.sii"
+            : "/def/vehicle/cargo/acetylene/accessory_container_40.sii";
+    }
+    if (contains(p, "log") || contains(p, "timber") || contains(p, "forest") || contains(p, "wood")) {
+        return "/def/vehicle/cargo/logs/accessory_area_cylinder_12m.sii";
+    }
+    if (contains(p, "heavy") || contains(p, "oversize") || contains(p, "lowbed") ||
+        contains(p, "lowloader") || contains(p, "asph") || contains(p, "miller") ||
+        contains(p, "excav") || contains(p, "jcb") || contains(p, "bobcat") ||
+        contains(p, "volvo_c") || contains(p, "tractor") || contains(p, "dozer") ||
+        contains(p, "crane") || contains(p, "loader") || contains(p, "farm") ||
+        contains(p, "krone_agri") || contains(p, "locomotive") || contains(p, "transformer")) {
+        return "/def/vehicle/cargo/excavator/accessory_excavator.sii";
+    }
+    if (contains(p, "pipe") || contains(p, "tube") || contains(p, "beam") || contains(p, "steel")) {
+        return "/def/vehicle/cargo/iron_pipes/accessory_area_cylinder_10m.sii";
+    }
+    return "/def/vehicle/cargo/bricks/accessory_bricks.sii";
 }
 
 /// The kind of a definition - the stand-in pack holds one file per kind, so
 /// the engine always finds the block type it expects in the file it loads.
 enum class StandInKind {
     Chassis,    ///< accessory_chassis_data
+    Cabin,      ///< accessory_cabin_data
     Body,       ///< accessory_trailer_body_data
     Paint,      ///< accessory_paint_job_data
     Wheel,      ///< accessory_wheel_data
@@ -733,50 +1076,56 @@ inline StandInKind standin_kind_of(const std::string& definition_path) {
     const std::string path = to_lower_ascii(definition_path);
 
     // The wheel of a trailer lives outside the trailer folder.
-    if (path.find("/t_wheel/") != std::string::npos) return StandInKind::Wheel;
+    if (path.find("/t_wheel/") != std::string::npos ||
+        path.find("/trailer_wheel/") != std::string::npos) return StandInKind::Wheel;
     if (path.find("paint_job") != std::string::npos) return StandInKind::Paint;
     if (path.find("chassis") != std::string::npos) return StandInKind::Chassis;
+    if (path.find("/cabin/") != std::string::npos) return StandInKind::Cabin;
     if (path.find("/body") != std::string::npos) return StandInKind::Body;
     if (path.find("body/") != std::string::npos) return StandInKind::Body;
     return StandInKind::Unknown;
 }
 
 /// The stand-in definition path of a DLC family.
-///
-/// The stand-in pack of the mod (the launcher generates and installs it before
-/// the game starts) puts a definition under this path. When a remote vehicle
-/// uses a DLC that the local player does not own, the definition is rewritten
-/// to the stand-in - the vehicle then loads with the stand-in instead of
-/// crashing on the missing asset.
-///
-/// One file per kind: the engine resolves a path to the block TYPE it expects
-/// ("accessory_chassis_data", "accessory_trailer_body_data", ...), so every
-/// file holds exactly one block of that type.
-///
-/// The path is only a NAME: whether the pack is really installed is decided by
-/// the caller (the file has to exist in the game's mod folder).
 inline std::string standin_path_of(const std::string& definition_path) {
     if (definition_path.empty()) return std::string();
-    const std::string family = dlc_family_of(definition_path);
+    std::string family = dlc_family_of(definition_path);
     if (family.empty()) return std::string();
+    // Normalise dot-qualified truck families (`daf.2021` -> `daf_2021`) for file names.
+    for (char& c : family) {
+        if (c == '.') c = '_';
+    }
 
     const StandInKind kind = standin_kind_of(definition_path);
+    const std::string lower = to_lower_ascii(definition_path);
+    const bool is_truck = lower.find("/def/vehicle/truck/") != std::string::npos;
+    const bool is_trailer = kind == StandInKind::Wheel ||
+                            lower.find("/def/vehicle/trailer/") != std::string::npos ||
+                            lower.find("/def/vehicle/trailer_owned/") != std::string::npos;
+
+    if (is_truck) {
+        const char* suffix = nullptr;
+        switch (kind) {
+            case StandInKind::Chassis: suffix = "_chassis"; break;
+            case StandInKind::Cabin:   suffix = "_cab";     break;
+            case StandInKind::Paint:   suffix = "_paint";   break;
+            default: break;
+        }
+        if (!suffix) return std::string();
+        return "/def/vehicle/truck/trump_standin_" + family + suffix + ".sii";
+    }
+
+    if (!is_trailer) return std::string();
+
     const char* suffix = nullptr;
     switch (kind) {
         case StandInKind::Chassis: suffix = "_chassis"; break;
         case StandInKind::Body:    suffix = "_body";    break;
         case StandInKind::Paint:   suffix = "_paint";   break;
         case StandInKind::Wheel:   suffix = "_wheel";   break;
-        case StandInKind::Unknown: break;
+        default: break;
     }
     if (suffix == nullptr) return std::string();
-
-    // The wheel of a trailer lives outside the trailer folder, every other
-    // part of a trailer belongs to the trailer itself.
-    const std::string lower = to_lower_ascii(definition_path);
-    const bool is_trailer = kind == StandInKind::Wheel ||
-                            lower.find("/def/vehicle/trailer/") != std::string::npos;
-    if (!is_trailer) return std::string();
 
     return "/def/vehicle/trailer/trump_standin_" + family + suffix + ".sii";
 }

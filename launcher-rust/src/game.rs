@@ -263,31 +263,38 @@ fn game_profile_dir(game_type: &str, target_exe: &Path) -> Option<PathBuf> {
 /// Builds the configuration lines that apply the server-authoritative environment.
 ///
 /// Only CONFIGURATION VARIABLES can be written to the game's config files. The game
-/// executes `uset` lines from `config.cfg` (see `exec /home/config.cfg` in game.log.txt);
+/// executes `uset` lines from `config.cfg` (global) and `config_local.cfg` (profile);
 /// console COMMANDS such as `g_set_time` or `g_set_weather` are NOT executed from there,
 /// they need the running game - the in-game client applies them through the game's own
 /// console command dispatcher.
 ///
-///  * `g_bad_weather_factor <0..1>` - the real rain-probability cvar. `g_rain_prob` does
-///    not exist in ETS2/ATS (verified against the game binary: the string does not exist,
-///    `g_bad_weather_factor` does), so it must not be used here.
-///  * `g_traffic <0..10>` - native AI traffic intensity. The server drives its own
-///    authoritative AI traffic, so native traffic is disabled to avoid double traffic.
+/// Binary-verified ETS2 1.62.3.3s cvar scopes (`+0xA4` in cvar node):
+///  * PROFILE (`config_local.cfg`, scope=2):
+///    - `g_bad_weather_factor` — strictly binary `"0.0"` (dry) / `"1.0"` (rain) to eliminate
+///      Prism3D's local rain-duration RNG while keeping `g_set_weather` locked.
+///    - `g_time_zones "0"` — disables regional UTC offsets across Europe/USA so every player
+///      shares one canonical server clock.
+///    - `g_road_events "0.0"` — disables local random road events (replaced by server DOS).
+///    - `g_detours "0.0"` — disables local random highway detours.
+///  * GLOBAL (`config.cfg`, scope=0):
+///    - `g_traffic` — native AI traffic intensity.
 fn build_env_cfg_content(info: &crate::server::WorldStateInfo) -> String {
     // Server weather is dry (Clear/Cloudy) -> 0, wet (Rain/Storm) -> 1
-    let weather_index = if info.weather_id >= 2 { 1 } else { 0 };
+    let weather_index = if info.weather_id >= 2 || info.rain_intensity >= 0.35 { 1 } else { 0 };
 
-    // Rain probability cvar. `g_set_weather` only has an effect when this value is above
-    // 0.00, so a dry world keeps it at 0.00 and a wet world mirrors the server intensity.
-    let rain = info.rain_intensity.clamp(0.0, 1.0);
-    let bad_weather_factor = if weather_index == 1 { rain.max(0.01) } else { 0.0 };
+    // Strictly binary (0.0 or 1.0): intermediate values let Prism3D roll local rain RNG,
+    // while 0.0 during rain immediately reverts `g_set_weather 1` back to dry.
+    let bad_weather_factor = if weather_index == 1 { 1.0 } else { 0.0 };
 
     // The server renders its own authoritative AI traffic, so native ETS2 traffic is off.
     let traffic = if info.ai_traffic_enabled { 0.0 } else { 1.0 };
 
     format!(
         "{ENV_MARKER}\n\
-uset g_bad_weather_factor \"{:.2}\"\n\
+uset g_bad_weather_factor \"{:.1}\"\n\
+uset g_time_zones \"0\"\n\
+uset g_road_events \"0.0\"\n\
+uset g_detours \"0.0\"\n\
 uset g_traffic \"{:.1}\"\n",
         bad_weather_factor, traffic
     )
@@ -332,29 +339,25 @@ fn ensure_console_enabled(profile_dir: &Path) {
 /// `g_bad_weather_factor` is a PROFILE-scoped cvar (it is not present in the global
 /// config.cfg - the game loads it from the profile's `config_local.cfg` instead), so it has to
 /// be written to the profile config to take effect.
+fn is_owned_env_line(line: &str) -> bool {
+    line.starts_with("g_set_time ")
+        || line.starts_with("g_set_weather ")
+        || line.starts_with("uset g_bad_weather_factor ")
+        || line.starts_with("uset g_time_zones ")
+        || line.starts_with("uset g_road_events ")
+        || line.starts_with("uset g_detours ")
+        || line.starts_with("uset g_traffic ")
+}
+
 fn append_env_to_config_file(cfg_path: &Path, env_content: &str) -> bool {
     let existing = fs::read_to_string(cfg_path).unwrap_or_default();
 
-    // Strip the block we appended on a previous launch so the file never grows unbounded.
-    // The block is exactly the marker line plus the command lines that follow it, so the
-    // removal is bounded and can never touch the player's own `uset` lines.
+    // Strip any previously written marker + owned cvar lines (even if Prism3D stripped
+    // the comment marker on exit), keeping every player-owned `uset` line intact.
     let mut kept: Vec<&str> = Vec::new();
-    let mut skipping = false;
     for line in existing.lines() {
-        if line.trim() == ENV_MARKER {
-            skipping = true;
+        if line.trim() == ENV_MARKER || is_owned_env_line(line) {
             continue;
-        }
-        if skipping {
-            // The block ends at the first line that is not one of our commands.
-            if line.starts_with("g_set_time ")
-                || line.starts_with("g_set_weather ")
-                || line.starts_with("uset g_bad_weather_factor ")
-                || line.starts_with("uset g_traffic ")
-            {
-                continue;
-            }
-            skipping = false;
         }
         kept.push(line);
     }
@@ -364,20 +367,38 @@ fn append_env_to_config_file(cfg_path: &Path, env_content: &str) -> bool {
         updated.push_str(line);
         updated.push('\n');
     }
-    // `env_content` already starts with the marker line.
+    if !env_content.starts_with(ENV_MARKER) {
+        updated.push_str(ENV_MARKER);
+        updated.push('\n');
+    }
     updated.push_str(env_content);
 
     fs::write(cfg_path, updated.as_bytes()).is_ok()
 }
 
 /// Splits the environment block into the part that is valid for the global `config.cfg` and
-/// the part that contains profile-scoped cvars and therefore belongs into the profile's
+/// the part that contains profile-scoped (`+0xA4 == 2`) cvars belonging in the profile's
 /// `config_local.cfg`.
 fn split_env_content(env_content: &str) -> (String, String) {
     let mut global = String::new();
     let mut profile = String::new();
+    let mut has_profile_lines = false;
     for line in env_content.lines() {
-        if line.starts_with("uset g_bad_weather_factor ") {
+        if line.trim() == ENV_MARKER {
+            global.push_str(line);
+            global.push('\n');
+            continue;
+        }
+        if line.starts_with("uset g_bad_weather_factor ")
+            || line.starts_with("uset g_time_zones ")
+            || line.starts_with("uset g_road_events ")
+            || line.starts_with("uset g_detours ")
+        {
+            if !has_profile_lines {
+                profile.push_str(ENV_MARKER);
+                profile.push('\n');
+                has_profile_lines = true;
+            }
             profile.push_str(line);
             profile.push('\n');
         } else {
@@ -1098,7 +1119,10 @@ mod tests {
         let content = build_env_cfg_content(&info);
         let expected = format!(
             "{ENV_MARKER}\n\
-uset g_bad_weather_factor \"0.75\"\n\
+uset g_bad_weather_factor \"1.0\"\n\
+uset g_time_zones \"0\"\n\
+uset g_road_events \"0.0\"\n\
+uset g_detours \"0.0\"\n\
 uset g_traffic \"0.0\"\n"
         );
         assert_eq!(content, expected);
@@ -1122,11 +1146,14 @@ uset g_traffic \"0.0\"\n"
             ai_traffic_enabled: false,
         };
         let content = build_env_cfg_content(&dry);
-        assert!(content.contains("uset g_bad_weather_factor \"0.00\"\n"));
+        assert!(content.contains("uset g_bad_weather_factor \"0.0\"\n"));
+        assert!(content.contains("uset g_time_zones \"0\"\n"));
+        assert!(content.contains("uset g_road_events \"0.0\"\n"));
+        assert!(content.contains("uset g_detours \"0.0\"\n"));
         // Server AI traffic is disabled -> native ETS2 traffic stays at its normal level.
         assert!(content.contains("uset g_traffic \"1.0\"\n"));
 
-        // Rain intensity is clamped into 0..1
+        // Rain intensity above threshold maps strictly to binary 1.0 (no intermediate RNG)
         let clamped = crate::server::WorldStateInfo {
             game_time_minutes: 0,
             weather_id: 3,
@@ -1135,7 +1162,7 @@ uset g_traffic \"0.0\"\n"
             temperature_c: 0,
             ai_traffic_enabled: true,
         };
-        assert!(build_env_cfg_content(&clamped).contains("uset g_bad_weather_factor \"1.00\"\n"));
+        assert!(build_env_cfg_content(&clamped).contains("uset g_bad_weather_factor \"1.0\"\n"));
     }
 
     #[test]
@@ -1186,10 +1213,16 @@ uset g_traffic \"0.0\"\n"
         // The native traffic intensity is a global cvar -> global config.cfg.
         assert!(global.contains("uset g_traffic \"0.0\""));
 
-        // The rain probability is profile-scoped -> profile config_local.cfg.
-        assert!(profile.contains("uset g_bad_weather_factor \"0.75\""));
+        // Profile-scoped (+0xA4 == 2) cvars -> profile config_local.cfg.
+        assert!(profile.contains("uset g_bad_weather_factor \"1.0\""));
+        assert!(profile.contains("uset g_time_zones \"0\""));
+        assert!(profile.contains("uset g_road_events \"0.0\""));
+        assert!(profile.contains("uset g_detours \"0.0\""));
         assert!(!profile.contains("uset g_traffic"));
         assert!(!global.contains("g_bad_weather_factor"));
+        assert!(!global.contains("g_time_zones"));
+        assert!(!global.contains("g_road_events"));
+        assert!(!global.contains("g_detours"));
     }
 
     #[test]
@@ -1313,8 +1346,16 @@ uset g_traffic \"0.0\"\n"
         let found = find_profile_local_cfg(&dir).expect("profile config must be found");
         assert!(append_env_to_config_file(&found, &profile_content));
         let profile_text = fs::read_to_string(&found).unwrap();
-        assert!(profile_text.contains("uset g_bad_weather_factor \"0.75\""));
+        assert!(profile_text.contains("uset g_bad_weather_factor \"1.0\""));
+        assert!(profile_text.contains("uset g_time_zones \"0\""));
+        assert!(profile_text.contains("uset g_road_events \"0.0\""));
+        assert!(profile_text.contains("uset g_detours \"0.0\""));
         assert!(profile_text.contains("# prism3d variable config data"));
+
+        // Re-applying profile config must stay idempotent too.
+        assert!(append_env_to_config_file(&found, &profile_content));
+        let profile_text_2 = fs::read_to_string(&found).unwrap();
+        assert_eq!(profile_text, profile_text_2);
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -3,6 +3,7 @@
 #include "cheat_command.hpp"
 #include "sii_sanitize.hpp"
 #include "vehicle_appearance.hpp"
+#include "dlc_fallback.hpp"
 #include "actor_probe.hpp"
 #include "loaded_module.hpp"
 
@@ -225,10 +226,28 @@ std::string get_game_root() {
     char path[MAX_PATH] = { 0 };
     if (!GetModuleFileNameA(game, path, MAX_PATH)) return cached;
 
-    std::string full(path);
-    size_t slash = full.find_last_of("\\/");
-    if (slash == std::string::npos) return cached;
-    cached = full.substr(0, slash);
+    // `eurotrucks2.exe` / `amtrucks.exe` lives in `<game_root>\bin\win_x64\`.
+    // Walk up up to 3 parent directories until we find the folder holding
+    // `def.scs` / `base.scs`, so `is_part_available()` and `stage_definition_file()`
+    // resolve `<game_root>` rather than `<game_root>\bin\win_x64`.
+    std::filesystem::path dir = std::filesystem::path(path).parent_path();
+    std::filesystem::path fallback_dir = dir;
+    for (int depth = 0; depth < 3 && !dir.empty(); ++depth) {
+        std::error_code ec;
+        if (std::filesystem::exists(dir / "def.scs", ec) ||
+            std::filesystem::exists(dir / "base.scs", ec)) {
+            cached = dir.string();
+            return cached;
+        }
+        const std::string leaf = ToLower(dir.filename().string());
+        if (leaf == "win_x64" || leaf == "win_x86" || leaf == "bin") {
+            dir = dir.parent_path();
+            fallback_dir = dir;
+        } else {
+            break;
+        }
+    }
+    cached = fallback_dir.string();
     return cached;
 }
 
@@ -604,9 +623,20 @@ VehicleCustomizationInfo VehicleCustomizationSync::filter_unavailable_parts(cons
     for (const auto& part : result.parts) {
         if (is_part_available(part)) {
             kept.push_back(part);
+            continue;
         }
-        // Unknown parts are skipped one by one - the vehicle and all other
-        // accessories keep loading in their original shape.
+        // 4-Tier Fallback: NEVER drop Tier 1 safety-critical parts (chassis, cabin,
+        // headlights, rear bumper/lights, wheels, paint, powertrain), Tier 2 trailers,
+        // or Tier 3 1.54+ cargo models — substitute verified vanilla defaults instead.
+        // Only Tier 4 cosmetics are omitted when the local client lacks the DLC.
+        const vrm::PartFallbackTier tier = vrm::classify_part_tier(part);
+        if (tier == vrm::PartFallbackTier::Tier1SafetyCritical) {
+            kept.push_back(vrm::tier1_vanilla_fallback(part, info.truck_model));
+        } else if (tier == vrm::PartFallbackTier::Tier2Trailer) {
+            kept.push_back(vrm::tier2_vanilla_trailer_part_fallback(part, false));
+        } else if (tier == vrm::PartFallbackTier::Tier3Cargo) {
+            kept.push_back(vrm::tier3_vanilla_cargo_proxy(part));
+        }
     }
     result.parts.swap(kept);
     return result;
@@ -887,100 +917,66 @@ bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t
     if (definition.empty()) return false;
 
     const bool is_trailer = (stream_id == VEHICLE_DEFINITION_STREAM_TRAILER);
+    const std::string block_name = std::string("trump_") + std::to_string(player_id) +
+                                   (is_trailer ? "_trailer" : "_truck");
 
-    // The definition arrived over the network and the ENGINE will parse it,
-    // so it is treated as untrusted input: it is sanitised before it is
-    // written anywhere.
-    std::string block_name = std::string("trump_") + std::to_string(player_id) +
-                             (is_trailer ? "_trailer" : "_truck");
-    SiiDefinition clean = sanitize_sii_definition(definition, block_name);
-    if (!clean.ok) {
+    // ── 4-Tier DLC Fallback Pipeline ──────────────────────────────────────
+    // Sanitises multi-block SII exports (keeping vehicle, trailer, accessories,
+    // wheels, paint, cargo, and slave_trailer chains), then applies:
+    //   Tier 1 (safety-critical): never deleted -> vanilla def.scs defaults
+    //   Tier 2 (trailers & slave_trailer): matched vanilla trailer_def.scs.*
+    //   Tier 3 (1.54+ Cargo DLC): vanilla cargo proxy (prevents ghost cargo)
+    //   Tier 4 (cosmetics): strip addon blocks + re-index accessories[] +
+    //           compact paired slot_name[] / slot_hookup[] arrays.
+    const bool standin_installed = IsStandinPackInstalled();
+    auto path_avail = [](const std::string& p) -> bool {
+        return VehicleCustomizationSync::is_part_available(p);
+    };
+    auto hookup_avail = [](const std::string& hookup_token) -> bool {
+        if (hookup_token.empty()) return false;
+        const std::string probe = "/def/vehicle/addon_hookups/" + hookup_token + "/";
+        const std::string fam = vrm::dlc_family_of(probe);
+        if (fam.empty()) return true;
+        return VehicleCustomizationSync::is_part_available(probe);
+    };
+
+    const FourTierResolveResult resolved = resolve_sii_4tier(
+        definition, block_name, path_avail, hookup_avail, standin_installed);
+    if (!resolved.ok) {
         LogCustomization("Rejected the definition of player #" + std::to_string(player_id) +
-                         ": " + clean.reason);
+                         ": " + resolved.error);
         return false;
     }
 
-    // ── The stand-in substitution ────────────────────────────────────────
-    // A part of a DLC that the local player does not own is replaced by the
-    // stand-in of the mod (the launcher installs it automatically). This is
-    // the ATS approach: everybody sees the vehicle, nobody can use the DLC.
-    //
-    // The block name of the definition IS the vehicle path the engine loads,
-    // so it is the important one - the paths inside the block are the
-    // accessories.
-    {
-        std::string text = clean.text;
-
-        // The physical definition of the vehicle. A DLC names it by a BLOCK
-        // NAME ("trailer_def.krone.dryliner.single_3.dryvan"), not by a path -
-        // and that block lives inside the DLC as well. Without the stand-in the
-        // engine does not find the physical definition of the trailer at all,
-        // so the name is replaced by the stand-in of the family.
-        {
-            const size_t key = text.find("trailer_definition:");
-            if (key != std::string::npos) {
-                size_t value = key + strlen("trailer_definition:");
-                while (value < text.size() && (text[value] == ' ' || text[value] == '\t')) ++value;
-                size_t end = value;
-                while (end < text.size() && text[end] != '\n' && text[end] != '\r' &&
-                       text[end] != ' ' && text[end] != '\t') {
-                    ++end;
-                }
-                const std::string original = text.substr(value, end - value);
-                const std::string standin = vrm::standin_definition_name_of(original);
-                if (!standin.empty()) {
-                    text.replace(value, end - value, standin);
-                }
-            }
-        }
-
-        // The vehicle path of the block itself. In the SII syntax the block
-        // name is a bare token, not a quoted string.
-        if (!clean.block_name.empty() && !is_part_available(clean.block_name)) {
-            const std::string standin = vrm::standin_path_of(clean.block_name);
-            if (!standin.empty()) {
-                const size_t at = text.find(clean.block_name);
-                if (at != std::string::npos) {
-                    text.replace(at, clean.block_name.size(), standin);
-                }
-            }
-        }
-
-        // The accessory paths inside the block. Every kind has its own file in
-        // the stand-in pack, so the engine finds the block type it expects.
-        const std::vector<std::string> paths = collect_definition_paths(text);
-        for (const std::string& path : paths) {
-            if (is_part_available(path)) continue;
-            const std::string standin = vrm::standin_path_of(path);
-            if (standin.empty()) continue;
-            const std::string quoted = "\"" + path + "\"";
-            const std::string quoted_standin = "\"" + standin + "\"";
-            const size_t at = text.find(quoted);
-            if (at == std::string::npos) continue;
-            text.replace(at, quoted.size(), quoted_standin);
-        }
-
-        const SiiDefinition rewritten = sanitize_sii_definition(text, block_name);
-        if (rewritten.ok) {
-            clean = rewritten;
-        }
+    const SiiDefinition& clean = resolved.definition;
+    if (resolved.stats.tier1_substituted > 0 || resolved.stats.tier2_substituted > 0 ||
+        resolved.stats.tier3_substituted > 0 || resolved.stats.tier4_blocks_stripped > 0 ||
+        resolved.stats.tier4_hookups_pruned > 0) {
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+                 "4-Tier DLC fallback for player #%u: T1=%zu T2=%zu T3=%zu T4_strip=%zu "
+                 "T4_hookups=%zu slaves=%zu standin=%d",
+                 player_id,
+                 resolved.stats.tier1_substituted,
+                 resolved.stats.tier2_substituted,
+                 resolved.stats.tier3_substituted,
+                 resolved.stats.tier4_blocks_stripped,
+                 resolved.stats.tier4_hookups_pruned,
+                 resolved.stats.slave_trailers_preserved,
+                 resolved.stats.used_standin_pack ? 1 : 0);
+        LogCustomization(buf);
     }
 
-    // ── The crash guard ──────────────────────────────────────────────────
-    // The definition names the assets the game has to load. If one of them is
-    // not installed locally, the game CRASHES when it loads the definition -
-    // that is what happens on a client that does not own the DLC of the other
-    // driver. The definition is therefore only handed to the engine when every
-    // asset it needs is really there (the stand-in pack of the DLC counts as
-    // being there). The mod's own renderer draws the vehicle in every case.
+    // ── Final Crash Guard ────────────────────────────────────────────────
+    // After 4-tier substitution/stripping, verify every remaining `/def/...`
+    // path is locally loadable before handing the file to the engine.
     {
-        // The vehicle path of the block is the important one: it is the model
-        // the engine loads.
         bool uses_standin = false;
         if (!clean.block_name.empty()) {
-            if (clean.block_name.find("/trump_standin_") != std::string::npos) {
+            if (vrm::is_standin_path(clean.block_name)) {
                 uses_standin = true;
-            } else if (!is_part_available(clean.block_name)) {
+            } else if (clean.block_name.compare(0, 5, "/def/") == 0 &&
+                       !is_part_available(clean.block_name)) {
                 LogCustomization("The definition of player #" + std::to_string(player_id) +
                                  " was NOT staged: '" + clean.block_name + "' is not installed "
                                  "locally (the engine would crash on it).");
@@ -989,9 +985,9 @@ bool VehicleCustomizationSync::stage_definition_file(uint32_t player_id, uint8_t
         }
         const std::vector<std::string> paths = collect_definition_paths(clean.text);
         for (const std::string& path : paths) {
-            if (path.find("/trump_standin_") != std::string::npos) uses_standin = true;
+            if (vrm::is_standin_path(path)) uses_standin = true;
         }
-        if (uses_standin && !IsStandinPackInstalled()) {
+        if (uses_standin && !standin_installed) {
             LogCustomization("The definition of player #" + std::to_string(player_id) +
                              " was NOT staged: the stand-in pack is not installed.");
             return false;

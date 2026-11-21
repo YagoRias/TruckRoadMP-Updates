@@ -21,7 +21,8 @@ static const char* kEnvMarker = "# TruckRoadMP server-authoritative environment 
 // content as well - that keeps the file idempotent.
 static const char* const kOwnedConfigLines[] = {
     "g_set_time ", "g_set_weather ",
-    "uset g_bad_weather_factor ", "uset g_road_events ", "uset g_detours ",
+    "uset g_bad_weather_factor ", "uset g_time_zones ",
+    "uset g_road_events ", "uset g_detours ",
     "uset g_traffic ", "uset g_truck_speed_limit ", "uset g_use_speed_limiter ",
     "uset g_hud_speed_limit "
 };
@@ -541,69 +542,118 @@ bool SiiInjector::quickload_repair() {    char user_profile[MAX_PATH] = { 0 };
     return repaired;
 }
 
-void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {    std::lock_guard<std::mutex> lock(m_clock_mutex);
+void SiiInjector::report_local_clock(uint32_t hours, uint32_t minutes) {
+    std::lock_guard<std::mutex> lock(m_clock_mutex);
     m_local_hours = hours % 24;
     m_local_minutes = minutes % 60;
     m_local_time_valid = true;
 }
 
+void SiiInjector::on_enter_drive_session() {
+    std::lock_guard<std::mutex> lock(m_clock_mutex);
+    m_initial_env_applied_in_world = false;
+    m_last_live_prism_weather = -1;
+    m_last_live_time_minutes = 0xFFFFFFFFu;
+    m_last_time_cmd_tp = std::chrono::steady_clock::time_point{};
+    m_last_weather_cmd_tp = std::chrono::steady_clock::time_point{};
+}
+
 void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_scale, uint8_t weather_id,
                                          float rain_intensity, float fog_intensity, int8_t temperature_c, bool ai_traffic_enabled) {
-    uint32_t hours = (game_time_minutes / 60) % 24;
-    uint32_t mins = game_time_minutes % 60;
+    const uint32_t hours = (game_time_minutes / 60u) % 24u;
+    const uint32_t mins = game_time_minutes % 60u;
+    const uint32_t server_tod = hours * 60u + mins;
 
-    int prism_weather = (weather_id >= 2 || rain_intensity >= 0.35f) ? 1 : 0;
-    float rain = (std::max)(0.0f, (std::min)(1.0f, rain_intensity));
-    // `g_set_weather` only has an effect while the rain probability is above 0.
-    float bad_weather_factor = (prism_weather == 1) ? (std::max)(0.01f, rain) : 0.0f;
+    const int prism_weather = server_to_prism_weather(weather_id, rain_intensity);
+    // Binary factor (0.0 or 1.0): intermediate values let Prism3D roll local rain RNG,
+    // while 0.0 during rain immediately reverts `g_set_weather 1` back to dry.
+    const float bad_weather_factor = binary_bad_weather_factor(weather_id, rain_intensity);
 
     // 1. Queue the environment for the RUNNING game through its own console.
     //
-    // `g_set_time` and `g_set_weather` are console COMMANDS, not configuration variables.
-    // config.cfg only ever executes `uset` lines, so the environment cannot be applied
-    // through a config file - the game's console command dispatcher has to be called from
-    // inside the process.
-    //
-    // This function runs on the NETWORK thread, and the game's console engine is not thread
-    // safe - calling it here crashes the game with an ACCESS_VIOLATION. The commands are
-    // therefore only QUEUED here; the DX11 Present hook drains the queue on the game's
-    // main/render thread, which is the only thread the console engine may be called from.
-    //
-    // The clock is only advanced, never rewound, so the command is only issued when the
-    // local clock actually differs from the server clock.
+    //    Only enqueue live `g_set_time` / `g_set_weather` once the driving world and its
+    //    weather controller are loaded. Never mark initial world sync complete while still
+    //    in the main menu, so the very first world packet after clicking Drive applies cleanly.
     {
         ConsoleCommand& console = ConsoleCommand::get();
+        if (console.is_world_ready_for_env()) {
+            uint32_t world_tod = 0;
+            bool weather_transition_active = false;
+            const bool have_world_ctrl =
+                console.read_world_clock_and_weather(world_tod, weather_transition_active);
 
-        static uint32_t s_last_enqueued_minutes = 0xFFFFFFFF;
-        static auto s_last_time_enqueue_tp = std::chrono::steady_clock::time_point{};
-        auto now_tp = std::chrono::steady_clock::now();
+            const auto now_tp = std::chrono::steady_clock::now();
+            bool issue_time = false;
+            bool issue_weather = false;
+            bool use_forced_weather = false;
 
-        bool time_differs = true;
-        {
-            std::lock_guard<std::mutex> lock(m_clock_mutex);
-            if (m_local_time_valid) {
-                uint32_t local_total = (m_local_hours * 60 + m_local_minutes) % 1440;
-                uint32_t server_total = (hours * 60 + mins) % 1440;
-                uint32_t diff = (server_total + 1440 - local_total) % 1440;
-                time_differs = (diff > 1 && diff < 1439);
+            {
+                std::lock_guard<std::mutex> lock(m_clock_mutex);
+
+                bool local_valid = false;
+                uint32_t local_tod = 0;
+                if (m_local_time_valid) {
+                    local_valid = true;
+                    local_tod = (m_local_hours * 60u + m_local_minutes) % 1440u;
+                } else if (have_world_ctrl) {
+                    local_valid = true;
+                    local_tod = world_tod % 1440u;
+                }
+
+                const int64_t time_elapsed_ms = (m_last_time_cmd_tp.time_since_epoch().count() == 0)
+                    ? 100000
+                    : std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - m_last_time_cmd_tp).count();
+
+                // Guard against ETS2's forward-only `g_set_time` +24h jump.
+                if (should_issue_forward_time_sync(local_valid, local_tod, server_tod,
+                                                   m_initial_env_applied_in_world)) {
+                    if ((server_tod != m_last_live_time_minutes || !m_initial_env_applied_in_world) &&
+                        time_elapsed_ms >= 3000) {
+                        issue_time = true;
+                        m_last_live_time_minutes = server_tod;
+                        m_last_time_cmd_tp = now_tp;
+                    }
+                }
+
+                const int64_t weather_elapsed_ms = (m_last_weather_cmd_tp.time_since_epoch().count() == 0)
+                    ? 100000
+                    : std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - m_last_weather_cmd_tp).count();
+
+                const bool weather_changed = (prism_weather != m_last_live_prism_weather);
+                if (!m_initial_env_applied_in_world ||
+                    (weather_changed && !weather_transition_active && weather_elapsed_ms >= 15000)) {
+                    issue_weather = true;
+                    use_forced_weather = !m_initial_env_applied_in_world;
+                    m_last_live_prism_weather = prism_weather;
+                    m_last_weather_cmd_tp = now_tp;
+                }
+
+                m_initial_env_applied_in_world = true;
             }
-        }
 
-        int64_t elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - s_last_time_enqueue_tp).count();
-        if (time_differs && (game_time_minutes != s_last_enqueued_minutes) && (elapsed_ms >= 3000)) {
-            s_last_enqueued_minutes = game_time_minutes;
-            s_last_time_enqueue_tp = now_tp;
+            if (issue_time) {
+                // Third argument `0` preserves ambient traffic while adjusting the clock.
+                char cmd[64];
+                snprintf(cmd, sizeof(cmd), "g_set_time %u %u 0", hours, mins);
+                console.enqueue(cmd);
+            }
 
-            char cmd[64];
-            snprintf(cmd, sizeof(cmd), "g_set_time %u %u", hours, mins);
-            console.enqueue(cmd);
-        }
+            if (issue_weather) {
+                // Lock binary `g_bad_weather_factor` BEFORE invoking `g_set_weather` so
+                // Prism3D neither immediately reverts rain to dry (when 0.0) nor rolls
+                // random local rain durations (when fractional).
+                char factor_cmd[64];
+                snprintf(factor_cmd, sizeof(factor_cmd), "uset g_bad_weather_factor \"%.1f\"",
+                         bad_weather_factor);
+                console.enqueue(factor_cmd);
 
-        if (weather_id != m_last_synced_weather_id) {
-            m_last_synced_weather_id = weather_id;
-            char cmd[64];
-            snprintf(cmd, sizeof(cmd), "g_set_weather %d", prism_weather);
-            console.enqueue(cmd);
+                // Initial world entry uses `f` (immediate match); live transitions use `i`
+                // (smooth sky/rain interpolation).
+                char weather_cmd[64];
+                snprintf(weather_cmd, sizeof(weather_cmd), "g_set_weather %d %c",
+                         prism_weather, use_forced_weather ? 'f' : 'i');
+                console.enqueue(weather_cmd);
+            }
         }
     }
 
@@ -629,62 +679,45 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
             wdata->ai_traffic_enabled = ai_traffic_enabled ? 1 : 0;
 
             snprintf(wdata->cvar_commands, sizeof(wdata->cvar_commands),
-                     "g_set_time %u %u; g_set_weather %d f; uset g_bad_weather_factor \"%.2f\"; uset g_road_events \"0.0\"; uset g_detours \"0.0\";",
-                     hours, mins, prism_weather, bad_weather_factor);
+                     "uset g_time_zones \"0\"; uset g_bad_weather_factor \"%.1f\"; g_set_time %u %u 0; g_set_weather %d i; uset g_road_events \"0.0\"; uset g_detours \"0.0\";",
+                     bad_weather_factor, hours, mins, prism_weather);
             UnmapViewOfFile(wdata);
         }
     }
 
     // 3. Persist the environment in the config files as well, so a session that starts
-    //    before the first world-state packet already uses the server's rain and traffic
-    //    setting.
+    //    before the first world-state packet already uses the server's deterministic cvars.
     //
-    // The game executes the profile `config.cfg` at startup (`exec /home/config.cfg`, visible
-    // in game.log.txt) and rewrites it when it exits, dropping every line that is not a `uset`
-    // line. Therefore only `uset` lines are written here - console commands such as
-    // `g_set_time` / `g_set_weather` cannot be applied that way and are issued live in step 1.
-    //
-    // The previous implementation wrote a separate `truckroad_env_sync.cfg` file that NOTHING
-    // in the game ever reads - the environment was therefore never applied at all.
-    //
-    // `g_rain_prob` does not exist in ETS2/ATS (verified against the game binary: the string
-    // is absent, `g_bad_weather_factor` is present). The correct rain cvar is
-    // `g_bad_weather_factor`, and `g_set_weather` only has an effect while it is above 0.
-    if (weather_id == m_last_synced_weather_id && hours == m_last_synced_hour) {
+    //    Binary-verified ETS2 1.62.3.3s cvar scopes (`+0xA4`):
+    //      * GLOBAL  (`config.cfg`,       scope=0): g_truck_speed_limit, g_use_speed_limiter, g_hud_speed_limit
+    //      * PROFILE (`config_local.cfg`, scope=2): g_bad_weather_factor, g_time_zones, g_road_events, g_detours
+    if (weather_id == m_last_persisted_weather_id && hours == m_last_persisted_hour) {
         return;
     }
-    m_last_synced_weather_id = weather_id;
-    m_last_synced_hour = hours;
+    m_last_persisted_weather_id = weather_id;
+    m_last_persisted_hour = hours;
 
-    // `g_bad_weather_factor` is PROFILE-scoped (it is absent from the global config.cfg and
-    // the game loads it from the profile's `config_local.cfg`), while `g_traffic` is global.
     char user_profile[MAX_PATH] = { 0 };
     if (GetEnvironmentVariableA("USERPROFILE", user_profile, sizeof(user_profile)) > 0) {
-        // ETS2 and ATS use different profile folder names; detect the one that actually exists.
         const char* candidates[] = { "\\Documents\\Euro Truck Simulator 2", "\\Documents\\American Truck Simulator" };
         for (const char* rel : candidates) {
             std::string profile_dir = std::string(user_profile) + rel;
             if (!std::filesystem::exists(profile_dir)) continue;
 
-            // The AI traffic is rendered by the game itself, so the native traffic
-            // stays ENABLED - otherwise the world would be completely empty.
-            // Road events and detours are disabled as well, so every client sees
-            // the exact same road situation (no random police/event spawns).
-            //
-            // The speed limit is written into the config as well, so the limiter is
-            // already active in the very first frame of the session - the engine
-            // then physically refuses to accelerate beyond the limit.
             WriteEnvBlock(profile_dir + "\\config.cfg",
-                          "uset g_road_events \"0.0\"\n"
-                          "uset g_detours \"0.0\"\n"
                           "uset g_truck_speed_limit \"" + std::to_string((int)TRUCKROAD_SPEED_LIMIT_KPH) + "\"\n"
                           "uset g_use_speed_limiter \"1\"\n"
                           "uset g_hud_speed_limit \"1\"\n");
 
             std::string profile_cfg = FindProfileLocalCfg(profile_dir);
             if (!profile_cfg.empty()) {
+                char factor_str[16];
+                snprintf(factor_str, sizeof(factor_str), "%.1f", bad_weather_factor);
                 WriteEnvBlock(profile_cfg,
-                              "uset g_bad_weather_factor \"" + std::to_string(bad_weather_factor) + "\"\n");
+                              std::string("uset g_bad_weather_factor \"") + factor_str + "\"\n"
+                              "uset g_time_zones \"0\"\n"
+                              "uset g_road_events \"0.0\"\n"
+                              "uset g_detours \"0.0\"\n");
             }
             break;
         }

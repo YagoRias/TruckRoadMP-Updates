@@ -381,10 +381,24 @@ bool ConsoleCommand::register_extra_commands() {
     return all_ok;
 }
 
+bool ConsoleCommand::is_world_ready_for_env() {
+    return is_world_environment_available_now();
+}
+
+bool ConsoleCommand::read_world_clock_and_weather(uint32_t& out_tod_min,
+                                                  bool& out_transition_active) {
+    LoadedModuleReader reader;
+    if (!reader.open_game()) return false;
+    if (m_weather_handler == 0) return false;
+    return read_world_clock_and_weather_state(reader, m_weather_handler,
+                                              out_tod_min, out_transition_active);
+}
+
 /// True when the weather controller of the running world exists.
 ///
 /// The check reads the pointers out of the `g_set_weather` handler itself, so
-/// it survives a game update that moves them.
+/// it survives a game update that moves them. Uses `read_ptr_or_live` because
+/// `world_state` is a heap pointer outside the PE image bounds!
 bool ConsoleCommand::is_world_environment_available_now() {
     LoadedModuleReader reader;
     if (!reader.open_game()) return false;
@@ -396,18 +410,15 @@ bool ConsoleCommand::is_world_environment_available_now() {
         return false;
     }
 
-    const uint8_t* global = reader.at(access.world_state_va);
-    if (!global) return false;
-
     uint64_t world_state = 0;
-    std::memcpy(&world_state, global, 8);
-    if (world_state == 0) return false;
-
-    const uint8_t* controller_slot = reader.at(world_state + access.controller_offset);
-    if (!controller_slot) return false;
+    if (!read_ptr_or_live(reader, access.world_state_va, world_state) || world_state == 0) {
+        return false;
+    }
 
     uint64_t controller = 0;
-    std::memcpy(&controller, controller_slot, 8);
+    if (!read_ptr_or_live(reader, world_state + access.controller_offset, controller)) {
+        return false;
+    }
 
     static uint64_t s_last_debug = 0;
     const uint64_t now = GetTickCount64();

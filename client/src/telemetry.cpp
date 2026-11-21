@@ -354,14 +354,16 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                     out_data.pos_y = scs_y;
                     out_data.pos_z = scs_z;
 
-                    // Local in-game clock: common_ui.time_abs (Zone 2, offset 64) holds the
-                    // in-game time in minutes. It is used to detect whether the local clock
-                    // already matches the server clock before advancing it.
+                    // Local in-game clock: common_ui.time_abs (Zone 2, offset 64) holds
+                    // cumulative in-game minutes since Day 1 (often > 1440!).
+                    // Reduce modulo 1440 so the +24h backward-jump guard in SiiInjector
+                    // always knows the true local time-of-day.
                     {
                         uint32_t time_abs = *reinterpret_cast<const uint32_t*>(raw + 64);
-                        if (time_abs < 1440u) {
-                            out_data.game_time = time_abs;
-                            SiiInjector::get().report_local_clock(time_abs / 60, time_abs % 60);
+                        if (time_abs > 0u && time_abs < 0x10000000u) {
+                            uint32_t tod = time_abs % 1440u;
+                            out_data.game_time = tod;
+                            SiiInjector::get().report_local_clock(tod / 60u, tod % 60u);
                         }
                     }
 
