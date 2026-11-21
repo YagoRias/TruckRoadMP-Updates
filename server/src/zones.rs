@@ -22,13 +22,15 @@ use crate::spatial::GridCoord;
 pub enum ZoneKind {
     Service,
     Loading,
+    Ferry,
+    Garage,
     Custom,
 }
 
 impl ZoneKind {
-    /// Bu bölgeye ışınlanma (F7 servis vb.) meşru sayılır mı?
+    /// Bu bölgeye ışınlanma (F7 servis, feribot/liman, garaj hızlı seyahat) meşru sayılır mı?
     pub fn allows_teleport(self) -> bool {
-        matches!(self, ZoneKind::Service)
+        matches!(self, ZoneKind::Service | ZoneKind::Ferry | ZoneKind::Garage)
     }
 }
 
@@ -39,6 +41,37 @@ pub struct NczZone {
     pub x: f64,
     pub z: f64,
     pub radius_m: f64,
+}
+
+impl NczZone {
+    /// Bu bölgeye meşru ETS2 ışınlanma / hızlı seyahat / feribot geçişi izinli mi?
+    /// `Service`, `Ferry` ve `Garage` türlerine ek olarak, eski `ncz_zones.txt`
+    /// dosyasında `loading` olarak etiketlenmiş `Garage_*` ve `*_PORT` / `*_Ferry`
+    /// kayıtlarını da adından tanır (mevcut 158 service + 1003 loading uyumluluğu korunur).
+    pub fn allows_teleport(&self) -> bool {
+        if self.kind.allows_teleport() {
+            return true;
+        }
+        Self::name_allows_teleport(&self.name)
+    }
+
+    pub fn name_allows_teleport(name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        lower.starts_with("garage")
+            || lower.starts_with("service")
+            || lower.starts_with("ferry")
+            || lower.starts_with("port")
+            || lower.contains("_ferry")
+            || lower.contains("ferry_")
+            || lower.contains("_port")
+            || lower.contains("port_")
+            || lower.contains("_garage")
+            || lower.contains("garage_")
+            || lower.contains("_servis")
+            || lower.contains("servis_")
+            || lower.contains("_liman")
+            || lower.contains("liman_")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +172,8 @@ impl ZoneRegistry {
             let kind = match parts[0].to_ascii_lowercase().as_str() {
                 "service" => ZoneKind::Service,
                 "loading" => ZoneKind::Loading,
+                "ferry" | "port" => ZoneKind::Ferry,
+                "garage" => ZoneKind::Garage,
                 "custom" => ZoneKind::Custom,
                 _ => continue,
             };
@@ -187,6 +222,7 @@ impl ZoneRegistry {
         let gz = (z / self.cell_size).floor() as i32;
         let coord = GridCoord { gx, gz };
 
+        let mut candidate_tp: Option<&NczZone> = None;
         let mut candidate_fallback: Option<&NczZone> = None;
         if let Some(candidate_indices) = self.grid.get(&coord) {
             for &idx in candidate_indices {
@@ -194,16 +230,18 @@ impl ZoneRegistry {
                 let dx = x - zn.x;
                 let dz = z - zn.z;
                 if dx * dx + dz * dz <= zn.radius_m * zn.radius_m {
-                    if zn.kind.allows_teleport() {
-                        return Some(zn); // Servis bölgesini öncelikli dön!
+                    if zn.kind == ZoneKind::Service {
+                        return Some(zn); // Servis bölgesini en yüksek öncelikle dön!
                     }
-                    if candidate_fallback.is_none() {
+                    if zn.allows_teleport() && candidate_tp.is_none() {
+                        candidate_tp = Some(zn);
+                    } else if candidate_fallback.is_none() {
                         candidate_fallback = Some(zn);
                     }
                 }
             }
         }
-        candidate_fallback
+        candidate_tp.or(candidate_fallback)
     }
 
     /// (x, z) noktası civarındaki (belirtilen arama yarıçapı içindeki) tüm bölgeleri döner.
@@ -435,6 +473,35 @@ mod tests {
                 assert_eq!(grid_res.unwrap().kind, ZoneKind::Service);
             }
         }
+    }
+
+    #[test]
+    fn test_ferry_and_garage_zones_allow_teleport_without_breaking_loading_depots() {
+        let content = "\
+ferry Calais_Ferry -30000.0 -5000.0 90.0
+port Dover_Port -33000.0 -7500.0 90.0
+garage Berlin_Garage 10000.0 -5000.0 60.0
+loading Garage_60223_7775 -60223.4 -7775.1 60.0
+loading Antwerp_CONT_PORT -22719.3 -7068.6 85.0
+loading Calais_NBFC -30243.2 -4910.6 85.0
+loading Dealer_60185_7906 -60185.6 -7906.9 55.0
+";
+        let zones = ZoneRegistry::parse(content);
+        assert_eq!(zones.len(), 7);
+        assert_eq!(zones[0].kind, ZoneKind::Ferry);
+        assert_eq!(zones[1].kind, ZoneKind::Ferry);
+        assert_eq!(zones[2].kind, ZoneKind::Garage);
+
+        let reg = ZoneRegistry::from_zones(zones, 500.0);
+        assert!(reg.find(-30000.0, -5000.0).unwrap().allows_teleport());
+        assert!(reg.find(-33000.0, -7500.0).unwrap().allows_teleport());
+        assert!(reg.find(10000.0, -5000.0).unwrap().allows_teleport());
+        // Legacy ncz_zones.txt naming: Garage_* and *_CONT_PORT allow fast-travel/ferry teleport
+        assert!(reg.find(-60223.4, -7775.1).unwrap().allows_teleport());
+        assert!(reg.find(-22719.3, -7068.6).unwrap().allows_teleport());
+        // Standard company loading depots & dealers do NOT allow teleport
+        assert!(!reg.find(-30243.2, -4910.6).unwrap().allows_teleport());
+        assert!(!reg.find(-60185.6, -7906.9).unwrap().allows_teleport());
     }
 }
 

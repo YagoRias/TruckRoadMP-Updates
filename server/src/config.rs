@@ -5,6 +5,10 @@ pub struct ServerConfig {
     pub tick_rate_hz: u8,
     pub max_speed_kph: f64,
     pub aoi_radius_m: f32,
+    pub aoi_ring1_radius_m: f32,
+    pub aoi_ring2_radius_m: f32,
+    pub aoi_ring2_hz: u8,
+    pub aoi_ring3_hz: u8,
     pub timeout_seconds: u64,
 }
 
@@ -92,6 +96,30 @@ impl Default for ServerConfig {
             .filter(|&r| r >= 100.0 && r <= 2000.0)
             .unwrap_or(500.0); // 500 meters simulation bubble (TruckersMP standard)
 
+        let aoi_ring1_radius_m = std::env::var("AOI_RING1_RADIUS")
+            .ok()
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|&r| r >= 25.0 && r <= aoi_radius_m)
+            .unwrap_or(150.0f32.min(aoi_radius_m));
+
+        let aoi_ring2_radius_m = std::env::var("AOI_RING2_RADIUS")
+            .ok()
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|&r| r >= aoi_ring1_radius_m && r <= aoi_radius_m)
+            .unwrap_or(350.0f32.min(aoi_radius_m).max(aoi_ring1_radius_m));
+
+        let aoi_ring2_hz = std::env::var("AOI_RING2_HZ")
+            .ok()
+            .and_then(|s| s.parse::<u8>().ok())
+            .filter(|&hz| hz >= 1 && hz <= tick_rate_hz)
+            .unwrap_or(15);
+
+        let aoi_ring3_hz = std::env::var("AOI_RING3_HZ")
+            .ok()
+            .and_then(|s| s.parse::<u8>().ok())
+            .filter(|&hz| hz >= 1 && hz <= aoi_ring2_hz)
+            .unwrap_or(5);
+
         Self {
             bind_address,
             server_name,
@@ -99,6 +127,10 @@ impl Default for ServerConfig {
             tick_rate_hz,
             max_speed_kph,
             aoi_radius_m,
+            aoi_ring1_radius_m,
+            aoi_ring2_radius_m,
+            aoi_ring2_hz,
+            aoi_ring3_hz,
             timeout_seconds: 60,
         }
     }
@@ -112,6 +144,10 @@ mod tests {
     fn test_default_aoi_radius_is_500m() {
         let cfg = ServerConfig::default();
         assert_eq!(cfg.aoi_radius_m, 500.0);
+        assert_eq!(cfg.aoi_ring1_radius_m, 150.0);
+        assert_eq!(cfg.aoi_ring2_radius_m, 350.0);
+        assert_eq!(cfg.aoi_ring2_hz, 15);
+        assert_eq!(cfg.aoi_ring3_hz, 5);
     }
 
     #[test]

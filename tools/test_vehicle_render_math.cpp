@@ -478,6 +478,126 @@ static void test_bus_model() {
     printf("  -> the coach has its own model [OK]\n");
 }
 
+// ---------------------------------------------------------------------------
+// 7. Coordinate precision regression at +-150,000 m (sub-millimetre accuracy)
+// ---------------------------------------------------------------------------
+
+static void test_high_coordinate_precision_at_150km() {
+    std::cout << "[7] coordinate precision at +-150,000 m (< 0.5 mm)" << std::endl;
+
+    // Test both exact (150000, -150000) and worst-case near 512 m tile boundary
+    const double test_origins[][2] = {
+        { 150000.0, -150000.0 },
+        { 150271.997, -150271.993 },
+    };
+
+    for (const auto& orig : test_origins) {
+        const double ox = orig[0];
+        const double oz = orig[1];
+        const double oy = 42.375;
+
+        // Fractional-millimetre relative offset 25 m in front of camera
+        const double rel_x = 1.2345;
+        const double rel_y = 0.1234;
+        const double rel_z = -25.6789;
+
+        Camera ref_cam = make_camera();
+        Camera far_cam = make_camera();
+        far_cam.pos_x = ox;
+        far_cam.pos_y = oy;
+        far_cam.pos_z = oz;
+        prepare_camera(far_cam);
+
+        VehicleVisual ref_vis;
+        ref_vis.pose.x = rel_x;
+        ref_vis.pose.y = rel_y;
+        ref_vis.pose.z = rel_z;
+        ref_vis.pose.yaw_deg = 27.5f;
+        ref_vis.pose.pitch_deg = 1.5f;
+        ref_vis.pose.roll_deg = -0.8f;
+        ref_vis.wheel_spin_rad = 1.23f;
+        ref_vis.normalized_steer = 0.25f;
+        ref_vis.has_trailer = true;
+        ref_vis.trailer_articulation_deg = -14.0f;
+        ref_vis.lamps = decode_lamps(FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_BRAKE, LSTATE_BEACON_ON);
+
+        VehicleVisual far_vis = ref_vis;
+        far_vis.pose.x = ox + rel_x;
+        far_vis.pose.y = oy + rel_y;
+        far_vis.pose.z = oz + rel_z;
+
+        RenderModel ref_model, far_model;
+        build_vehicle_model(ref_vis, DetailLevel::Near, ref_model);
+        build_vehicle_model(far_vis, DetailLevel::Near, far_model);
+
+        check(far_model.origin_x != 0.0 && far_model.origin_z != 0.0,
+              "tile origin rebase is active at +-150 km");
+        check(far_model.faces.size() == ref_model.faces.size() && !far_model.faces.empty(),
+              "same face count at +-150 km as at origin");
+        check(far_model.lines.size() == ref_model.lines.size() && !far_model.lines.empty(),
+              "same spoke line count at +-150 km as at origin");
+
+        double max_world_err_m = 0.0;
+        double max_pixel_err = 0.0;
+        bool all_valid = true;
+
+        for (size_t i = 0; i < ref_model.faces.size(); ++i) {
+            const Face& rf = ref_model.faces[i];
+            const Face& ff = far_model.faces[i];
+            for (int v = 0; v < rf.count; ++v) {
+                const CameraSpace rcs = to_camera_space(ref_cam, ref_model, rf.v[v]);
+                const CameraSpace fcs = to_camera_space(far_cam, far_model, ff.v[v]);
+                const double ex = static_cast<double>(fcs.right) - static_cast<double>(rcs.right);
+                const double ey = static_cast<double>(fcs.up)    - static_cast<double>(rcs.up);
+                const double ez = static_cast<double>(fcs.fwd)   - static_cast<double>(rcs.fwd);
+                const double err = std::sqrt(ex * ex + ey * ey + ez * ez);
+                if (err > max_world_err_m) max_world_err_m = err;
+
+                const Projected rp = project_point(ref_cam, ref_model, rf.v[v]);
+                const Projected fp = project_point(far_cam, far_model, ff.v[v]);
+                if (!rp.valid || !fp.valid) all_valid = false;
+                const double px_err = std::hypot(fp.x - rp.x, fp.y - rp.y);
+                if (px_err > max_pixel_err) max_pixel_err = px_err;
+            }
+        }
+
+        for (size_t i = 0; i < ref_model.lines.size(); ++i) {
+            const Vec3 rpts[2] = { ref_model.lines[i].a, ref_model.lines[i].b };
+            const Vec3 fpts[2] = { far_model.lines[i].a, far_model.lines[i].b };
+            for (int k = 0; k < 2; ++k) {
+                const CameraSpace rcs = to_camera_space(ref_cam, ref_model, rpts[k]);
+                const CameraSpace fcs = to_camera_space(far_cam, far_model, fpts[k]);
+                const double err = std::sqrt(
+                    std::pow(static_cast<double>(fcs.right - rcs.right), 2) +
+                    std::pow(static_cast<double>(fcs.up - rcs.up), 2) +
+                    std::pow(static_cast<double>(fcs.fwd - rcs.fwd), 2));
+                if (err > max_world_err_m) max_world_err_m = err;
+            }
+        }
+
+        printf("    origin=(%.3f, %.3f) max_3d_err=%.6f m (%.4f mm), max_px_err=%.5f px\n",
+               ox, oz, max_world_err_m, max_world_err_m * 1000.0, max_pixel_err);
+        check(all_valid, "all truck+trailer vertices project validly at +-150 km");
+        check(max_world_err_m < 0.0005, "3D camera-space accuracy < 0.5 mm at +-150 km");
+        check(max_pixel_err < 0.05, "screen-space projection accuracy < 0.05 px at +-150 km");
+
+        // Painter's algorithm depth sort must also preserve strict far-to-near order at +-150 km
+        sort_faces_by_depth(far_model, far_cam);
+        float prev_d = 1e30f;
+        bool sorted_ok = true;
+        for (const auto& f : far_model.faces) {
+            float sum = 0.0f;
+            for (int v = 0; v < f.count; ++v) {
+                sum += to_camera_space(far_cam, far_model, f.v[v]).fwd;
+            }
+            const float d = sum / static_cast<float>(f.count);
+            if (d > prev_d + 1e-3f) sorted_ok = false;
+            prev_d = d;
+        }
+        check(sorted_ok, "depth sort maintains far-to-near ordering at +-150 km");
+    }
+}
+
 int main() {
     std::cout << "=== TruckRoad 3D vehicle render maths ===" << std::endl;
 
@@ -489,6 +609,7 @@ int main() {
     test_model();
     test_trailer_families_have_own_shape();
     test_bus_model();
+    test_high_coordinate_precision_at_150km();
 
     std::cout << "--------------------------------------" << std::endl;
     std::cout << g_checks << " checks, " << g_failures << " failures" << std::endl;

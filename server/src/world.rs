@@ -13,6 +13,59 @@ use truckroad_shared::{
 pub const AI_ID_BASE: u32 = 900_000;
 const SLOTS_PER_CORRIDOR: usize = 6; // 3 forward, 3 oncoming
 
+/// Minimum number of real players within 500 m before AI traffic damping begins.
+pub const CROWD_AI_DAMPING_THRESHOLD: usize = 15;
+/// Radius (metres) used to evaluate real-player crowd density for AI traffic damping.
+pub const CROWD_AI_RADIUS_M: f64 = 500.0;
+
+/// Crowd-aware AI traffic broadcast cap based on real players within 500 m:
+/// - `< 15` players: 100% normal AI (`MAX_AI_TRAFFIC_PER_PACKET` = 16)
+/// - `15 – 19` players: 50% cap (8)
+/// - `20 – 24` players: 25% cap (4)
+/// - `>= 25` players: 0 AI vehicles (pure player traffic)
+#[inline]
+pub fn crowd_ai_limit(nearby_real_players: usize) -> usize {
+    match nearby_real_players {
+        0..=14 => MAX_AI_TRAFFIC_PER_PACKET,
+        15..=19 => MAX_AI_TRAFFIC_PER_PACKET / 2,
+        20..=24 => MAX_AI_TRAFFIC_PER_PACKET / 4,
+        _ => 0,
+    }
+}
+
+/// Active vehicle slots per AI corridor given nearby real-player crowd density.
+#[inline]
+pub fn crowd_corridor_slots(nearby_real_players: usize) -> usize {
+    match nearby_real_players {
+        0..=14 => SLOTS_PER_CORRIDOR,      // 6 (100%)
+        15..=19 => SLOTS_PER_CORRIDOR / 2, // 3 (50%)
+        20..=24 => 2,                      // ~25-33% (capped to 4 total per packet)
+        _ => 0,                            // 0% (suppress/prune corridor)
+    }
+}
+
+/// Counts real players in `active_syncs` within horizontal `radius_m` of `(x, z)`.
+#[inline]
+pub fn count_nearby_real_players(
+    x: f64,
+    z: f64,
+    radius_m: f64,
+    active_syncs: &[PlayerSyncPacket],
+) -> usize {
+    if !x.is_finite() || !z.is_finite() || !radius_m.is_finite() || radius_m <= 0.0 {
+        return 0;
+    }
+    let r_sq = radius_m * radius_m;
+    active_syncs
+        .iter()
+        .filter(|p| {
+            let dx = p.pos_x - x;
+            let dz = p.pos_z - z;
+            dx * dx + dz * dz <= r_sq
+        })
+        .count()
+}
+
 #[derive(Debug, Clone)]
 struct AiCorridor {
     anchor_x: f64,
@@ -20,6 +73,7 @@ struct AiCorridor {
     anchor_z: f64,
     heading_deg: f32,
     last_active: Instant,
+    active_slots: usize,
     vehicles: [AiVehicleSim; SLOTS_PER_CORRIDOR],
 }
 
@@ -160,7 +214,8 @@ impl ServerWorld {
             return;
         }
 
-        // 3. Ensure active road corridors exist around every active player
+        // 3. Ensure active road corridors exist around every active player,
+        //    with crowd-aware AI traffic damping when 15+ real players cluster within 500 m.
         let is_night_or_rain = {
             let mins = self.game_time_minutes();
             mins < 390 || mins >= 1170 || self.rain_intensity > 0.25
@@ -171,23 +226,64 @@ impl ServerWorld {
             let cell_z = (sync.pos_z / 400.0).floor() as i32;
             let key = (cell_x, cell_z);
 
-            let corridor = self.corridors.entry(key).or_insert_with(|| {
-                let seq = self.next_corridor_seq;
-                self.next_corridor_seq = self.next_corridor_seq.wrapping_add(1);
-                Self::create_corridor(seq, sync.pos_x, sync.pos_y, sync.pos_z, sync.heading)
-            });
+            let nearby_real =
+                count_nearby_real_players(sync.pos_x, sync.pos_z, CROWD_AI_RADIUS_M, active_syncs);
+            let desired_slots = crowd_corridor_slots(nearby_real);
 
-            corridor.last_active = now;
-            // Smoothly adapt corridor height to road elevation
-            corridor.anchor_y = corridor.anchor_y * 0.95 + sync.pos_y * 0.05;
+            if desired_slots == 0 {
+                // >= 25 real players within 500 m: suppress & remove AI corridor (pure player traffic)
+                self.corridors.remove(&key);
+                continue;
+            }
+
+            if let Some(corridor) = self.corridors.get_mut(&key) {
+                corridor.last_active = now;
+                corridor.anchor_y = corridor.anchor_y * 0.95 + sync.pos_y * 0.05;
+                corridor.active_slots = corridor.active_slots.min(desired_slots);
+            } else {
+                // In crowded regions (15..24 players), suppress creating additional corridors
+                // if an active corridor already covers the nearby 400 m road segment.
+                let suppress_new = nearby_real >= CROWD_AI_DAMPING_THRESHOLD
+                    && self.corridors.values().any(|c| {
+                        let dx = c.anchor_x - sync.pos_x;
+                        let dz = c.anchor_z - sync.pos_z;
+                        dx * dx + dz * dz <= 400.0 * 400.0
+                    });
+                if !suppress_new {
+                    let seq = self.next_corridor_seq;
+                    self.next_corridor_seq = self.next_corridor_seq.wrapping_add(1);
+                    let mut created = Self::create_corridor(
+                        seq,
+                        sync.pos_x,
+                        sync.pos_y,
+                        sync.pos_z,
+                        sync.heading,
+                        now,
+                    );
+                    created.active_slots = desired_slots;
+                    self.corridors.insert(key, created);
+                }
+            }
         }
 
-        // Prune corridors with no nearby players for > 10 seconds
-        self.corridors
-            .retain(|_, c| now.duration_since(c.last_active).as_secs() <= 10);
+        // Refresh active_slots from each corridor's local crowd density and prune stale
+        // (> 10 s inactive) or fully damped (>= 25 nearby real players) corridors.
+        self.corridors.retain(|_, c| {
+            if now.duration_since(c.last_active).as_secs() > 10 {
+                return false;
+            }
+            let crowd =
+                count_nearby_real_players(c.anchor_x, c.anchor_z, CROWD_AI_RADIUS_M, active_syncs);
+            c.active_slots = crowd_corridor_slots(crowd);
+            c.active_slots > 0
+        });
 
-        // 4. Step each AI vehicle along its corridor with player & inter-AI collision avoidance
+        // 4. Step each active AI vehicle along its corridor with player & inter-AI collision avoidance
         for corridor in self.corridors.values_mut() {
+            let active_slots = corridor.active_slots.min(SLOTS_PER_CORRIDOR);
+            if active_slots == 0 {
+                continue;
+            }
             let h_rad = (corridor.heading_deg as f64).to_radians();
             let fwd_x = h_rad.sin();
             let fwd_z = -h_rad.cos();
@@ -196,7 +292,7 @@ impl ServerWorld {
 
             let snapshot = corridor.vehicles;
 
-            for idx in 0..SLOTS_PER_CORRIDOR {
+            for idx in 0..active_slots {
                 let slot = &mut corridor.vehicles[idx];
                 let wx = corridor.anchor_x + fwd_x * slot.s_offset + right_x * slot.lane_offset;
                 let wz = corridor.anchor_z + fwd_z * slot.s_offset + right_z * slot.lane_offset;
@@ -287,7 +383,14 @@ impl ServerWorld {
         }
     }
 
-    fn create_corridor(seq: u32, x: f64, y: f64, z: f64, heading_deg: f32) -> AiCorridor {
+    fn create_corridor(
+        seq: u32,
+        x: f64,
+        y: f64,
+        z: f64,
+        heading_deg: f32,
+        now: Instant,
+    ) -> AiCorridor {
         let base_id = AI_ID_BASE + (seq % 50_000) * (SLOTS_PER_CORRIDOR as u32);
         let norm_h = heading_deg.rem_euclid(360.0);
 
@@ -315,9 +418,15 @@ impl ServerWorld {
             anchor_y: y,
             anchor_z: z,
             heading_deg: norm_h,
-            last_active: Instant::now(),
+            last_active: now,
+            active_slots: SLOTS_PER_CORRIDOR,
             vehicles,
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn active_corridor_count(&self) -> usize {
+        self.corridors.len()
     }
 
     pub fn build_world_state_packet(&self) -> WorldStateSyncPacket {
@@ -335,17 +444,20 @@ impl ServerWorld {
         }
     }
 
-    /// Build an `AiTrafficSyncPacket` containing up to 16 nearest AI vehicles within `aoi_radius_m` of `(px, py, pz)`
+    /// Build an `AiTrafficSyncPacket` containing up to `crowd_ai_limit(nearby_real_players)`
+    /// nearest AI vehicles within `aoi_radius_m` of `(px, py, pz)`.
     pub fn build_ai_traffic_packet_for_player(
         &self,
         px: f64,
         py: f64,
         pz: f64,
         aoi_radius_m: f32,
+        nearby_real_players: usize,
     ) -> AiTrafficSyncPacket {
         let mut entries: [AiTrafficVehicleEntry; MAX_AI_TRAFFIC_PER_PACKET] =
             unsafe { std::mem::zeroed() };
-        if !self.ai_traffic_enabled {
+        let max_ai = crowd_ai_limit(nearby_real_players);
+        if !self.ai_traffic_enabled || max_ai == 0 {
             return AiTrafficSyncPacket {
                 magic: MAGIC_HEADER,
                 packet_type: PacketType::AiTrafficSync as u8,
@@ -359,6 +471,10 @@ impl ServerWorld {
         let mut candidates: Vec<(f64, AiTrafficVehicleEntry)> = Vec::with_capacity(24);
 
         for corridor in self.corridors.values() {
+            let active_slots = corridor.active_slots.min(SLOTS_PER_CORRIDOR);
+            if active_slots == 0 {
+                continue;
+            }
             let cdx = corridor.anchor_x - px;
             let cdz = corridor.anchor_z - pz;
             if cdx * cdx + cdz * cdz > (aoi_radius_m as f64 + 350.0).powi(2) {
@@ -371,7 +487,7 @@ impl ServerWorld {
             let right_x = h_rad.cos();
             let right_z = h_rad.sin();
 
-            for slot in &corridor.vehicles {
+            for slot in &corridor.vehicles[..active_slots] {
                 let wx = corridor.anchor_x + fwd_x * slot.s_offset + right_x * slot.lane_offset;
                 let wy = corridor.anchor_y;
                 let wz = corridor.anchor_z + fwd_z * slot.s_offset + right_z * slot.lane_offset;
@@ -404,7 +520,7 @@ impl ServerWorld {
         }
 
         candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        let count = candidates.len().min(MAX_AI_TRAFFIC_PER_PACKET);
+        let count = candidates.len().min(max_ai);
         for i in 0..count {
             entries[i] = candidates[i].1;
         }
@@ -458,10 +574,135 @@ mod tests {
         world.step(10.0, &[player], now); // 10 seconds at 6x scale = +1.0 game minute
         assert_eq!(world.game_time_minutes(), 811);
 
-        let ai_pkt = world.build_ai_traffic_packet_for_player(1000.0, 25.0, -2000.0, 500.0);
+        let ai_pkt = world.build_ai_traffic_packet_for_player(1000.0, 25.0, -2000.0, 500.0, 1);
         assert_eq!(ai_pkt.count, 6);
         let first_id = ai_pkt.vehicles[0].ai_id;
         assert!(first_id >= AI_ID_BASE);
+    }
+
+    fn make_test_player(id: u32, x: f64, z: f64) -> PlayerSyncPacket {
+        PlayerSyncPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::PlayerSync as u8,
+            player_id: id,
+            sequence: 1,
+            timestamp_ms: 1000,
+            pos_x: x,
+            pos_y: 20.0,
+            pos_z: z,
+            heading: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            speed_kph: 60.0,
+            steer_angle: 0.0,
+            flags: 0,
+            truck_model_id: [0; 16],
+            wheel_rotation: 0.0,
+            trailer_yaw: 0.0,
+            trailer_pitch: 0.0,
+            trailer_pos_x: 0.0,
+            trailer_pos_y: 0.0,
+            trailer_pos_z: 0.0,
+            light_state: 0,
+        }
+    }
+
+    #[test]
+    fn test_crowd_ai_limit_tiers() {
+        assert_eq!(crowd_ai_limit(0), 16);
+        assert_eq!(crowd_ai_limit(1), 16);
+        assert_eq!(crowd_ai_limit(14), 16);
+        assert_eq!(crowd_ai_limit(15), 8);
+        assert_eq!(crowd_ai_limit(19), 8);
+        assert_eq!(crowd_ai_limit(20), 4);
+        assert_eq!(crowd_ai_limit(24), 4);
+        assert_eq!(crowd_ai_limit(25), 0);
+        assert_eq!(crowd_ai_limit(40), 0);
+        assert_eq!(crowd_ai_limit(128), 0);
+    }
+
+    #[test]
+    fn test_crowd_ai_broadcast_capping_at_0_14_15_20_25_players() {
+        let mut world = ServerWorld::new();
+        let now = Instant::now();
+
+        // Spawn 3 corridors in adjacent 400m cells around (400, 400) so >= 16 AI vehicles
+        // exist within 500m of the query point (400, 400).
+        let seed_players = vec![
+            make_test_player(1, 350.0, 350.0),
+            make_test_player(2, 450.0, 350.0),
+            make_test_player(3, 350.0, 450.0),
+        ];
+        world.step(0.1, &seed_players, now);
+        assert_eq!(world.active_corridor_count(), 3);
+
+        // Verify exact broadcast cap across every crowd threshold:
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 0).count,
+            16
+        );
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 14).count,
+            16
+        );
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 15).count,
+            8
+        );
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 20).count,
+            4
+        );
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 25).count,
+            0
+        );
+        assert_eq!(
+            world.build_ai_traffic_packet_for_player(400.0, 20.0, 400.0, 500.0, 50).count,
+            0
+        );
+    }
+
+    #[test]
+    fn test_crowd_ai_step_damps_and_prunes_only_crowded_region() {
+        let mut world = ServerWorld::new();
+        let now = Instant::now();
+
+        // 14 real players clustered in Calais (< 15 -> full AI traffic)
+        let mut players: Vec<PlayerSyncPacket> = (1..=14)
+            .map(|i| make_test_player(i, 1000.0 + (i as f64) * 5.0, 1000.0))
+            .collect();
+        world.step(0.1, &players, now);
+        let pkt_14 = world.build_ai_traffic_packet_for_player(1020.0, 20.0, 1000.0, 500.0, 14);
+        assert_eq!(pkt_14.count, 6, "14 players should keep full 6-slot corridor");
+
+        // Add 15th player -> corridor slots drop by 50% (6 -> 3)
+        players.push(make_test_player(15, 1075.0, 1000.0));
+        world.step(0.1, &players, now);
+        let pkt_15 = world.build_ai_traffic_packet_for_player(1020.0, 20.0, 1000.0, 500.0, 15);
+        assert!(pkt_15.count <= 3 && pkt_15.count > 0, "15 players should dampen corridor to 50%, got {}", pkt_15.count);
+
+        // Grow crowd to 20 players -> corridor slots drop further (<= 2)
+        for i in 16..=20 {
+            players.push(make_test_player(i, 1000.0 + (i as f64) * 5.0, 1010.0));
+        }
+        world.step(0.1, &players, now);
+        let pkt_20 = world.build_ai_traffic_packet_for_player(1020.0, 20.0, 1000.0, 500.0, 20);
+        assert!(pkt_20.count <= 2 && pkt_20.count > 0, "20 players should dampen corridor to ~25%, got {}", pkt_20.count);
+
+        // Grow crowd to 25 players in Calais + 1 lonely driver far away at (5000, 5000)
+        for i in 21..=25 {
+            players.push(make_test_player(i, 1000.0 + (i as f64) * 5.0, 1020.0));
+        }
+        players.push(make_test_player(99, 5000.0, 5000.0));
+        world.step(0.1, &players, now);
+
+        // Crowded region has 0 AI; lonely driver far away STILL gets full 6 AI vehicles!
+        let pkt_25_crowded = world.build_ai_traffic_packet_for_player(1020.0, 20.0, 1000.0, 500.0, 25);
+        assert_eq!(pkt_25_crowded.count, 0, "25+ players must have 0 AI vehicles");
+        let pkt_lonely = world.build_ai_traffic_packet_for_player(5000.0, 20.0, 5000.0, 500.0, 1);
+        assert_eq!(pkt_lonely.count, 6, "Uncongested region must retain full AI traffic");
+        assert_eq!(world.active_corridor_count(), 1, "Only the uncongested corridor should remain active");
     }
 
     #[test]

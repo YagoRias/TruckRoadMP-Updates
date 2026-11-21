@@ -27,6 +27,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -121,6 +122,111 @@ pub enum Action {
     Kick(Violation),
 }
 
+/// Thread-safe snapshot of cumulative anti-cheat violation and enforcement counters.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AntiCheatStats {
+    pub speed_hack: u64,
+    pub teleport: u64,
+    pub acceleration: u64,
+    pub fly_hack: u64,
+    pub invalid_data: u64,
+    pub fake_lag: u64,
+    pub packet_burst: u64,
+    pub timestamp_tamper: u64,
+    pub rollbacks: u64,
+    pub kicks: u64,
+}
+
+#[allow(dead_code)]
+impl AntiCheatStats {
+    /// Total violations recorded across all violation categories.
+    pub fn total_violations(&self) -> u64 {
+        self.speed_hack
+            + self.teleport
+            + self.acceleration
+            + self.fly_hack
+            + self.invalid_data
+            + self.fake_lag
+            + self.packet_burst
+            + self.timestamp_tamper
+    }
+
+    /// Running violation total for a specific `Violation` kind.
+    pub fn count_for(&self, viol: Violation) -> u64 {
+        match viol {
+            Violation::SpeedHack => self.speed_hack,
+            Violation::Teleport => self.teleport,
+            Violation::Acceleration => self.acceleration,
+            Violation::FlyHack => self.fly_hack,
+            Violation::InvalidData => self.invalid_data,
+            Violation::FakeLag => self.fake_lag,
+            Violation::PacketBurst => self.packet_burst,
+            Violation::TimestampTamper => self.timestamp_tamper,
+        }
+    }
+}
+
+#[derive(Default)]
+struct AtomicStats {
+    speed_hack: AtomicU64,
+    teleport: AtomicU64,
+    acceleration: AtomicU64,
+    fly_hack: AtomicU64,
+    invalid_data: AtomicU64,
+    fake_lag: AtomicU64,
+    packet_burst: AtomicU64,
+    timestamp_tamper: AtomicU64,
+    rollbacks: AtomicU64,
+    kicks: AtomicU64,
+}
+
+impl AtomicStats {
+    #[inline]
+    fn record_violation(&self, viol: Violation) {
+        let counter = match viol {
+            Violation::SpeedHack => &self.speed_hack,
+            Violation::Teleport => &self.teleport,
+            Violation::Acceleration => &self.acceleration,
+            Violation::FlyHack => &self.fly_hack,
+            Violation::InvalidData => &self.invalid_data,
+            Violation::FakeLag => &self.fake_lag,
+            Violation::PacketBurst => &self.packet_burst,
+            Violation::TimestampTamper => &self.timestamp_tamper,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[inline]
+    fn count_for(&self, viol: Violation) -> u64 {
+        let counter = match viol {
+            Violation::SpeedHack => &self.speed_hack,
+            Violation::Teleport => &self.teleport,
+            Violation::Acceleration => &self.acceleration,
+            Violation::FlyHack => &self.fly_hack,
+            Violation::InvalidData => &self.invalid_data,
+            Violation::FakeLag => &self.fake_lag,
+            Violation::PacketBurst => &self.packet_burst,
+            Violation::TimestampTamper => &self.timestamp_tamper,
+        };
+        counter.load(Ordering::Relaxed)
+    }
+
+    fn snapshot(&self) -> AntiCheatStats {
+        AntiCheatStats {
+            speed_hack: self.speed_hack.load(Ordering::Relaxed),
+            teleport: self.teleport.load(Ordering::Relaxed),
+            acceleration: self.acceleration.load(Ordering::Relaxed),
+            fly_hack: self.fly_hack.load(Ordering::Relaxed),
+            invalid_data: self.invalid_data.load(Ordering::Relaxed),
+            fake_lag: self.fake_lag.load(Ordering::Relaxed),
+            packet_burst: self.packet_burst.load(Ordering::Relaxed),
+            timestamp_tamper: self.timestamp_tamper.load(Ordering::Relaxed),
+            rollbacks: self.rollbacks.load(Ordering::Relaxed),
+            kicks: self.kicks.load(Ordering::Relaxed),
+        }
+    }
+}
+
 /// Sabitler. Hepsi sunucu config dosyasından doldurulabilir.
 #[derive(Debug, Clone)]
 pub struct AntiCheatConfig {
@@ -211,6 +317,16 @@ pub struct AntiCheatConfig {
     pub kick_threshold: u32,
     /// İhlalsiz geçen her bu kadar saniyede 1 puan silinir.
     pub strike_decay_secs: u32,
+
+    /// Meşru ETS2 feribot / hızlı seyahat geçişi için geçiş öncesi ve sonrası
+    /// azami hız (km/s). Sadece durgun araçlar (< 5 km/s) geçiş yapabilir.
+    pub fast_travel_max_speed_kph: f64,
+    /// Meşru ETS2 feribot / hızlı seyahat geçişi için gereken asgari yükleme
+    /// ekranı duraklaması (saniye). Varsayılan 2.0 s.
+    pub fast_travel_min_pause_secs: f64,
+    /// Bölge-dışı (unlisted ferry/fast-travel) geçişler arası asgari bekleme
+    /// süresi (saniye). Tekrarlanan dur-ışınlan hilelerini engeller. Varsayılan 60 s.
+    pub fast_travel_cooldown_secs: u64,
 }
 
 impl Default for AntiCheatConfig {
@@ -272,6 +388,9 @@ impl Default for AntiCheatConfig {
             world_limit_m: 2_000_000.0,
             kick_threshold: 12,
             strike_decay_secs: 8,
+            fast_travel_max_speed_kph: 5.0,
+            fast_travel_min_pause_secs: 2.0,
+            fast_travel_cooldown_secs: 60,
         }
     }
 }
@@ -338,6 +457,16 @@ struct PlayerState {
     /// şeklinde hesaplanır; ivme referansı (`accel_ref_client_us`) bunun için
     /// KULLANILMAZ, çünkü ivme penceresi kendi kopyasını tutar.
     prev_client_time_us: i64,
+
+    /// Son bölge-dışı feribot / hızlı seyahat geçişi anı (sunucu saati, µs).
+    /// 60 sn bekleme süresiyle açık otoyolda tekrarlanan dur-ışınlan hilelerini engeller.
+    last_fast_travel_us: Option<u64>,
+
+    /// Yüksek hızda imkânsız ani yön tersine çevirmeyi (180° vektör çevirme)
+    /// yakalamak için önceki kabul edilen yatay hız vektörü (m/s).
+    last_vx: f64,
+    last_vz: f64,
+    has_vel: bool,
 }
 
 impl PlayerState {
@@ -369,6 +498,10 @@ impl PlayerState {
             last_speed_strike_us: None,
             momentum_grace_until_us: 0,
             prev_client_time_us: 0,
+            last_fast_travel_us: None,
+            last_vx: 0.0,
+            last_vz: 0.0,
+            has_vel: false,
         }
     }
 }
@@ -408,6 +541,7 @@ pub struct AntiCheatEngine {
     epoch: Instant,
     shards: [Mutex<Shard>; SHARDS],
     terrain: Option<Arc<dyn TerrainProvider>>,
+    stats: AtomicStats,
 }
 
 // Derleme zamanı garanti: motor thread'ler arası paylaşılabilir.
@@ -426,7 +560,18 @@ impl AntiCheatEngine {
                 Mutex::new(Shard::with_capacity_and_hasher(64, Default::default()))
             }),
             terrain: None,
+            stats: AtomicStats::default(),
         }
+    }
+
+    /// Thread-safe snapshot of cumulative violation, rollback, and kick counters.
+    pub fn stats_snapshot(&self) -> AntiCheatStats {
+        self.stats.snapshot()
+    }
+
+    /// Current running violation total for a specific `Violation` kind.
+    pub fn violation_count(&self, viol: Violation) -> u64 {
+        self.stats.count_for(viol)
     }
 
     pub fn with_terrain(mut self, terrain: Arc<dyn TerrainProvider>) -> Self {
@@ -596,8 +741,13 @@ impl AntiCheatEngine {
         let (x, y, z) = (p.pos_x, p.pos_y, p.pos_z);
         let (heading, pitch, roll) = (p.heading, p.pitch, p.roll);
         let (speed_kph, steer) = (p.speed_kph, p.steer_angle);
+        let wheel_rot = p.wheel_rotation;
+        let (trl_yaw, trl_pitch) = (p.trailer_yaw, p.trailer_pitch);
+        let (tx, ty, tz) = (p.trailer_pos_x, p.trailer_pos_y, p.trailer_pos_z);
 
         // 0) Yapısal doğrulama + NaN/Inf + dünya sınırı (durumu zehirlemesin).
+        //    pos, trailer_pos, heading, pitch, roll, speed_kph, steer_angle, wheel_rotation
+        //    tamamı sonluluk ve dünya sınırı açısından doğrulanır.
         let lim = cfg.world_limit_m;
         let sane = magic == PACKET_MAGIC
             && ptype == PACKET_TYPE_PLAYER_SYNC
@@ -608,30 +758,28 @@ impl AntiCheatEngine {
             && x.abs() <= lim
             && y.abs() <= lim
             && z.abs() <= lim
+            && tx.is_finite()
+            && ty.is_finite()
+            && tz.is_finite()
+            && tx.abs() <= lim
+            && ty.abs() <= lim
+            && tz.abs() <= lim
             && heading.is_finite()
             && pitch.is_finite()
             && roll.is_finite()
             && speed_kph.is_finite()
             && steer.is_finite()
-            && steer.abs() <= 1.5;
+            && steer.abs() <= 1.5
+            && wheel_rot.is_finite()
+            && trl_yaw.is_finite()
+            && trl_pitch.is_finite();
         if !sane {
             return self.penalize(st, Violation::InvalidData, now_us, Reject::Drop);
         }
 
-        // 0b) Dorse durumu: istemci oyunun ÖLÇTÜĞÜ açıyı ve konumu iletir
-        //     (telemetri zone 14). Bunlar hareket anti-cheat'inin konusu
-        //     değildir, ama düzensiz veri gönderen bir istemci diğer
-        //     oyuncuların ekranında bozuk bir dorse görebilir. Fiziksel
-        //     sınırların dışındaki değerler CEZA YAZILMADAN düşürülür
-        //     (bir istemci hatası da olabilir).
-        if !p.trailer_yaw.is_finite()
-            || !p.trailer_pitch.is_finite()
-            || !p.trailer_pos_x.is_finite()
-            || !p.trailer_pos_y.is_finite()
-            || !p.trailer_pos_z.is_finite()
-            || p.trailer_yaw.abs() > 120.0
-            || p.trailer_pitch.abs() > 90.0
-        {
+        // 0b) Dorse açı sınırı: sonlu ancak fiziksel aralığın dışındaki dorse
+        //     eklem açıları ceza yazılmadan düşürülür (jackknife/istemci hatası).
+        if trl_yaw.abs() > 120.0 || trl_pitch.abs() > 90.0 {
             return (Action::Drop, None);
         }
 
@@ -717,11 +865,13 @@ impl AntiCheatEngine {
                 // ama KICK'e yol açmaz.
                 return self.penalize_non_kickable(st, Violation::FakeLag, now_us, Reject::Drop);
             }
+            self.stats.record_violation(Violation::FakeLag);
             return (Action::Drop, Some(Violation::FakeLag));
         }
 
         // Burst (catch-up) yalnızca kaydedilir, paket işlenmeye devam eder.
         if bursting {
+            self.stats.record_violation(Violation::PacketBurst);
             let cooldown = u64::from(cfg.lag_strike_cooldown_ms) * 1_000;
             let due = st
                 .last_lag_strike_us
@@ -800,6 +950,29 @@ impl AntiCheatEngine {
             .max_resync_jump_m
             .min(self.vmax_mps() * dt_gap * RESUME_SPEED_MARGIN + cfg.position_slack_m);
         if resume_gap_ok && dist <= resume_jump_limit {
+            self.rebaseline(st, p, now_us, v);
+            return (Action::Accept, None);
+        }
+
+        // 6.3b) Meşru ETS2 hızlı seyahat / feribot geçişi (unlisted ferry / garage fast-travel):
+        //       Hile açığı bırakmamak için BEŞ koşulun TAMAMI aynı anda sağlanmalıdır:
+        //         (a) Sıçrama >= GRACE_REPOSITION_MIN_M (50 m) — normal sürüş cooldown harcamaz,
+        //         (b) Sıçrama ÖNCESİNDE araç durgun (|lv.speed_kph| < 5 km/s),
+        //         (c) Sıçrama SONRASINDA araç durgun (|speed_kph| < 5 km/s),
+        //         (d) Yükleme ekranı duraklaması mevcut (dt_gap >= 2.0 s),
+        //         (e) Cooldown geçmiş (son hızlı seyahatten >= 60 s).
+        //       Otoyolda seyir halindeyken veya kısa dt ile ışınlanma ya da 60 sn içinde
+        //       tekrarlanan dur-ışınlan denemeleri ASLA eşleşmez → doğrudan Violation::Teleport!
+        let fast_travel_cooled = st.last_fast_travel_us.map_or(true, |t| {
+            now_us.saturating_sub(t) >= cfg.fast_travel_cooldown_secs.saturating_mul(1_000_000)
+        });
+        let is_legit_fast_travel = dist >= GRACE_REPOSITION_MIN_M
+            && dt_gap >= cfg.fast_travel_min_pause_secs
+            && (lv.speed_kph as f64).abs() < cfg.fast_travel_max_speed_kph
+            && (speed_kph as f64).abs() < cfg.fast_travel_max_speed_kph
+            && fast_travel_cooled;
+        if is_legit_fast_travel {
+            st.last_fast_travel_us = Some(now_us);
             self.rebaseline(st, p, now_us, v);
             return (Action::Accept, None);
         }
@@ -940,12 +1113,12 @@ impl AntiCheatEngine {
         // -> ~6 m). Bu, hız tavanını gevşetmez; yalnızca jitter payını büyütür.
         if dist > st.move_budget_m + ping_allowance_m {
             // Bütçenin tamamı bile yetmiyorsa bu bir sıçramadır; yetiyorsa süreklilik hızıdır.
-            if dist > cfg.max_resync_jump_m {
-                // TELEPORT: mesafe 500 m'yi aşıyor. Bu kesin bir hiledir (meşru
-                // bir ağ olayı ya da fiziksel iniş bu kadar büyük bir sıçrama
-                // yapamaz), bu yüzden HER PAKET ayrı ceza yazmalıdır - cooldown
-                // uygulanmaz. Aksi halde hileci cooldown ile ceza puanını
-                // sıfırlayabilirdi.
+            let is_short_dt_teleport = dt < 1.0 && dist > 100.0 && dist > cap + ping_allowance_m;
+            if dist > cfg.max_resync_jump_m || is_short_dt_teleport {
+                // TELEPORT: mesafe 500 m'yi (veya <1 sn içinde >100 m bütçe üstünü) aşıyor.
+                // Bu kesin bir hiledir (meşru bir ağ olayı ya da fiziksel iniş bu kadar büyük
+                // bir sıçrama yapamaz), bu yüzden HER PAKET ayrı ceza yazmalıdır - cooldown
+                // uygulanmaz. Aksi halde hileci cooldown ile ceza puanını sıfırlayabilirdi.
                 return self.penalize(st, Violation::Teleport, now_us, Reject::Rollback);
             }
             // Hız/süreklilik ihlali: cooldown uygulanır (ağ duraklaması
@@ -978,7 +1151,8 @@ impl AntiCheatEngine {
             }
         }
 
-        // 10) İvme zarfı: bildirilen hızın ≥ pencere boyunca değişimi (Super Brake / ani itme).
+        // 10) İvme zarfı: bildirilen hızın değişimi (Super Brake / ani itme / anlık sıçrama)
+        //     ve yüksek hızda imkânsız vektör tersine çevirme (180° flip) kontrolü.
         //     Pencere istemci saatiyle ölçülür; saat sapması (3) ile zaten sınırlandırıldı.
         let win_us = i64::from(cfg.accel_window_ms) * 1_000;
         let elapsed_us = st.client_time_us - st.accel_ref_client_us;
@@ -992,6 +1166,40 @@ impl AntiCheatEngine {
                 return self.penalize(st, Violation::Acceleration, now_us, Reject::Rollback);
             }
             roll_ref = true;
+        } else if elapsed_us > 0 {
+            // Pencere-içi (< accel_window_ms) anlık hız sıçraması koruması:
+            // Örn. tek 33 ms pakette 0 -> 120 km/s itme veya pencere içinde ileri-geri hile.
+            let win_s = f64::from(cfg.accel_window_ms) * 1e-3;
+            let dv = v - st.accel_ref_v;
+            let instant_pos_limit = cfg.max_accel_mps2 * win_s + 5.0;
+            let instant_neg_limit = -(cfg.max_decel_mps2 * win_s + 8.0);
+            if dv > instant_pos_limit || dv < instant_neg_limit {
+                st.accel_ref_v = v;
+                st.accel_ref_client_us = st.client_time_us;
+                return self.penalize(st, Violation::Acceleration, now_us, Reject::Rollback);
+            }
+        }
+
+        // 10b) Yüksek hızda ani yön tersine çevirme (> 120° vektör terslenmesi ve > max_decel_mps2):
+        let mut next_vel: Option<(f64, f64)> = None;
+        if dt > 0.005 && dt <= 0.5 && horiz > 0.2 {
+            let vx = dx / dt;
+            let vz = dz / dt;
+            let cur_spd = (vx * vx + vz * vz).sqrt();
+            if st.has_vel {
+                let prev_spd = (st.last_vx * st.last_vx + st.last_vz * st.last_vz).sqrt();
+                if prev_spd >= 15.0 && cur_spd >= 15.0 {
+                    let cos_theta = (vx * st.last_vx + vz * st.last_vz) / (cur_spd * prev_spd);
+                    let dv_vec =
+                        ((vx - st.last_vx).powi(2) + (vz - st.last_vz).powi(2)).sqrt();
+                    let a_vec = dv_vec / dt;
+                    if cos_theta < -0.5 && a_vec > cfg.max_decel_mps2 {
+                        st.has_vel = false;
+                        return self.penalize(st, Violation::Acceleration, now_us, Reject::Rollback);
+                    }
+                }
+            }
+            next_vel = Some((vx, vz));
         }
 
         // 11) Paket temiz → taban çizgisini ilerlet.
@@ -1012,6 +1220,13 @@ impl AntiCheatEngine {
             st.accel_ref_v = v;
             st.accel_ref_client_us = st.client_time_us;
         }
+        if let Some((vx, vz)) = next_vel {
+            st.last_vx = vx;
+            st.last_vz = vz;
+            st.has_vel = true;
+        } else if dt > 0.5 || horiz <= 0.05 {
+            st.has_vel = false;
+        }
         st.last_valid = Some(*p);
         (Action::Accept, None)
     }
@@ -1027,6 +1242,9 @@ impl AntiCheatEngine {
         st.air_since_us = None;
         st.accel_ref_v = v;
         st.accel_ref_client_us = st.client_time_us;
+        st.last_vx = 0.0;
+        st.last_vz = 0.0;
+        st.has_vel = false;
     }
 
     /// Ceza puanı ekle; eşik aşıldıysa Kick, değilse Rollback/Drop.
@@ -1037,13 +1255,18 @@ impl AntiCheatEngine {
         now_us: u64,
         kind: Reject,
     ) -> (Action, Option<Violation>) {
+        self.stats.record_violation(viol);
         st.strikes = st.strikes.saturating_add(viol.weight());
         st.last_decay_us = now_us; // temiz süre sayacı ihlalden itibaren başlar
         if st.strikes >= self.cfg.kick_threshold {
+            self.stats.kicks.fetch_add(1, Ordering::Relaxed);
             return (Action::Kick(viol), Some(viol));
         }
         let action = match (kind, st.last_valid) {
-            (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
+            (Reject::Rollback, Some(valid)) => {
+                self.stats.rollbacks.fetch_add(1, Ordering::Relaxed);
+                Action::Rollback(valid)
+            }
             _ => Action::Drop,
         };
         (action, Some(viol))
@@ -1062,11 +1285,15 @@ impl AntiCheatEngine {
         now_us: u64,
         kind: Reject,
     ) -> (Action, Option<Violation>) {
+        self.stats.record_violation(viol);
         st.strikes = st.strikes.saturating_add(viol.weight());
         st.last_decay_us = now_us;
         // Kick yok: eşik aşılsa bile oyuncu atılmaz, sadece puan artar.
         let action = match (kind, st.last_valid) {
-            (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
+            (Reject::Rollback, Some(valid)) => {
+                self.stats.rollbacks.fetch_add(1, Ordering::Relaxed);
+                Action::Rollback(valid)
+            }
             _ => Action::Drop,
         };
         (action, Some(viol))
@@ -1097,10 +1324,14 @@ impl AntiCheatEngine {
             st.last_speed_strike_us = Some(now_us);
             return self.penalize(st, viol, now_us, kind);
         }
-        // Cooldown içindeyken ceza puanı EKLENMEZ, ancak oyuncu yine de
-        // konumundan geri çekilir (görsel tutarlılık korunur).
+        // Cooldown içindeyken ceza puanı EKLENMEZ, ancak ihlal sayacı işlenir
+        // ve oyuncu konumundan geri çekilir (görsel tutarlılık korunur).
+        self.stats.record_violation(viol);
         let action = match (kind, st.last_valid) {
-            (Reject::Rollback, Some(valid)) => Action::Rollback(valid),
+            (Reject::Rollback, Some(valid)) => {
+                self.stats.rollbacks.fetch_add(1, Ordering::Relaxed);
+                Action::Rollback(valid)
+            }
             _ => Action::Drop,
         };
         (action, Some(viol))
@@ -1761,6 +1992,170 @@ mod tests {
             "momentum penceresi sonrası yüksek hız kabul edilmemeli: {:?}",
             v4
         );
+    }
+
+    #[test]
+    fn highway_teleport_jump_caught_and_increments_counters() {
+        let (e, base) = engine();
+        // Driving on highway at 90 km/h (25 m/s)
+        for i in 0..10u32 {
+            let t = i * 33;
+            let p = pkt(i + 1, 5000 + t, 25.0 * f64::from(t) / 1000.0, 0.0, 0.0, 90.0);
+            assert!(matches!(e.validate(1, &p, at(base, u64::from(t))), Action::Accept));
+        }
+
+        // Sudden 250 m mid-highway jump in 33 ms -> caught as Teleport even below 500 m
+        let p_tp1 = pkt(11, 5000 + 330, 260.0, 0.0, 0.0, 90.0);
+        let (a1, v1) = e.validate_verbose(1, &p_tp1, at(base, 330));
+        assert!(matches!(a1, Action::Rollback(_)), "First highway teleport must rollback");
+        assert_eq!(v1, Some(Violation::Teleport));
+
+        // Second jump -> Kick
+        let p_tp2 = pkt(12, 5000 + 363, 4000.0, 0.0, 0.0, 90.0);
+        let (a2, v2) = e.validate_verbose(1, &p_tp2, at(base, 363));
+        assert!(matches!(a2, Action::Kick(Violation::Teleport)));
+        assert_eq!(v2, Some(Violation::Teleport));
+
+        let stats = e.stats_snapshot();
+        assert_eq!(stats.teleport, 2);
+        assert_eq!(stats.rollbacks, 1);
+        assert_eq!(stats.kicks, 1);
+        assert_eq!(stats.count_for(Violation::Teleport), 2);
+    }
+
+    #[test]
+    fn legit_f7_service_garage_ferry_transition_no_false_positive_and_no_cheat_loophole() {
+        let (e, base) = engine();
+
+        // 1. Zone-authorized F7 service / garage transition (even while moving)
+        let p1 = pkt(1, 5000, 1000.0, 10.0, 2000.0, 80.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        e.authorize_teleport(1);
+        e.authorize_respawn(1, 12);
+        let p_service = pkt(2, 5033, -59601.3, 12.0, -7667.9, 0.0);
+        let (a_srv, v_srv) = e.validate_verbose(1, &p_service, at(base, 33));
+        assert!(matches!(a_srv, Action::Accept), "Authorized F7/service teleport must be accepted: {:?}", v_srv);
+        assert_eq!(e.strikes(1), Some(0));
+
+        // 2. Legit unlisted ferry crossing: stationary (< 5 km/h) before & after + >= 2.0 s loading pause
+        let p_ferry_wait = pkt(3, 5500, -59601.3, 12.0, -7667.9, 0.0);
+        assert!(matches!(e.validate(1, &p_ferry_wait, at(base, 500)), Action::Accept));
+
+        // 3.5 s loading screen -> Dover port 35 km away at 0 km/h
+        let p_ferry_land = pkt(4, 9000, -25000.0, 10.0, -4000.0, 0.0);
+        let (a_ferry, v_ferry) = e.validate_verbose(1, &p_ferry_land, at(base, 4000));
+        assert!(matches!(a_ferry, Action::Accept), "Legit ferry crossing must be accepted: {:?}", v_ferry);
+        assert_eq!(e.strikes(1), Some(0));
+        assert_eq!(e.stats_snapshot().teleport, 0);
+
+        // 3. Anti-loophole check: repeated stationary pause-and-teleport within 60 s MUST be caught!
+        let p_abuse = pkt(5, 13000, 15000.0, 10.0, 10000.0, 0.0);
+        let (a_abuse, v_abuse) = e.validate_verbose(1, &p_abuse, at(base, 8000));
+        assert!(matches!(a_abuse, Action::Rollback(_)), "Repeated pause-teleport within 60 s must be caught");
+        assert_eq!(v_abuse, Some(Violation::Teleport));
+        assert_eq!(e.stats_snapshot().teleport, 1);
+
+        // 4. Anti-loophole check: stationary jump WITHOUT >= 2s pause MUST be caught even after 60s!
+        let (e2, base2) = engine();
+        assert!(matches!(e2.validate(1, &pkt(1, 5000, 0.0, 0.0, 0.0, 0.0), at(base2, 0)), Action::Accept));
+        let (a_fast, v_fast) = e2.validate_verbose(1, &pkt(2, 5500, 10_000.0, 0.0, 0.0, 0.0), at(base2, 500));
+        assert!(matches!(a_fast, Action::Rollback(_)));
+        assert_eq!(v_fast, Some(Violation::Teleport));
+    }
+
+    #[test]
+    fn impossible_positive_acceleration_and_vector_reversal_caught_with_counter() {
+        // Part A: Impossible instantaneous positive acceleration spike (0 -> 115 km/h in 33 ms)
+        let (e, base) = engine();
+        let p1 = pkt(1, 5000, 0.0, 0.0, 0.0, 0.0);
+        assert!(matches!(e.validate(1, &p1, at(base, 0)), Action::Accept));
+
+        let p_boost = pkt(2, 5033, 1.0, 0.0, 0.0, 115.0);
+        let (a_boost, v_boost) = e.validate_verbose(1, &p_boost, at(base, 33));
+        assert!(matches!(a_boost, Action::Rollback(_)), "Instant 0->115 km/h boost must rollback");
+        assert_eq!(v_boost, Some(Violation::Acceleration));
+        assert_eq!(e.stats_snapshot().acceleration, 1);
+        assert_eq!(e.stats_snapshot().rollbacks, 1);
+
+        // Part B: Sustained impossible positive acceleration over window (0 -> 108 km/h = 30 m/s in 150 ms -> 200 m/s^2)
+        let (e2, base2) = engine();
+        assert!(matches!(e2.validate(1, &pkt(1, 5000, 0.0, 0.0, 0.0, 0.0), at(base2, 0)), Action::Accept));
+        let (a2, v2) = e2.validate_verbose(1, &pkt(2, 5150, 4.0, 0.0, 0.0, 108.0), at(base2, 150));
+        assert!(matches!(a2, Action::Rollback(_)));
+        assert_eq!(v2, Some(Violation::Acceleration));
+        assert_eq!(e2.stats_snapshot().acceleration, 1);
+
+        // Part C: High-speed 180-degree velocity vector reversal (moving +X at 90 km/h -> instant -X at 90 km/h)
+        let (e3, base3) = engine();
+        assert!(matches!(e3.validate(1, &pkt(1, 5000, 0.0, 0.0, 0.0, 90.0), at(base3, 0)), Action::Accept));
+        assert!(matches!(e3.validate(1, &pkt(2, 5033, 0.825, 0.0, 0.0, 90.0), at(base3, 33)), Action::Accept));
+        // Instant 180-deg flip: moved -0.825 m in 33 ms while still reporting 90 km/h!
+        let (a_rev, v_rev) = e3.validate_verbose(1, &pkt(3, 5066, 0.0, 0.0, 0.0, 90.0), at(base3, 66));
+        assert!(matches!(a_rev, Action::Rollback(_)), "180-deg high-speed vector reversal must rollback");
+        assert_eq!(v_rev, Some(Violation::Acceleration));
+        assert_eq!(e3.stats_snapshot().acceleration, 1);
+    }
+
+    #[test]
+    fn nan_inf_and_out_of_bounds_fields_rejected_as_invalid_data_with_counter() {
+        let mut cfg = AntiCheatConfig::default();
+        cfg.kick_threshold = 100; // Keep player alive across all field checks
+        let e = AntiCheatEngine::new(cfg);
+        e.register_player(1, false);
+        let base = Instant::now();
+
+        let cases: Vec<(&str, PlayerSyncPacket)> = vec![
+            ("pos_x NaN", pkt(1, 5000, f64::NAN, 0.0, 0.0, 0.0)),
+            ("pos_z Inf", pkt(2, 5033, 0.0, 0.0, f64::INFINITY, 0.0)),
+            ("pos_x > world_limit_m", pkt(3, 5066, 2_500_000.0, 0.0, 0.0, 0.0)),
+            ("trailer_pos_x NaN", {
+                let mut p = pkt(4, 5099, 0.0, 0.0, 0.0, 0.0);
+                p.trailer_pos_x = f64::NAN;
+                p
+            }),
+            ("trailer_pos_z > world_limit_m", {
+                let mut p = pkt(5, 5132, 0.0, 0.0, 0.0, 0.0);
+                p.trailer_pos_z = -3_000_000.0;
+                p
+            }),
+            ("heading NaN", {
+                let mut p = pkt(6, 5165, 0.0, 0.0, 0.0, 0.0);
+                p.heading = f32::NAN;
+                p
+            }),
+            ("pitch Inf", {
+                let mut p = pkt(7, 5198, 0.0, 0.0, 0.0, 0.0);
+                p.pitch = f32::NEG_INFINITY;
+                p
+            }),
+            ("roll NaN", {
+                let mut p = pkt(8, 5231, 0.0, 0.0, 0.0, 0.0);
+                p.roll = f32::NAN;
+                p
+            }),
+            ("speed_kph Inf", pkt(9, 5264, 0.0, 0.0, 0.0, f32::INFINITY)),
+            ("steer_angle OOB", {
+                let mut p = pkt(10, 5297, 0.0, 0.0, 0.0, 0.0);
+                p.steer_angle = 2.0;
+                p
+            }),
+            ("wheel_rotation NaN", {
+                let mut p = pkt(11, 5330, 0.0, 0.0, 0.0, 0.0);
+                p.wheel_rotation = f32::NAN;
+                p
+            }),
+        ];
+
+        for (idx, (label, p)) in cases.iter().enumerate() {
+            let (action, viol) = e.validate_verbose(1, p, at(base, (idx as u64) * 33));
+            assert!(matches!(action, Action::Drop), "{label} must be dropped");
+            assert_eq!(viol, Some(Violation::InvalidData), "{label} must report InvalidData");
+        }
+
+        let stats = e.stats_snapshot();
+        assert_eq!(stats.invalid_data, cases.len() as u64);
+        assert_eq!(stats.total_violations(), cases.len() as u64);
     }
 }
 

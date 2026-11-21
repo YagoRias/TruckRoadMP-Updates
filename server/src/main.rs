@@ -289,7 +289,17 @@ fn main() -> io::Result<()> {
     println!("[INFO] Tick rate: {} Hz ({} ms interval)", config.tick_rate_hz, 1000 / config.tick_rate_hz as u64);
     println!("[INFO] Speed limit: {:.0} km/h (Anti-Cheat Server-Authoritative)", config.max_speed_kph);
     println!("[INFO] Max players: {}", config.max_players);
-    println!("[INFO] Area-of-Interest (AOI) Radius: {} meters", config.aoi_radius_m);
+    println!(
+        "[INFO] Area-of-Interest (AOI) 3-Ring Adaptive: R1 0-{:.0}m @ {}Hz | R2 {:.0}-{:.0}m @ {}Hz | R3 {:.0}-{:.0}m @ {}Hz",
+        config.aoi_ring1_radius_m,
+        config.tick_rate_hz,
+        config.aoi_ring1_radius_m,
+        config.aoi_ring2_radius_m,
+        config.aoi_ring2_hz,
+        config.aoi_ring2_radius_m,
+        config.aoi_radius_m,
+        config.aoi_ring3_hz
+    );
     println!("[INFO] Server-Authoritative World: AI Traffic + Game Time + Weather/Rain ENABLED");
     println!("------------------------------------------------------------");
 
@@ -560,23 +570,36 @@ fn main() -> io::Result<()> {
                 let mut current_aoi = std::collections::HashSet::new();
 
                 if let Some(local_sync) = sync_opt {
+                    let query_radius = config.aoi_radius_m.max(world::CROWD_AI_RADIUS_M as f32);
+                    let nearby_ids = spatial_grid.query_nearby(
+                        local_sync.pos_x,
+                        local_sync.pos_z,
+                        query_radius,
+                    );
+
                     if broadcast_ai_traffic {
+                        let crowd_r_sq = world::CROWD_AI_RADIUS_M * world::CROWD_AI_RADIUS_M;
+                        let mut nearby_real_players: usize = 0;
+                        for &cand_id in &nearby_ids {
+                            if let Some(cand_sync) = sessions.get_by_id(cand_id).and_then(|p| p.last_sync) {
+                                let cdx = local_sync.pos_x - cand_sync.pos_x;
+                                let cdz = local_sync.pos_z - cand_sync.pos_z;
+                                if cdx * cdx + cdz * cdz <= crowd_r_sq {
+                                    nearby_real_players += 1;
+                                }
+                            }
+                        }
                         let ai_pkt = world.build_ai_traffic_packet_for_player(
                             local_sync.pos_x,
                             local_sync.pos_y,
                             local_sync.pos_z,
                             config.aoi_radius_m,
+                            nearby_real_players,
                         );
                         let ai_bytes = ai_pkt.to_bytes();
                         let send_len = 10 + (ai_pkt.count as usize) * AiTrafficVehicleEntry::SIZE;
                         let _ = socket.send_to(&ai_bytes[..send_len], player_addr);
                     }
-
-                    let nearby_ids = spatial_grid.query_nearby(
-                        local_sync.pos_x,
-                        local_sync.pos_z,
-                        config.aoi_radius_m,
-                    );
 
                     let max_aoi_sq = (config.aoi_radius_m as f64) * (config.aoi_radius_m as f64);
 
@@ -598,45 +621,66 @@ fn main() -> io::Result<()> {
                                     continue;
                                 }
 
+                                // Always keep every in-AOI player registered even on ticks throttled by Ring 2/3
+                                // so clients NEVER receive spurious PlayerDespawn packets.
                                 current_aoi.insert(other_id);
 
-                                let local_spawn_age_s = now.duration_since(local_spawned_at).as_secs();
-                                let other_spawn_age_s = now.duration_since(other_player.spawned_at).as_secs();
+                                let is_newly_visible = !prev_aoi.contains(&other_id);
+                                let aoi_ring = spatial::classify_aoi_ring_with_radii(
+                                    dist_sq.sqrt(),
+                                    config.aoi_ring1_radius_m as f64,
+                                    config.aoi_ring2_radius_m as f64,
+                                    config.aoi_radius_m as f64,
+                                );
+                                let send_sync_this_tick = spatial::should_send_sync_on_tick_with_rates(
+                                    aoi_ring,
+                                    server_tick_counter,
+                                    config.tick_rate_hz,
+                                    config.aoi_ring2_hz,
+                                    config.aoi_ring3_hz,
+                                    player_id,
+                                    other_id,
+                                    is_newly_visible,
+                                );
 
-                                // 1) Standart Doğma Koruması: ilk SPAWN_GRACE_S saniye hayalet modu
-                                let spawn_active = local_spawn_age_s < SPAWN_GRACE_S || other_spawn_age_s < SPAWN_GRACE_S;
+                                if send_sync_this_tick {
+                                    let local_spawn_age_s = now.duration_since(local_spawned_at).as_secs();
+                                    let other_spawn_age_s = now.duration_since(other_player.spawned_at).as_secs();
 
-                                // 1b) NCZ (servis / yükleme sahası) ve çıkış sonrası geçici hayalet:
-                                // Çiftten biri bölgedeyse veya bölgeden yeni çıktıysa iki araç birbirinin
-                                // içinden geçer (aynı tamir yuvasında üst üste doğma = fizik patlaması engeli).
-                                let local_in_zone = local_in_zone_flag;
-                                let other_in_zone = other_player.in_zone;
-                                let zone_grace_active = local_ghost_until.map_or(false, |t| now < t)
-                                    || other_player.ghost_until.map_or(false, |t| now < t);
-                                let ncz_active = local_in_zone || other_in_zone || zone_grace_active;
+                                    // 1) Standart Doğma Koruması: ilk SPAWN_GRACE_S saniye hayalet modu
+                                    let spawn_active = local_spawn_age_s < SPAWN_GRACE_S || other_spawn_age_s < SPAWN_GRACE_S;
 
-                                // 2) Anti-Fuse / Çarpışma Tuzağı Koruması:
-                                // Sadece doğma sürecindeki bir oyuncu başka bir aracın tam merkezinde
-                                // (koordinat çakışması < 5 cm / 0.05 metre) doğmuşsa devreye girer.
-                                // 5 santimetrenin üzerindeki tüm mesafelerde (10 cm, tampon tampona duruş,
-                                // yan yana şeritler) çarpışma %100 açıktır ve asla hayalet modu devreye girmez!
-                                let is_cabin_fused = horiz_dist_sq < (0.05 * 0.05) && dy.abs() < 2.0;
-                                let anti_fuse_active = is_cabin_fused && (local_spawn_age_s < 45 || other_spawn_age_s < 45);
+                                    // 1b) NCZ (servis / yükleme sahası) ve çıkış sonrası geçici hayalet:
+                                    // Çiftten biri bölgedeyse veya bölgeden yeni çıktıysa iki araç birbirinin
+                                    // içinden geçer (aynı tamir yuvasında üst üste doğma = fizik patlaması engeli).
+                                    let local_in_zone = local_in_zone_flag;
+                                    let other_in_zone = other_player.in_zone;
+                                    let zone_grace_active = local_ghost_until.map_or(false, |t| now < t)
+                                        || other_player.ghost_until.map_or(false, |t| now < t);
+                                    let ncz_active = local_in_zone || other_in_zone || zone_grace_active;
 
-                                if spawn_active || anti_fuse_active || ncz_active {
-                                    other_sync.flags |= truckroad_shared::FLAG_GHOST_MODE;
-                                    if ncz_active {
-                                        other_sync.flags |= truckroad_shared::FLAG_IN_NCZ;
+                                    // 2) Anti-Fuse / Çarpışma Tuzağı Koruması:
+                                    // Sadece doğma sürecindeki bir oyuncu başka bir aracın tam merkezinde
+                                    // (koordinat çakışması < 5 cm / 0.05 metre) doğmuşsa devreye girer.
+                                    // 5 santimetrenin üzerindeki tüm mesafelerde (10 cm, tampon tampona duruş,
+                                    // yan yana şeritler) çarpışma %100 açıktır ve asla hayalet modu devreye girmez!
+                                    let is_cabin_fused = horiz_dist_sq < (0.05 * 0.05) && dy.abs() < 2.0;
+                                    let anti_fuse_active = is_cabin_fused && (local_spawn_age_s < 45 || other_spawn_age_s < 45);
+
+                                    if spawn_active || anti_fuse_active || ncz_active {
+                                        other_sync.flags |= truckroad_shared::FLAG_GHOST_MODE;
+                                        if ncz_active {
+                                            other_sync.flags |= truckroad_shared::FLAG_IN_NCZ;
+                                        }
+                                    } else {
+                                        other_sync.flags &= !(truckroad_shared::FLAG_GHOST_MODE | truckroad_shared::FLAG_IN_NCZ);
                                     }
-                                } else {
-                                    other_sync.flags &= !(truckroad_shared::FLAG_GHOST_MODE | truckroad_shared::FLAG_IN_NCZ);
+
+                                    let bytes = other_sync.to_bytes();
+                                    let _ = socket.send_to(&bytes, player_addr);
                                 }
 
-                                let bytes = other_sync.to_bytes();
-                                let _ = socket.send_to(&bytes, player_addr);
-
                                 // Send authoritative PlayerSpawnPacket ONLY when newly visible in AOI or once every 300 server ticks (5s)
-                                let is_newly_visible = !prev_aoi.contains(&other_id);
                                 if is_newly_visible || server_tick_counter % 300 == 0 {
                                     let mut name_buf = [0u8; 32];
                                     let n_bytes = other_player.name.as_bytes();
@@ -1287,12 +1331,14 @@ fn handle_packet(
                         player.last_seen = now;
                     }
 
-                    // NCZ geçiş tespiti (doğrulamadan ÖNCE): F7 + Enter ile servise ışınlanma
-                    // yalnızca kayıtlı `service` bölgesine meşrudur ve cooldown ile sınırlıdır.
+                    // NCZ geçiş tespiti (doğrulamadan ÖNCE): F7 + Enter (servis), feribot/liman
+                    // veya garaj hızlı seyahat ışınlanması yalnızca kayıtlı izinli bölgelere
+                    // (`Service` / `Ferry` / `Garage` veya adından tanınan `Garage_*` / `*_PORT`)
+                    // meşrudur ve cooldown ile sınırlıdır.
                     let new_zone = zones.find(sync.pos_x, sync.pos_z);
                     let mut authorized_tp = false;
                     if let (Some(zn), Some(player)) = (new_zone, sessions.get_by_id(player_id)) {
-                        if !player.in_zone && zn.kind.allows_teleport() {
+                        if zn.allows_teleport() {
                             let cooled = player
                                 .last_zone_tp
                                 .map_or(true, |t| now.duration_since(t).as_secs() >= ZONE_TP_COOLDOWN_S);
@@ -1302,11 +1348,14 @@ fn handle_packet(
                             });
                             if cooled && jump > ZONE_TP_MIN_JUMP_M {
                                 anticheat.authorize_teleport(player_id);
-                                // Sunucu tarafında zamanlı muafiyet: servis ışınlaması
+                                // Sunucu tarafında zamanlı muafiyet: servis/garaj/feribot ışınlaması
                                 // meşru bir konum sıçramasıdır, hile değildir.
                                 anticheat.authorize_respawn(player_id, ZONE_EXIT_GRACE_S);
                                 authorized_tp = true;
-                                println!("[NCZ] Player ID {} servis ışınlanması yetkilendirildi -> '{}' ({:.0} m)", player_id, zn.name, jump);
+                                println!(
+                                    "[NCZ] Player ID {} meşru bölge ışınlanması yetkilendirildi ({:?}) -> '{}' ({:.0} m)",
+                                    player_id, zn.kind, zn.name, jump
+                                );
                             }
                         }
                     }
@@ -1398,19 +1447,36 @@ fn handle_packet(
                         }
                         anticheat::Action::Drop => {
                             if let Some(v) = violation {
-                                println!("[ANTICHEAT] Dropped packet from Player ID {} ({})", player_id, v);
+                                let strikes = anticheat.strikes(player_id).unwrap_or(0);
+                                let viol_count = anticheat.violation_count(v);
+                                println!(
+                                    "[ANTICHEAT DROP] player_id={} violation={} strikes={} violation_count={}",
+                                    player_id, v, strikes, viol_count
+                                );
                             }
                         }
                         anticheat::Action::Rollback(valid_pkt) => {
                             if let Some(v) = violation {
-                                println!("[ANTICHEAT ROLLBACK] Player ID {} ({}) snapped back", player_id, v);
+                                let strikes = anticheat.strikes(player_id).unwrap_or(0);
+                                let viol_count = anticheat.violation_count(v);
+                                let stats = anticheat.stats_snapshot();
+                                println!(
+                                    "[ANTICHEAT ROLLBACK] player_id={} violation={} strikes={} violation_count={} total_rollbacks={}",
+                                    player_id, v, strikes, viol_count, stats.rollbacks
+                                );
                             } else {
                                 println!("[GLITCH RESCUE] Player ID {} rescued from physics bug (void/catapult) to safe road (0 strikes)", player_id);
                             }
                             let _ = socket.send_to(&valid_pkt.to_bytes(), src_addr);
                         }
                         anticheat::Action::Kick(v) => {
-                            println!("[ANTICHEAT KICK] Player ID {} kicked: {}", player_id, v);
+                            let strikes = anticheat.strikes(player_id).unwrap_or(0);
+                            let viol_count = anticheat.violation_count(v);
+                            let stats = anticheat.stats_snapshot();
+                            println!(
+                                "[ANTICHEAT KICK] player_id={} violation={} strikes={} violation_count={} total_kicks={}",
+                                player_id, v, strikes, viol_count, stats.kicks
+                            );
                             anticheat.remove_player(player_id);
                             sessions.remove(player_id);
                             broadcast_despawn(socket, sessions, player_id);

@@ -58,6 +58,18 @@ struct Vec3 {
     float z = 0.0f;
 };
 
+/// 64-bit world-space vector used to preserve sub-millimetre precision at
+/// extreme ETS2/ATS map coordinates (±150,000 m and beyond).
+struct Vec3d {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+};
+
+/// World tile size (metres) used to rebase `RenderModel` vertices into a local
+/// frame before narrowing to `float`, matching Prism3D's 512 m `position_t` grid.
+constexpr double kRenderTileSize = 512.0;
+
 inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 operator*(const Vec3& a, float s)        { return {a.x * s, a.y * s, a.z * s}; }
@@ -221,18 +233,30 @@ inline Vec3 pose_forward(const VehiclePose& p) { Vec3 r, u, f; pose_basis(p, r, 
 inline Vec3 pose_right  (const VehiclePose& p) { Vec3 r, u, f; pose_basis(p, r, u, f); return r; }
 inline Vec3 pose_up     (const VehiclePose& p) { Vec3 r, u, f; pose_basis(p, r, u, f); return u; }
 
-/// Vehicle-local -> world. Local axes: +x = right, +y = up, +z = forward.
-inline Vec3 pose_to_world(const VehiclePose& p, float lx, float ly, float lz) {
+/// Vehicle-local -> world in full 64-bit double precision.
+/// Local axes: +x = right, +y = up, +z = forward.
+inline Vec3d pose_to_world_d(const VehiclePose& p, float lx, float ly, float lz) {
     Vec3 right, up, fwd;
     pose_basis(p, right, up, fwd);
-    return {static_cast<float>(p.x) + right.x * lx + up.x * ly + fwd.x * lz,
-            static_cast<float>(p.y) + right.y * lx + up.y * ly + fwd.y * lz,
-            static_cast<float>(p.z) + right.z * lx + up.z * ly + fwd.z * lz};
+    return {p.x + static_cast<double>(right.x) * lx + static_cast<double>(up.x) * ly + static_cast<double>(fwd.x) * lz,
+            p.y + static_cast<double>(right.y) * lx + static_cast<double>(up.y) * ly + static_cast<double>(fwd.y) * lz,
+            p.z + static_cast<double>(right.z) * lx + static_cast<double>(up.z) * ly + static_cast<double>(fwd.z) * lz};
+}
+
+/// Vehicle-local -> world (float). For large world coordinates, call with an
+/// origin-rebased `VehiclePose` (as `build_vehicle_model` does) or use `pose_to_world_d`.
+inline Vec3 pose_to_world(const VehiclePose& p, float lx, float ly, float lz) {
+    const Vec3d w = pose_to_world_d(p, lx, ly, lz);
+    return {static_cast<float>(w.x), static_cast<float>(w.y), static_cast<float>(w.z)};
 }
 
 /// The point of the vehicle that carries the trailer (the rear axle / fifth
 /// wheel). This is the SHARED articulation pivot of truck and trailer.
 constexpr float kTruckRearAxleZ = -2.0f;
+
+inline Vec3d truck_rear_axle_world_d(const VehiclePose& p) {
+    return pose_to_world_d(p, 0.0f, 0.0f, kTruckRearAxleZ);
+}
 
 inline Vec3 truck_rear_axle_world(const VehiclePose& p) {
     return pose_to_world(p, 0.0f, 0.0f, kTruckRearAxleZ);
@@ -251,11 +275,14 @@ constexpr float kMaxTrailerLength     = 16.5f;
 constexpr float kTrailerBodyLength    = 9.6f;
 
 struct TrailerTransform {
-    Vec3  pivot{0.0f, 0.0f, 0.0f};  ///< == the truck's rear axle (shared pivot)
-    float yaw_deg = 0.0f;          ///< truck heading + articulation
-    float pitch_deg = 0.0f;
-    float length_m = kDefaultTrailerLength;
-    bool  valid = false;
+    Vec3   pivot{0.0f, 0.0f, 0.0f};  ///< == the truck's rear axle (float view)
+    double pivot_x = 0.0;            ///< full 64-bit precision pivot X
+    double pivot_y = 0.0;            ///< full 64-bit precision pivot Y
+    double pivot_z = 0.0;            ///< full 64-bit precision pivot Z
+    float  yaw_deg = 0.0f;           ///< truck heading + articulation
+    float  pitch_deg = 0.0f;
+    float  length_m = kDefaultTrailerLength;
+    bool   valid = false;
 };
 
 /// Computes the trailer placement.
@@ -274,25 +301,29 @@ inline TrailerTransform compute_trailer_transform(const VehiclePose& truck,
                                                   bool has_wire,
                                                   float length_m = kDefaultTrailerLength) {
     TrailerTransform t;
-    t.pivot = truck_rear_axle_world(truck);
+    const Vec3d pivot_d = truck_rear_axle_world_d(truck);
+    t.pivot_x = pivot_d.x;
+    t.pivot_y = pivot_d.y;
+    t.pivot_z = pivot_d.z;
+    t.pivot = {static_cast<float>(pivot_d.x),
+               static_cast<float>(pivot_d.y),
+               static_cast<float>(pivot_d.z)};
     t.yaw_deg = wrap_360(truck.yaw_deg + articulation_deg);
     t.pitch_deg = 0.0f;
     t.length_m = (std::max)(kMinTrailerLength, (std::min)(kMaxTrailerLength, length_m));
     t.valid = true;
 
     if (has_wire && std::isfinite(wire_x) && std::isfinite(wire_y) && std::isfinite(wire_z)) {
-        const Vec3 wire{static_cast<float>(wire_x), static_cast<float>(wire_y), static_cast<float>(wire_z)};
-        const Vec3 delta = wire - t.pivot;
+        const double dx = wire_x - t.pivot_x;
+        const double dz = wire_z - t.pivot_z;
 
         // The trailer's own forward axis (pitch is ignored for the check).
-        const float yr = t.yaw_deg * kDegToRad;
-        const Vec3 tfwd{std::sin(yr), 0.0f, -std::cos(yr)};
-
-        const float along = dot(delta, tfwd);   // negative: the origin is behind
+        const double yr = static_cast<double>(t.yaw_deg) * (3.14159265358979323846 / 180.0);
+        const double along = dx * std::sin(yr) - dz * std::cos(yr);   // negative: the origin is behind
         // The origin of the trailer sits at the kingpin, so the distance along
         // the axis must stay small. A larger distance means the reported
         // position belongs to a different vehicle.
-        if (along > 6.0f || along < -30.0f) {
+        if (along > 6.0 || along < -30.0) {
             t.valid = false;
         }
     }
@@ -302,9 +333,10 @@ inline TrailerTransform compute_trailer_transform(const VehiclePose& truck,
 /// The pose of the trailer body (its origin is the shared hitch pivot).
 inline VehiclePose trailer_pose(const TrailerTransform& t) {
     VehiclePose p;
-    p.x = t.pivot.x;
-    p.y = t.pivot.y;
-    p.z = t.pivot.z;
+    const bool has_double_pivot = (t.pivot_x != 0.0 || t.pivot_y != 0.0 || t.pivot_z != 0.0);
+    p.x = has_double_pivot ? t.pivot_x : static_cast<double>(t.pivot.x);
+    p.y = has_double_pivot ? t.pivot_y : static_cast<double>(t.pivot.y);
+    p.z = has_double_pivot ? t.pivot_z : static_cast<double>(t.pivot.z);
     p.yaw_deg = t.yaw_deg;
     p.pitch_deg = t.pitch_deg;
     p.roll_deg = 0.0f;
@@ -457,6 +489,14 @@ enum class DetailLevel : int {
 };
 
 struct RenderModel {
+    /// 64-bit world-space tile origin (multiples of `kRenderTileSize` = 512 m).
+    /// All `Face::v` and `Line::a/b` coordinates are stored relative to this
+    /// origin so `float` vertices never suffer quantization jitter at ±150 km.
+    /// Near world origin (`|x|,|y|,|z| < 256 m`), origin is `(0, 0, 0)`.
+    double origin_x = 0.0;
+    double origin_y = 0.0;
+    double origin_z = 0.0;
+
     std::vector<Face> faces;
     std::vector<Line> lines;
     /// Scratch buffers of the depth sort. They keep their capacity between the
@@ -466,10 +506,52 @@ struct RenderModel {
     std::vector<Face> sorted;
 
     void clear() {
+        origin_x = 0.0;
+        origin_y = 0.0;
+        origin_z = 0.0;
         faces.clear();
         lines.clear();
     }
 };
+
+/// Model-local vertex -> camera space with 64-bit origin subtraction BEFORE
+/// adding the small local `Vec3` offset (eliminates ±150 km float32 jitter).
+inline CameraSpace to_camera_space(const Camera& cam, const RenderModel& model,
+                                   const Vec3& local_v) {
+    float sin_h = cam.sin_h;
+    float cos_h = cam.cos_h;
+    if (!cam.basis_valid) {
+        const float rad = cam.heading_deg * kDegToRad;
+        sin_h = std::sin(rad);
+        cos_h = std::cos(rad);
+    }
+
+    const double dx = (model.origin_x - cam.pos_x) + static_cast<double>(local_v.x);
+    const double dy = (model.origin_y - cam.pos_y) + static_cast<double>(local_v.y);
+    const double dz = (model.origin_z - cam.pos_z) + static_cast<double>(local_v.z);
+
+    CameraSpace cs;
+    cs.fwd   = static_cast<float>(dx * sin_h - dz * cos_h);
+    cs.right = static_cast<float>(dx * cos_h + dz * sin_h);
+    cs.up    = static_cast<float>(dy);
+    cs.valid = cs.fwd > 0.0f;
+    return cs;
+}
+
+/// Model-local vertex -> screen pixel with 64-bit origin subtraction.
+inline Projected project_point(const Camera& cam, const RenderModel& model,
+                               const Vec3& local_v, float up_offset = 0.0f) {
+    const CameraSpace cs = to_camera_space(cam, model, local_v);
+    Projected p;
+    p.depth = cs.fwd;
+    p.valid = cs.valid;
+    if (!cs.valid) return p;
+
+    const float up = cs.up + up_offset;
+    p.x = cam.center_x + (cs.right / cs.fwd) * cam.fov_scale;
+    p.y = cam.center_y - (up / cs.fwd) * cam.fov_scale;
+    return p;
+}
 
 /// Direction of the (fake) sun used for the face shading.
 inline Vec3 sun_direction() { return normalize(Vec3{-0.32f, 0.84f, -0.44f}); }
@@ -1093,11 +1175,20 @@ inline void add_van_body(RenderModel& out, const VehiclePose& p, float r, float 
     }
 }
 
-/// Builds the complete 3D model of a remote vehicle (world space).
+/// Builds the complete 3D model of a remote vehicle (tile-origin-relative space).
 inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, RenderModel& out) {
     out.clear();
 
-    const VehiclePose& p = vis.pose;
+    // Snap the 64-bit model origin to a 512 m world tile so all generated float
+    // vertices stay within ±256 m of origin (< 0.03 mm precision across ±150 km).
+    out.origin_x = std::round(vis.pose.x / kRenderTileSize) * kRenderTileSize;
+    out.origin_y = std::round(vis.pose.y / kRenderTileSize) * kRenderTileSize;
+    out.origin_z = std::round(vis.pose.z / kRenderTileSize) * kRenderTileSize;
+
+    VehiclePose p = vis.pose;
+    p.x -= out.origin_x;
+    p.y -= out.origin_y;
+    p.z -= out.origin_z;
     const Appearance& app = vis.appearance;
 
     // ── The paint ─────────────────────────────────────────────────────────
@@ -1475,7 +1566,9 @@ inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, Re
     if (vis.has_trailer) {
         const TrailerTransform t = compute_trailer_transform(
             p, vis.trailer_articulation_deg,
-            vis.trailer_wire_x, vis.trailer_wire_y, vis.trailer_wire_z,
+            vis.trailer_wire_x - out.origin_x,
+            vis.trailer_wire_y - out.origin_y,
+            vis.trailer_wire_z - out.origin_z,
             vis.has_trailer_wire,
             trailer_body_length(app.trailer_body));
 
@@ -1555,7 +1648,7 @@ inline void sort_faces_by_depth(RenderModel& model, const Camera& cam) {
         const Face& f = model.faces[i];
         float sum = 0.0f;
         for (int v = 0; v < f.count; ++v) {
-            sum += to_camera_space(cam, f.v[v].x, f.v[v].y, f.v[v].z).fwd;
+            sum += to_camera_space(cam, model, f.v[v]).fwd;
         }
         model.depths[i] = sum / static_cast<float>(f.count);
         model.order[i] = i;

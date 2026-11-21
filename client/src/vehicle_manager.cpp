@@ -720,7 +720,7 @@ void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCam
         bool visible = true;
         float depth_sum = 0.0f;
         for (int i = 0; i < f.count; ++i) {
-            const vrm::Projected p = vrm::project_point(camera, f.v[i].x, f.v[i].y, f.v[i].z);
+            const vrm::Projected p = vrm::project_point(camera, model, f.v[i]);
             if (!p.valid) {           // a vertex is behind the camera
                 visible = false;
                 break;
@@ -736,8 +736,8 @@ void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCam
 
     // ── The wheel spokes (they make the wheel rotation visible) ───────────
     for (const auto& l : model.lines) {
-        const vrm::Projected pa = vrm::project_point(camera, l.a.x, l.a.y, l.a.z);
-        const vrm::Projected pb = vrm::project_point(camera, l.b.x, l.b.y, l.b.z);
+        const vrm::Projected pa = vrm::project_point(camera, model, l.a);
+        const vrm::Projected pb = vrm::project_point(camera, model, l.b);
         if (!pa.valid || !pb.valid) continue;
         draw->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y),
                       pack_color(l.cr, l.cg, l.cb, l.ca), l.thickness);
