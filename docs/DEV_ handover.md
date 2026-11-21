@@ -211,6 +211,9 @@ Exception Code: 0xC0000005   Faulting Module: eurotrucks2.exe   RVA 0x4FC2B7
 denetleyicisi ofseti **`g_set_weather` handler'ının kodundan okunur** (sabit
 adres değil, güncellemeye dayanıklı); denetleyici null ise komut gönderilmez.
 
+**Aynı risk `g_set_time` için de var** (`0x1403FDDBE: mov rcx, [rcx+0x998]`) →
+denetim **tüm `g_set_*` komutlarına** uygulandı (`is_world_environment_available_now`).
+
 **CANLI DOĞRULAMA (21.11.2026 04:57):**
 
 ```
