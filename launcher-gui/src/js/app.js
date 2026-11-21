@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Dynamic App Version Synchronization
 // --------------------------------------------------------------------------
 async function initAppVersion() {
-    let currentVer = window.__TRMP_VERSION__ || 'v0.3.6';
+    let currentVer = window.__TRMP_VERSION__ || 'v0.3.7';
     if (window.api && window.api.getAppVersion) {
         try {
             const res = await window.api.getAppVersion();
@@ -735,13 +735,13 @@ function closeVersionMismatchModal() {
     if (modal) modal.classList.remove('active');
 }
 
-let activeUpdateTargetVersion = window.__TRMP_VERSION__ || 'v0.3.6';
+let activeUpdateTargetVersion = window.__TRMP_VERSION__ || 'v0.3.7';
 
 function showLauncherUpdateModal(info) {
     const modal = document.getElementById('launcherUpdateModal');
     if (!modal) return;
     const metaEl = document.getElementById('launcherUpdateMeta');
-    const curVer = (info && info.currentVersion) || window.__TRMP_VERSION__ || 'v0.3.6';
+    const curVer = (info && info.currentVersion) || window.__TRMP_VERSION__ || 'v0.3.7';
     const newVer = (info && info.latestVersion) || curVer;
     if (metaEl) {
         metaEl.innerHTML = `Mevcut Sürüm: <strong>${curVer}</strong> | Yeni Sürüm: <strong style="color:#38bdf8;">${newVer}</strong>`;
