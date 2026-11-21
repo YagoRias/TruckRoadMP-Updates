@@ -11,6 +11,7 @@
 #include "cheat_command.hpp"
 #include "protocol.hpp"
 #include "vehicle_customization.hpp"
+#include "world_events.hpp"
 #include "imgui.h"
 
 #include <windows.h>
@@ -656,6 +657,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
         render_nametags(net, telemetry);
         render_world_map_blips(net, telemetry);
+        WorldEventsManager::get().render_hud_warnings(telemetry, is_english(), m_cinema_mode);
     }
 
     // The radio HUD belongs to the whole session: it has to be visible while the
@@ -841,12 +843,27 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
             }
         }
 
-        // Server-Authoritative Time, Weather & AI Traffic display
+        // Server-Authoritative Time, Weather (2D Regional Storm Cells or Global) & Wet Grip
         ClientWorldState ws = net.get_world_state();
+        const world_events::RegionalWeatherHudState rw = WorldEventsManager::get().get_weather_hud_state();
         uint32_t mins = ws.game_time_minutes % 1440;
+        const float eff_rain = rw.regional_active ? rw.local_rain_intensity : ws.rain_intensity;
+        const int eff_temp = rw.regional_active ? static_cast<int>(rw.ambient_temp_c) : static_cast<int>(ws.temperature_c);
+
         const char* weather_label = loc("Acik", "Clear");
         ImVec4 weather_col(0.95f, 0.85f, 0.35f, 1.0f);
-        if (ws.weather_id == 1) {
+        if (rw.regional_active) {
+            if (eff_rain >= 0.75f) {
+                weather_label = loc("Firtina", "Storm");
+                weather_col = ImVec4(0.65f, 0.55f, 1.0f, 1.0f);
+            } else if (eff_rain >= 0.35f || rw.prism_weather == 1) {
+                weather_label = loc("Yagmurlu", "Rainy");
+                weather_col = ImVec4(0.35f, 0.78f, 1.0f, 1.0f);
+            } else if (eff_rain >= 0.10f) {
+                weather_label = loc("Bulutlu", "Cloudy");
+                weather_col = ImVec4(0.75f, 0.82f, 0.90f, 1.0f);
+            }
+        } else if (ws.weather_id == 1) {
             weather_label = loc("Bulutlu", "Cloudy");
             weather_col = ImVec4(0.75f, 0.82f, 0.90f, 1.0f);
         } else if (ws.weather_id == 2) {
@@ -862,10 +879,21 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0.90f, 0.95f, 1.0f, 1.0f), "%02u:%02u", mins / 60, mins % 60);
         ImGui::SameLine();
-        if (ws.rain_intensity > 0.05f) {
-            ImGui::TextColored(weather_col, "%s (%.0f%% | %dC)", weather_label, ws.rain_intensity * 100.0f, static_cast<int>(ws.temperature_c));
+        if (eff_rain > 0.05f) {
+            ImGui::TextColored(weather_col, "%s (%.0f%% | %dC)", weather_label, eff_rain * 100.0f, eff_temp);
         } else {
-            ImGui::TextColored(weather_col, "%s (%dC)", weather_label, static_cast<int>(ws.temperature_c));
+            ImGui::TextColored(weather_col, "%s (%dC)", weather_label, eff_temp);
+        }
+        if (rw.regional_active && rw.wet_grip_pct < 99) {
+            ImGui::SameLine();
+            ImVec4 grip_col = (rw.wet_grip_pct <= 78)
+                ? ImVec4(1.0f, 0.65f, 0.20f, 1.0f)
+                : ImVec4(0.45f, 0.88f, 1.0f, 1.0f);
+            ImGui::TextColored(grip_col, "[%s: %d%%]", loc("Tutunma", "Grip"), rw.wet_grip_pct);
+        }
+        if ((telemetry.flags & FLAG_WIPERS) != 0 || (telemetry.light_state & LSTATE_WIPERS) != 0) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", loc("[SILECEK]", "[WIPERS]"));
         }
 
         size_t activeActors = m_cached_snapshot.size();
@@ -2745,6 +2773,8 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             net.add_local_system_chat("  /job / /yuk   : Konvoy yuk dagiticisi ekranini acar");
                             net.add_local_system_chat("  /nativespawn  : Motor-native 3B arac ac/kapat (/nativespawn on|off|status)");
                             net.add_local_system_chat("  /weather <0-3>: Sunucu hava durumunu degistirir (0=Gunesli, 1=Bulutlu, 2=Yagmur, 3=Firtina)");
+                            net.add_local_system_chat("  /storm        : Bolgesel firtina hucresi (/storm spawn|clear|list|auto on|off)");
+                            net.add_local_system_chat("  /roadevent    : Dinamik yol olayi (/roadevent spawn [accident|roadwork|lane|police|breakdown] [ttl] | clear | list)");
                             net.add_local_system_chat("  /time <saat>  : Sunucu saatini ayarlar (or. /time 14:00)");
                             net.add_local_system_chat("  F10           : Sinematik / Temiz Ekran Modu (HUD gizleme)");
                         } else {
@@ -3214,6 +3244,8 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 proj_y >= 35.0f && proj_y <= screen_h - 40.0f) {
 
                 bool is_talking = VoiceEngine::get().is_player_speaking(p.id);
+                bool wipers_active = ((p.last_sync.flags & FLAG_WIPERS) != 0) ||
+                                     ((p.last_sync.light_state & LSTATE_WIPERS) != 0);
 
                 ParsedDriverName parsed = ParseDriverTagAndName(p.name);
                 std::string tx_prefix = is_talking ? "[TX] " : "";
@@ -3221,6 +3253,9 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
                 std::string info_str = parsed.name + " (#" + std::to_string(p.id) + ")  |  " +
                                        std::to_string(static_cast<int>(p.distance_m)) + " m  |  " +
                                        std::to_string(static_cast<int>(p.last_sync.speed_kph)) + " km/h";
+                if (wipers_active) {
+                    info_str += is_english() ? "  [W]" : "  [S]";
+                }
 
                 // Vehicle identity: the remote truck and trailer are transferred with their
                 // complete configuration, so the tag can show what the driver is driving.
@@ -3486,7 +3521,8 @@ void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemet
     if (!m_world_map_open || !m_show_world_map_dots) return;
 
     const auto& players = m_cached_snapshot;
-    if (players.empty()) return;
+    const auto road_events = WorldEventsManager::get().get_active_events_snapshot();
+    if (players.empty() && road_events.empty()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     float screen_w = io.DisplaySize.x;
@@ -3597,6 +3633,11 @@ void GuiOverlay::render_world_map_blips(NetworkClient& net, const VehicleTelemet
                             IM_COL32(11, 19, 36, 225), 3.0f);
         draw->AddText(id_pos, IM_COL32(241, 245, 249, 245), id_buf);
     }
+
+    // Dynamic Road Event warning blips on the full-screen world map
+    WorldEventsManager::get().render_world_map_events(
+        draw, proj, center_x, center_y, screen_w, screen_h, view_radius_m,
+        telemetry.pos_x, telemetry.pos_z);
 }
 
 void GuiOverlay::render_voice_hud(NetworkClient& net, const VehicleTelemetryData& telemetry) {

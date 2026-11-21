@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <atomic>
 #include <mutex>
 #include <chrono>
 
@@ -294,6 +295,16 @@ public:
     // post-load world packet applies cleanly (using forced weather `f` once, then `i`).
     void on_enter_drive_session();
 
+    // Enables/disables 2D deterministic regional weather ownership (`0x16 RegionalWeatherSync`).
+    // When active, WorldEventsManager drives strictly-binary g_bad_weather_factor + g_set_weather
+    // while SiiInjector continues managing clock sync and config_local.cfg locks.
+    void set_regional_weather_active(bool active) {
+        m_regional_weather_active.store(active, std::memory_order_relaxed);
+    }
+    bool is_regional_weather_active() const {
+        return m_regional_weather_active.load(std::memory_order_relaxed);
+    }
+
 private:
     SiiInjector() = default;
     ~SiiInjector() = default;
@@ -321,6 +332,7 @@ private:
     ClockDriftController m_drift_controller{};
     std::chrono::steady_clock::time_point m_last_time_cmd_tp{};
     std::chrono::steady_clock::time_point m_last_weather_cmd_tp{};
+    std::atomic<bool> m_regional_weather_active{false};
 };
 
 } // namespace TruckRoad

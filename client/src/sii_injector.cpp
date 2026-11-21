@@ -628,9 +628,11 @@ void SiiInjector::sync_world_environment(uint32_t game_time_minutes, float time_
                     ? 100000
                     : std::chrono::duration_cast<std::chrono::milliseconds>(now_tp - m_last_weather_cmd_tp).count();
 
+                const bool regional_owns_weather = m_regional_weather_active.load(std::memory_order_relaxed);
                 const bool weather_changed = (prism_weather != m_last_live_prism_weather);
-                if (!m_initial_env_applied_in_world ||
-                    (weather_changed && !weather_transition_active && weather_elapsed_ms >= 15000)) {
+                if (!regional_owns_weather &&
+                    (!m_initial_env_applied_in_world ||
+                     (weather_changed && !weather_transition_active && weather_elapsed_ms >= 15000))) {
                     issue_weather = true;
                     use_forced_weather = !m_initial_env_applied_in_world;
                     m_last_live_prism_weather = prism_weather;

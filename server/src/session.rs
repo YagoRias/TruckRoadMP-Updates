@@ -83,6 +83,8 @@ pub struct PlayerSession {
     pub spawned_at: Instant,
     pub last_telemetry_log: Instant,
     pub aoi_known_players: std::collections::HashSet<u32>,
+    /// Secondary 1000m/1150m Road-Event AOI subscription set (max 16 active).
+    pub known_road_events: std::collections::HashSet<u64>,
     /// Oyuncu şu an bir NCZ bölgesinde mi (yalnızca doğrulanmış paketlerle güncellenir).
     pub in_zone: bool,
     /// NCZ/servis çıkışı sonrası geçici hayalet modu bitiş zamanı.
@@ -361,6 +363,7 @@ impl SessionManager {
             spawned_at: Instant::now(),
             last_telemetry_log: Instant::now(),
             aoi_known_players: std::collections::HashSet::new(),
+            known_road_events: std::collections::HashSet::new(),
             in_zone: false,
             ghost_until: None,
             last_zone_tp: None,

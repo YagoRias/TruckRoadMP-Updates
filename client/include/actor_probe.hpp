@@ -551,10 +551,20 @@ namespace offsets {
     constexpr int32_t  kVehLoadStateReady   = 6;
 
     // Truck-only (`game_physics_vehicle`) & Trailer-only (`game_trailer_actor`)
+    constexpr uint32_t kGpvWiperModelInst   = 0x0FE0;  // model_inst_u* exterior wiper instance
+    constexpr uint32_t kGpvCabinHolder      = 0x1050;  // cabin accessory handle -> get_cabin_data()
     constexpr uint32_t kGpvCabinBody        = 0x1278;
     constexpr uint32_t kGpvCoupledTrailer   = 0x1580;
     constexpr uint32_t kGtaSlaveTrailer     = 0x1058;
     constexpr uint32_t kActorTrailerHead    = 0x00C8;
+
+    // Exterior wiper animation (`game_physics_vehicle` -> `cabin_data` / `model_inst_u`)
+    constexpr uint32_t kVehDataAccList      = 0x0038;  // accessory list ptr inside vehicle_u (`[gpv + 0x1F8]`)
+    constexpr uint32_t kCabinWiperAnimLhd   = 0x0288;  // const char* wiper_anim.begin (LHD front wipers)
+    constexpr uint32_t kCabinRearWiperAnim  = 0x02A8;  // const char* rear_wiper_anim.begin
+    constexpr uint32_t kCabinWiperAnimUk    = 0x03A8;  // const char* wiper_anim_uk.begin (RHD/UK front wipers)
+    constexpr uint32_t kIntDataIsUkFlag     = 0x1112;  // uint8_t non-zero for UK/RHD interior
+    constexpr uint32_t kModelInstAnimCount  = 0x0218;  // uint64_t anim_state_t count (bounds check!)
 
     // Wheel & Steering controller sub-arrays
     constexpr uint32_t kSpecWheelCount      = 0x0678;
@@ -751,11 +761,57 @@ struct NativeActorBindings {
     uint64_t wheel_rotation_getter_va = 0;
     uint64_t wheel_steering_getter_va = 0;
 
+    // Exterior wiper animation on standalone `game_physics_vehicle` (`[gpv + 0xFE0]`)
+    // Dual-verified ETS2 1.62.3.3s & ATS 1.62.2.2s (`wipers_valid` gates runtime calls).
+    uint64_t gpv_set_ext_anim_phase_va = 0;
+    uint64_t get_cabin_data_va = 0;
+    uint64_t model_inst_add_anim_va = 0;
+    uint64_t setup_ext_anims_ref_va = 0;
+    uint64_t interior_type_desc_va = 0;
+    uint64_t find_accessory_by_type_va = 0;
+    uint64_t load_anim_pma_va = 0;
+    bool wipers_valid = false;
+
     int resolved_count = 0;
     int total_count = 0;
     bool valid = false;
     std::string error;
 };
+
+/// Advances normalized `[0.0f, 1.0f]` exterior wiper sweep phase.
+/// While `wipers_on` is true, `cycle_t` advances at `sweep_hz` and produces a
+/// smooth raised-cosine back-and-forth sweep `0.0 -> 1.0 -> 0.0`. When `wipers_on`
+/// turns false, `cycle_t` advances cleanly to the next integer park boundary (`0.0f`)
+/// and holds parked.
+inline float advance_wiper_phase_0_1(float& inout_cycle_t, bool wipers_on,
+                                     float dt_sec, float sweep_hz = 0.85f) {
+    if (!std::isfinite(inout_cycle_t) || inout_cycle_t < 0.0f) {
+        inout_cycle_t = 0.0f;
+    }
+    const float clamped_dt = (std::isfinite(dt_sec) && dt_sec > 0.0f)
+                                 ? (dt_sec > 0.25f ? 0.25f : dt_sec)
+                                 : 0.0f;
+    const float step = clamped_dt * (sweep_hz > 0.05f ? sweep_hz : 0.85f);
+
+    if (wipers_on) {
+        inout_cycle_t += step;
+        if (inout_cycle_t >= 1000.0f) {
+            inout_cycle_t -= std::floor(inout_cycle_t);
+        }
+    } else {
+        const float frac = inout_cycle_t - std::floor(inout_cycle_t);
+        if (frac <= 1e-4f || (1.0f - frac) <= step) {
+            inout_cycle_t = 0.0f;
+            return 0.0f;
+        }
+        inout_cycle_t += step;
+    }
+
+    const float frac = inout_cycle_t - std::floor(inout_cycle_t);
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    const float phase = 0.5f * (1.0f - std::cos(frac * kTwoPi));
+    return phase < 0.0f ? 0.0f : (phase > 1.0f ? 1.0f : phase);
+}
 
 /// Scans the game PE image (live module or offline file) for all engine-native
 /// 3D vehicle spawn, 60 Hz placement, Ghost Mode/NCZ, trailer chain, lighting,
@@ -968,6 +1024,51 @@ inline NativeActorBindings probe_native_actor_bindings(const cheat::ImageReader&
         "48 83 EC 28 48 8B 89 C0 06 00 00 48 85 C9 74 07 E8 ? ? ? ? EB 03 "
         "0F 57 C0 F3 0F 59 05 ? ? ? ? F3 0F 10 0D ? ? ? ? 0F 2F C1",
         "wheel_steering_getter", b.wheel_steering_getter_va);
+
+    // 10. Exterior wiper animation on standalone `game_physics_vehicle` (`[gpv + 0xFE0]`)
+    match_unique(
+        "48 89 5C 24 08 57 48 83 EC 30 48 8B FA 0F 29 74 24 20 41 8B D8 0F 28 F3 "
+        "45 33 C0 8B D3 48 8B 0F E8 ? ? ? ? 48 8B 0F",
+        "gpv::set_ext_anim_phase", b.gpv_set_ext_anim_phase_va);
+
+    match_unique(
+        "48 89 5C 24 10 57 48 83 EC 20 48 8B 41 38 48 8B F9 48 85 C0 74 19 "
+        "8B 50 08 C1 EA 1F 84 D2 74 0F 48 8B 41 38",
+        "get_cabin_data", b.get_cabin_data_va);
+
+    match_unique(
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 "
+        "48 83 EC 40 45 33 ED 4C 8B F9 48 8B 89 18 02 00 00",
+        "model_inst::add_anim", b.model_inst_add_anim_va);
+
+    if (match_unique(
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 30 "
+            "48 8B 41 18 48 8B F9 48 8B 88 50 10 00 00 E8 ? ? ? ? 48 8B D8 48 8D 0D ? ? ? ?",
+            "setup_ext_anims_ref", b.setup_ext_anims_ref_va)) {
+        const uint8_t* code = reader.at(b.setup_ext_anims_ref_va);
+        if (code) {
+            // +0x2B: `48 8D 0D disp32` (`lea rcx, [rip+disp32]`) -> interior_type_desc
+            if (code[0x2B] == 0x48 && code[0x2C] == 0x8D && code[0x2D] == 0x0D) {
+                b.interior_type_desc_va = rip_target(reader, b.setup_ext_anims_ref_va + 0x2B, 3, 7);
+            }
+            // +0x41: `E8 disp32` (`call find_accessory_by_type`)
+            if (code[0x41] == 0xE8) {
+                b.find_accessory_by_type_va = rip_target(reader, b.setup_ext_anims_ref_va + 0x41, 1, 5);
+            }
+            // +0xAD: `E8 disp32` (`call load_anim_pma`)
+            if (code[0xAD] == 0xE8) {
+                b.load_anim_pma_va = rip_target(reader, b.setup_ext_anims_ref_va + 0xAD, 1, 5);
+            }
+        }
+    }
+
+    b.wipers_valid = (b.gpv_set_ext_anim_phase_va != 0) &&
+                     (b.get_cabin_data_va != 0) &&
+                     (b.model_inst_add_anim_va != 0) &&
+                     (b.setup_ext_anims_ref_va != 0) &&
+                     (b.interior_type_desc_va != 0) &&
+                     (b.find_accessory_by_type_va != 0) &&
+                     (b.load_anim_pma_va != 0);
 
     // Also pull dynamic grid scale from existing probe (fallback 512.0f if init ref matched).
     const NativeVehicleProbe base_probe = probe_native_vehicle(reader);

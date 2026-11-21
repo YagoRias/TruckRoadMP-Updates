@@ -42,6 +42,11 @@ using FnGpvApplyLights    = void(__fastcall*)(void* gpv, float dt_sec);
 using FnSceneAdd          = void(__fastcall*)(void* scene, void* unit, void* scene_node, const PrismString* name);
 using FnSceneRemove       = void(__fastcall*)(void* scene, void** entry_ptr_inout);
 using FnPhysSetCollLayer  = void(__fastcall*)(void* phys_actor, uint32_t layer_id);
+using FnGetCabinData      = void*(__fastcall*)(void* cabin_holder);
+using FnFindAccByType     = void*(__fastcall*)(const void* type_desc, void* acc_list);
+using FnLoadAnimPma       = void*(__fastcall*)(const char* const* p_anim_path);
+using FnModelInstAddAnim  = int32_t(__fastcall*)(void* wiper_inst, void* pma, uint8_t flag0, uint32_t mask0x10, uint32_t zero);
+using FnGpvSetExtAnimPhase = void(__fastcall*)(void* unused_rcx, void** p_wiper_inst, uint32_t anim_idx, float phase_0_1);
 
 void LogNative(const std::string& msg) {
     OutputDebugStringA(("[NativeActorRuntime] " + msg + "\n").c_str());
@@ -413,6 +418,10 @@ void NativeActorRuntime::teardown_entry(NativeVehicleEntry& entry, void* scene) 
         entry.vehicle_u = nullptr;
     }
     entry.truck_phase = LoadPhase::None;
+    entry.wiper_anim_idx = -1;
+    entry.wiper_anim_attempted = false;
+    entry.wiper_cycle_t = 0.0f;
+    entry.last_wiper_phase = -1.0f;
 }
 
 void NativeActorRuntime::teardown_all_entries() {
@@ -484,6 +493,10 @@ bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit
     entry.spawn_tp = entry.load_start_tp;
     entry.is_ghost = true;
     entry.has_applied_initial_layer = false;
+    entry.wiper_anim_idx = -1;
+    entry.wiper_anim_attempted = false;
+    entry.wiper_cycle_t = 0.0f;
+    entry.last_wiper_phase = -1.0f;
 
     LogNative("Spawned native game_physics_vehicle for player #" +
               std::to_string(entry.player_id) + " from '" + entry.truck_vfs_path + "' (async loading).");
@@ -819,6 +832,108 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                 float* angles = reinterpret_cast<float*>(static_cast<uintptr_t>(ang_data));
                 for (uint64_t i = 0; i < ang_count; ++i) {
                     angles[i] = clamped_steer;
+                }
+            }
+        }
+    }
+
+    // 4. Exterior windshield wiper animation on standalone `game_physics_vehicle` (`[gpv + 0xFE0]`)
+    //    Dual-verified ETS2 1.62.3.3s & ATS 1.62.2.2s (`model_inst_u` API, works with `set_sim_active(false)`).
+    const bool wipers_on = (state.flags & FLAG_WIPERS) != 0 || (state.light_state & LSTATE_WIPERS) != 0;
+    if (m_bindings.wipers_valid &&
+        (wipers_on || entry.wiper_cycle_t > 0.0f || entry.last_wiper_phase > 0.0f)) {
+        const uint64_t gpv_addr = reinterpret_cast<uint64_t>(entry.gpv);
+        int32_t load_state = 0;
+        uint64_t wiper_inst = 0;
+        if (safe_read_live_memory(gpv_addr + native::offsets::kVehLoadState, load_state) &&
+            load_state >= native::offsets::kVehLoadStateReady &&
+            safe_read_live_memory(gpv_addr + native::offsets::kGpvWiperModelInst, wiper_inst) &&
+            wiper_inst >= 0x10000ULL) {
+
+            // One-time `.pma` registration per spawned `game_physics_vehicle`
+            if (!entry.wiper_anim_attempted && wipers_on) {
+                entry.wiper_anim_attempted = true;
+                uint64_t cabin_holder = 0;
+                if (safe_read_live_memory(gpv_addr + native::offsets::kGpvCabinHolder, cabin_holder) &&
+                    cabin_holder >= 0x10000ULL &&
+                    IsExecutableAddress(m_bindings.get_cabin_data_va) &&
+                    IsExecutableAddress(m_bindings.load_anim_pma_va) &&
+                    IsExecutableAddress(m_bindings.model_inst_add_anim_va)) {
+
+                    void* cabin_data = reinterpret_cast<FnGetCabinData>(
+                        static_cast<uintptr_t>(m_bindings.get_cabin_data_va))(
+                        reinterpret_cast<void*>(static_cast<uintptr_t>(cabin_holder)));
+                    const uint64_t cabin_addr = reinterpret_cast<uint64_t>(cabin_data);
+                    if (cabin_addr >= 0x10000ULL) {
+                        bool is_uk = false;
+                        uint64_t veh_u = 0;
+                        uint64_t acc_list = 0;
+                        if (safe_read_live_memory(gpv_addr + native::offsets::kVehDataUnit, veh_u) &&
+                            veh_u >= 0x10000ULL &&
+                            safe_read_live_memory(veh_u + native::offsets::kVehDataAccList, acc_list) &&
+                            acc_list >= 0x10000ULL &&
+                            m_bindings.interior_type_desc_va >= 0x10000ULL &&
+                            IsExecutableAddress(m_bindings.find_accessory_by_type_va)) {
+                            void* int_data = reinterpret_cast<FnFindAccByType>(
+                                static_cast<uintptr_t>(m_bindings.find_accessory_by_type_va))(
+                                reinterpret_cast<const void*>(static_cast<uintptr_t>(m_bindings.interior_type_desc_va)),
+                                reinterpret_cast<void*>(static_cast<uintptr_t>(acc_list)));
+                            uint8_t uk_flag = 0;
+                            if (int_data &&
+                                safe_read_live_memory(
+                                    reinterpret_cast<uint64_t>(int_data) + native::offsets::kIntDataIsUkFlag,
+                                    uk_flag)) {
+                                is_uk = (uk_flag != 0);
+                            }
+                        }
+
+                        uint64_t anim_slot = cabin_addr + (is_uk ? native::offsets::kCabinWiperAnimUk
+                                                                 : native::offsets::kCabinWiperAnimLhd);
+                        uint64_t anim_cstr = 0;
+                        uint8_t first_ch = 0;
+                        if (!safe_read_live_memory(anim_slot, anim_cstr) ||
+                            anim_cstr < 0x10000ULL ||
+                            !safe_read_live_memory(anim_cstr, first_ch) ||
+                            first_ch == 0) {
+                            // Fallback to LHD wiper animation path if UK slot is empty
+                            anim_slot = cabin_addr + native::offsets::kCabinWiperAnimLhd;
+                            anim_cstr = 0;
+                            first_ch = 0;
+                            safe_read_live_memory(anim_slot, anim_cstr);
+                            if (anim_cstr >= 0x10000ULL) {
+                                safe_read_live_memory(anim_cstr, first_ch);
+                            }
+                        }
+
+                        if (anim_cstr >= 0x10000ULL && first_ch != 0) {
+                            void* pma = reinterpret_cast<FnLoadAnimPma>(
+                                static_cast<uintptr_t>(m_bindings.load_anim_pma_va))(
+                                reinterpret_cast<const char* const*>(static_cast<uintptr_t>(anim_slot)));
+                            if (pma) {
+                                entry.wiper_anim_idx = reinterpret_cast<FnModelInstAddAnim>(
+                                    static_cast<uintptr_t>(m_bindings.model_inst_add_anim_va))(
+                                    reinterpret_cast<void*>(static_cast<uintptr_t>(wiper_inst)),
+                                    pma, 0, 0x10u, 0u);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Drive exterior wiper animation phase with mandatory `[wiper_inst + 0x218]` bounds check
+            uint64_t anim_count = 0;
+            if (entry.wiper_anim_idx >= 0 &&
+                safe_read_live_memory(wiper_inst + native::offsets::kModelInstAnimCount, anim_count) &&
+                static_cast<uint64_t>(entry.wiper_anim_idx) < anim_count &&
+                IsExecutableAddress(m_bindings.gpv_set_ext_anim_phase_va)) {
+                const float phase = native::advance_wiper_phase_0_1(entry.wiper_cycle_t, wipers_on, dt_sec);
+                if (std::fabs(phase - entry.last_wiper_phase) > 1e-4f || (phase == 0.0f && entry.last_wiper_phase != 0.0f)) {
+                    void** p_wiper_inst = reinterpret_cast<void**>(
+                        static_cast<uintptr_t>(gpv_addr + native::offsets::kGpvWiperModelInst));
+                    reinterpret_cast<FnGpvSetExtAnimPhase>(
+                        static_cast<uintptr_t>(m_bindings.gpv_set_ext_anim_phase_va))(
+                        nullptr, p_wiper_inst, static_cast<uint32_t>(entry.wiper_anim_idx), phase);
+                    entry.last_wiper_phase = phase;
                 }
             }
         }

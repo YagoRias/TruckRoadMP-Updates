@@ -50,6 +50,9 @@ pub enum PacketType {
     /// a session ticket. The server verifies the account identity proof
     /// BEFORE signing, so the client never needs a signing key.
     TicketRequest     = 0x13,
+    RoadEventSync     = 0x14,
+    RoadEventDespawn  = 0x15,
+    RegionalWeatherSync = 0x16,
     Unknown           = 0xFF,
 }
 
@@ -79,6 +82,9 @@ impl From<u8> for PacketType {
             0x11 => PacketType::ServerNotice,
             0x12 => PacketType::VehicleDefinition,
             0x13 => PacketType::TicketRequest,
+            0x14 => PacketType::RoadEventSync,
+            0x15 => PacketType::RoadEventDespawn,
+            0x16 => PacketType::RegionalWeatherSync,
             _ => PacketType::Unknown,
         }
     }
@@ -1067,6 +1073,310 @@ impl ServerNoticePacket {
     }
 }
 
+// --------------------------------------------------------------------------
+// Server-Authoritative Dynamic Road Events (0x14, 0x15) & Regional Weather (0x16)
+// --------------------------------------------------------------------------
+pub const MAX_CUTSCENE_TOKENS_PER_EVENT: usize = 8;
+pub const MAX_CUTSCENE_TOKEN_LEN: usize = 32;
+pub const MAX_ACTIVE_STORM_CELLS: usize = 8;
+
+pub const ROAD_EVENT_CLASS_ROADWORK: u8   = 0;
+pub const ROAD_EVENT_CLASS_BREAKDOWN: u8  = 1;
+pub const ROAD_EVENT_CLASS_POLICE_STOP: u8 = 2;
+pub const ROAD_EVENT_CLASS_ACCIDENT: u8   = 3;
+pub const ROAD_EVENT_CLASS_FULL_DETOUR: u8 = 4;
+
+pub const ROAD_EVENT_STATE_ANNOUNCED: u8  = 0;
+pub const ROAD_EVENT_STATE_ACTIVE: u8     = 1;
+pub const ROAD_EVENT_STATE_CLEARING: u8   = 2;
+
+pub const ROAD_EVENT_SEVERITY_SHOULDER_ONLY: u8 = 0;
+pub const ROAD_EVENT_SEVERITY_SINGLE_LANE: u8   = 1;
+pub const ROAD_EVENT_SEVERITY_MULTI_LANE: u8    = 2;
+pub const ROAD_EVENT_SEVERITY_FULL_CLOSURE: u8  = 3;
+
+pub const ROAD_EVENT_FLAG_EMERGENCY_LIGHTS: u16 = 1 << 0;
+pub const ROAD_EVENT_FLAG_SPEED_LIMIT_50: u16   = 1 << 1;
+pub const ROAD_EVENT_FLAG_NCZ_OVERRIDE: u16     = 1 << 2;
+
+pub const ROAD_EVENT_DESPAWN_EXPIRED: u8       = 0;
+pub const ROAD_EVENT_DESPAWN_LEFT_AOI: u8      = 1;
+pub const ROAD_EVENT_DESPAWN_ADMIN_CLEARED: u8 = 2;
+pub const ROAD_EVENT_DESPAWN_SUPERSEDED: u8    = 3;
+
+pub const REGIONAL_WEATHER_FLAG_ACTIVE: u8 = 1 << 0;
+
+/// Validates a NUL-padded ASCII road-event cutscene token strictly against `[a-z0-9_]`
+/// (blocking path traversal and SII injection per ROAD_EVENTS_DESIGN.md §8).
+pub fn is_valid_cutscene_token_bytes(raw: &[u8; MAX_CUTSCENE_TOKEN_LEN]) -> bool {
+    let mut len = 0usize;
+    for &b in raw.iter() {
+        if b == 0 {
+            break;
+        }
+        let ok = matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_');
+        if !ok {
+            return false;
+        }
+        len += 1;
+    }
+    len > 0
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct RoadEventSyncPacket {
+    pub magic: u32,               // 0x504D5254 ("TRMP")
+    pub packet_type: u8,          // 0x14 (RoadEventSync)
+    pub sequence: u32,
+    pub event_uid: u64,
+    pub road_node_uid: u64,
+    pub world_pos: [f64; 3],
+    pub yaw: f32,
+    pub blocked_lane_mask: u16,
+    pub event_class: u8,          // 0=Roadwork, 1=Breakdown, 2=PoliceStop, 3=Accident, 4=FullDetour
+    pub event_state: u8,          // 0=Announced, 1=Active, 2=Clearing
+    pub severity: u8,             // 0=ShoulderOnly, 1=SingleLane, 2=MultiLane, 3=FullClosure
+    pub token_count: u8,          // 0..=8
+    pub spawn_ts_ms: u64,
+    pub expire_ts_ms: u64,
+    pub warning_distance_m: u16,
+    pub flags: u16,               // bit0=emergency_lights, bit1=speed_limit_50, bit2=ncz_override
+    pub cutscene_token_list: [[u8; MAX_CUTSCENE_TOKEN_LEN]; MAX_CUTSCENE_TOKENS_PER_EVENT],
+}
+
+const _: () = assert!(
+    std::mem::size_of::<RoadEventSyncPacket>() == 335,
+    "RoadEventSyncPacket layout must match client/include/protocol.hpp (335 bytes)"
+);
+
+impl RoadEventSyncPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), &mut pkt as *mut Self as *mut u8, Self::SIZE);
+        }
+        let magic = pkt.magic;
+        let ptype = pkt.packet_type;
+        if magic != MAGIC_HEADER || ptype != (PacketType::RoadEventSync as u8) {
+            return None;
+        }
+        let token_count = pkt.token_count as usize;
+        let event_class = pkt.event_class;
+        let event_state = pkt.event_state;
+        let severity = pkt.severity;
+        let world_pos = pkt.world_pos;
+        let yaw = pkt.yaw;
+        if token_count > MAX_CUTSCENE_TOKENS_PER_EVENT
+            || event_class > ROAD_EVENT_CLASS_FULL_DETOUR
+            || event_state > ROAD_EVENT_STATE_CLEARING
+            || severity > ROAD_EVENT_SEVERITY_FULL_CLOSURE
+            || !yaw.is_finite()
+        {
+            return None;
+        }
+        for coord in world_pos {
+            if !coord.is_finite() || coord.abs() > 2_000_000.0 {
+                return None;
+            }
+        }
+        let tokens = pkt.cutscene_token_list;
+        for tok in tokens.iter().take(token_count) {
+            if !is_valid_cutscene_token_bytes(tok) {
+                return None;
+            }
+        }
+        Some(pkt)
+    }
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct RoadEventDespawnPacket {
+    pub magic: u32,               // 0x504D5254 ("TRMP")
+    pub packet_type: u8,          // 0x15 (RoadEventDespawn)
+    pub sequence: u32,
+    pub event_uid: u64,
+    pub reason: u8,               // 0=Expired, 1=LeftAoi, 2=AdminCleared, 3=Superseded
+    pub _reserved: [u8; 3],
+}
+
+const _: () = assert!(
+    std::mem::size_of::<RoadEventDespawnPacket>() == 21,
+    "RoadEventDespawnPacket layout must match client/include/protocol.hpp (21 bytes)"
+);
+
+impl RoadEventDespawnPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), &mut pkt as *mut Self as *mut u8, Self::SIZE);
+        }
+        let magic = pkt.magic;
+        let ptype = pkt.packet_type;
+        if magic != MAGIC_HEADER || ptype != (PacketType::RoadEventDespawn as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct StormCellNet {
+    pub cell_id: u32,
+    pub origin_x: f64,
+    pub origin_z: f64,
+    pub vel_x_mps: f32,
+    pub vel_z_mps: f32,
+    pub radius_m: f32,
+    pub core_radius_m: f32,
+    pub peak_intensity: f32,
+    pub spawn_epoch_ms: u64,
+    pub lifetime_ms: u32,
+    pub prng_seed: u32,
+}
+
+const _: () = assert!(
+    std::mem::size_of::<StormCellNet>() == 56,
+    "StormCellNet layout must match client/include/protocol.hpp (56 bytes)"
+);
+
+impl StormCellNet {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn zeroed() -> Self {
+        Self {
+            cell_id: 0,
+            origin_x: 0.0,
+            origin_z: 0.0,
+            vel_x_mps: 0.0,
+            vel_z_mps: 0.0,
+            radius_m: 0.0,
+            core_radius_m: 0.0,
+            peak_intensity: 0.0,
+            spawn_epoch_ms: 0,
+            lifetime_ms: 0,
+            prng_seed: 0,
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let ox = self.origin_x;
+        let oz = self.origin_z;
+        let vx = self.vel_x_mps;
+        let vz = self.vel_z_mps;
+        let r = self.radius_m;
+        let rc = self.core_radius_m;
+        let peak = self.peak_intensity;
+        let life = self.lifetime_ms;
+
+        ox.is_finite()
+            && oz.is_finite()
+            && ox.abs() <= 2_000_000.0
+            && oz.abs() <= 2_000_000.0
+            && vx.is_finite()
+            && vz.is_finite()
+            && vx.abs() <= 500.0
+            && vz.abs() <= 500.0
+            && r.is_finite()
+            && rc.is_finite()
+            && r > 0.0
+            && rc > 0.0
+            && rc <= r
+            && peak.is_finite()
+            && (0.0..=1.0).contains(&peak)
+            && life > 0
+    }
+}
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct RegionalWeatherSyncPacket {
+    pub magic: u32,               // 0x504D5254 ("TRMP")
+    pub packet_type: u8,          // 0x16 (RegionalWeatherSync)
+    pub sequence: u32,
+    pub server_epoch_ms: u64,
+    pub ambient_temp_c: i8,
+    pub cell_count: u8,           // 0..=8
+    pub wet_grip_floor: u8,       // minimum grip % (default 68)
+    pub flags: u8,                // bit 0 = regional_weather_active
+    pub cells: [StormCellNet; MAX_ACTIVE_STORM_CELLS],
+}
+
+const _: () = assert!(
+    std::mem::size_of::<RegionalWeatherSyncPacket>() == 469,
+    "RegionalWeatherSyncPacket layout must match client/include/protocol.hpp (469 bytes)"
+);
+
+impl RegionalWeatherSyncPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), &mut pkt as *mut Self as *mut u8, Self::SIZE);
+        }
+        let magic = pkt.magic;
+        let ptype = pkt.packet_type;
+        if magic != MAGIC_HEADER || ptype != (PacketType::RegionalWeatherSync as u8) {
+            return None;
+        }
+        let cell_count = pkt.cell_count as usize;
+        let wet_grip_floor = pkt.wet_grip_floor;
+        if cell_count > MAX_ACTIVE_STORM_CELLS || wet_grip_floor > 100 {
+            return None;
+        }
+        let cells = pkt.cells;
+        for cell in cells.iter().take(cell_count) {
+            if !cell.is_valid() {
+                return None;
+            }
+        }
+        Some(pkt)
+    }
+}
+
 /// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver"./// If no brackets exist or the name is only a tag, returns the trimmed original string.
 pub fn extract_base_username(full_name: &str) -> &str {
     let mut curr = full_name.trim();
@@ -1391,6 +1701,180 @@ mod tests {
         assert_eq!(extract_base_username("Mehmet"), "Mehmet");
         assert_eq!(extract_base_username("[SOLO]"), "[SOLO]");
         assert_eq!(extract_base_username(""), "");
+    }
+
+    #[test]
+    fn test_road_event_sync_packet_size_roundtrip_and_sanitization() {
+        assert_eq!(PacketType::RoadEventSync as u8, 0x14);
+        assert_eq!(PacketType::from(0x14), PacketType::RoadEventSync);
+        assert_eq!(RoadEventSyncPacket::SIZE, 335);
+        assert_eq!(std::mem::size_of::<RoadEventSyncPacket>(), 335);
+
+        let mut tokens = [[0u8; MAX_CUTSCENE_TOKEN_LEN]; MAX_CUTSCENE_TOKENS_PER_EVENT];
+        tokens[0][..18].copy_from_slice(b"trmp_cones_merge_r");
+        tokens[1][..16].copy_from_slice(b"trmp_arrow_board");
+
+        let pkt = RoadEventSyncPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::RoadEventSync as u8,
+            sequence: 42,
+            event_uid: 1001,
+            road_node_uid: 0x1234_5678_9ABC_DEF0,
+            world_pos: [12500.5, 45.25, -38850.75],
+            yaw: 1.5707963,
+            blocked_lane_mask: 0x0041,
+            event_class: ROAD_EVENT_CLASS_ROADWORK,
+            event_state: ROAD_EVENT_STATE_ACTIVE,
+            severity: ROAD_EVENT_SEVERITY_SINGLE_LANE,
+            token_count: 2,
+            spawn_ts_ms: 10_000,
+            expire_ts_ms: 610_000,
+            warning_distance_m: 800,
+            flags: ROAD_EVENT_FLAG_EMERGENCY_LIGHTS | ROAD_EVENT_FLAG_SPEED_LIMIT_50,
+            cutscene_token_list: tokens,
+        };
+
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 335);
+        assert_eq!(&bytes[0..4], b"TRMP");
+        assert_eq!(bytes[4], 0x14);
+
+        let parsed = RoadEventSyncPacket::from_bytes(&bytes).expect("valid 0x14 must parse");
+        let uid = parsed.event_uid;
+        let node = parsed.road_node_uid;
+        let pos = parsed.world_pos;
+        let mask = parsed.blocked_lane_mask;
+        let tok_cnt = parsed.token_count;
+        let warn = parsed.warning_distance_m;
+        assert_eq!(uid, 1001);
+        assert_eq!(node, 0x1234_5678_9ABC_DEF0);
+        assert!((pos[0] - 12500.5).abs() < 1e-6);
+        assert!((pos[2] - (-38850.75)).abs() < 1e-6);
+        assert_eq!(mask, 0x0041);
+        assert_eq!(tok_cnt, 2);
+        assert_eq!(warn, 800);
+
+        // Truncated rejected
+        assert!(RoadEventSyncPacket::from_bytes(&bytes[..334]).is_none());
+
+        // Bad magic rejected
+        let mut bad_magic = pkt;
+        bad_magic.magic = 0xBAD0_C0DE;
+        assert!(RoadEventSyncPacket::from_bytes(&bad_magic.to_bytes()).is_none());
+
+        // token_count > 8 rejected
+        let mut bad_cnt = pkt;
+        bad_cnt.token_count = 9;
+        assert!(RoadEventSyncPacket::from_bytes(&bad_cnt.to_bytes()).is_none());
+
+        // Path traversal / injection token rejected
+        let mut bad_tok = pkt;
+        bad_tok.cutscene_token_list[0][..10].copy_from_slice(b"../evil.si");
+        assert!(RoadEventSyncPacket::from_bytes(&bad_tok.to_bytes()).is_none());
+
+        // Out-of-bounds or NaN world_pos rejected
+        let mut bad_pos = pkt;
+        bad_pos.world_pos[0] = 2_500_000.0;
+        assert!(RoadEventSyncPacket::from_bytes(&bad_pos.to_bytes()).is_none());
+        bad_pos.world_pos[0] = f64::NAN;
+        assert!(RoadEventSyncPacket::from_bytes(&bad_pos.to_bytes()).is_none());
+    }
+
+    #[test]
+    fn test_road_event_despawn_packet_size_and_roundtrip() {
+        assert_eq!(PacketType::RoadEventDespawn as u8, 0x15);
+        assert_eq!(PacketType::from(0x15), PacketType::RoadEventDespawn);
+        assert_eq!(RoadEventDespawnPacket::SIZE, 21);
+        assert_eq!(std::mem::size_of::<RoadEventDespawnPacket>(), 21);
+
+        let pkt = RoadEventDespawnPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::RoadEventDespawn as u8,
+            sequence: 99,
+            event_uid: 7777,
+            reason: ROAD_EVENT_DESPAWN_LEFT_AOI,
+            _reserved: [0; 3],
+        };
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 21);
+        let parsed = RoadEventDespawnPacket::from_bytes(&bytes).expect("valid 0x15 must parse");
+        let uid = parsed.event_uid;
+        let reason = parsed.reason;
+        let seq = parsed.sequence;
+        assert_eq!(uid, 7777);
+        assert_eq!(reason, ROAD_EVENT_DESPAWN_LEFT_AOI);
+        assert_eq!(seq, 99);
+
+        assert!(RoadEventDespawnPacket::from_bytes(&bytes[..20]).is_none());
+        let mut bad = pkt;
+        bad.packet_type = 0x14;
+        assert!(RoadEventDespawnPacket::from_bytes(&bad.to_bytes()).is_none());
+    }
+
+    #[test]
+    fn test_regional_weather_sync_packet_size_roundtrip_and_sanitization() {
+        assert_eq!(PacketType::RegionalWeatherSync as u8, 0x16);
+        assert_eq!(PacketType::from(0x16), PacketType::RegionalWeatherSync);
+        assert_eq!(StormCellNet::SIZE, 56);
+        assert_eq!(std::mem::size_of::<StormCellNet>(), 56);
+        assert_eq!(RegionalWeatherSyncPacket::SIZE, 469);
+        assert_eq!(std::mem::size_of::<RegionalWeatherSyncPacket>(), 469);
+
+        let mut cells = [StormCellNet::zeroed(); MAX_ACTIVE_STORM_CELLS];
+        cells[0] = StormCellNet {
+            cell_id: 1,
+            origin_x: 12000.0,
+            origin_z: -38000.0,
+            vel_x_mps: 8.5,
+            vel_z_mps: -3.2,
+            radius_m: 15000.0,
+            core_radius_m: 6000.0,
+            peak_intensity: 0.9,
+            spawn_epoch_ms: 50_000,
+            lifetime_ms: 900_000,
+            prng_seed: 0xCAFE_BABE,
+        };
+
+        let pkt = RegionalWeatherSyncPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::RegionalWeatherSync as u8,
+            sequence: 12,
+            server_epoch_ms: 120_000,
+            ambient_temp_c: 14,
+            cell_count: 1,
+            wet_grip_floor: 68,
+            flags: REGIONAL_WEATHER_FLAG_ACTIVE,
+            cells,
+        };
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 469);
+        let parsed = RegionalWeatherSyncPacket::from_bytes(&bytes).expect("valid 0x16 must parse");
+        let epoch = parsed.server_epoch_ms;
+        let cnt = parsed.cell_count;
+        let c0_id = parsed.cells[0].cell_id;
+        let c0_ox = parsed.cells[0].origin_x;
+        assert_eq!(epoch, 120_000);
+        assert_eq!(cnt, 1);
+        assert_eq!(c0_id, 1);
+        assert!((c0_ox - 12000.0).abs() < 1e-6);
+
+        // Truncated rejected
+        assert!(RegionalWeatherSyncPacket::from_bytes(&bytes[..468]).is_none());
+
+        // cell_count > 8 rejected
+        let mut bad_cnt = pkt;
+        bad_cnt.cell_count = 9;
+        assert!(RegionalWeatherSyncPacket::from_bytes(&bad_cnt.to_bytes()).is_none());
+
+        // core_radius > radius rejected
+        let mut bad_rad = pkt;
+        bad_rad.cells[0].core_radius_m = 16000.0;
+        assert!(RegionalWeatherSyncPacket::from_bytes(&bad_rad.to_bytes()).is_none());
+
+        // radius <= 0 rejected
+        let mut zero_rad = pkt;
+        zero_rad.cells[0].radius_m = 0.0;
+        assert!(RegionalWeatherSyncPacket::from_bytes(&zero_rad.to_bytes()).is_none());
     }
 }
 

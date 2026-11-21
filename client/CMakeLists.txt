@@ -50,6 +50,7 @@ set(CLIENT_SOURCES
     src/engine_probe.cpp
     src/vehicle_customization.cpp
     src/road_network.cpp
+    src/world_events.cpp
     ${IMGUI_SOURCES}
     ${MINHOOK_SOURCES}
 )

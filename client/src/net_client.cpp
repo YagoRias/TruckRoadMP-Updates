@@ -4,6 +4,7 @@
 #include "sii_injector.hpp"
 #include "actor_injector.hpp"
 #include "session_shared.hpp"
+#include "world_events.hpp"
 #include <cmath>
 #include <ctime>
 #include <iomanip>
@@ -231,6 +232,7 @@ void NetworkClient::stop() {
     }
 
     m_connected.store(false);
+    WorldEventsManager::get().on_disconnect();
 }
 
 bool NetworkClient::send_handshake() {
@@ -411,6 +413,12 @@ void NetworkClient::send_sync_now(const VehicleTelemetryData& data) {
     pkt.trailer_pos_y = data.trailer_pos_y;
     pkt.trailer_pos_z = data.trailer_pos_z;
     pkt.light_state = data.light_state;
+    // Keep wiper sync bit mirrored across both legacy FLAG_WIPERS and LSTATE_WIPERS
+    if ((pkt.flags & FLAG_WIPERS) != 0) {
+        pkt.light_state |= LSTATE_WIPERS;
+    } else if ((pkt.light_state & LSTATE_WIPERS) != 0) {
+        pkt.flags |= FLAG_WIPERS;
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_send_mutex);
@@ -1033,6 +1041,19 @@ void NetworkClient::network_thread_func() {
                         m_last_disconnect_reason = "Sunucudan Atildiniz (Kicked)";
                         add_local_alert_chat("[SUNUCUDAN ATILDINIZ] " + m_kick_reason);
                     }
+                } else if (type == static_cast<uint8_t>(PacketType::RoadEventSync) &&
+                           bytes >= static_cast<int>(sizeof(RoadEventSyncPacket))) {
+                    const auto* ev = reinterpret_cast<const RoadEventSyncPacket*>(buffer);
+                    WorldEventsManager::get().on_road_event_sync(
+                        *ev, m_local_pos_x.load(), m_local_pos_z.load());
+                } else if (type == static_cast<uint8_t>(PacketType::RoadEventDespawn) &&
+                           bytes >= static_cast<int>(sizeof(RoadEventDespawnPacket))) {
+                    const auto* desp = reinterpret_cast<const RoadEventDespawnPacket*>(buffer);
+                    WorldEventsManager::get().on_road_event_despawn(*desp);
+                } else if (type == static_cast<uint8_t>(PacketType::RegionalWeatherSync) &&
+                           bytes >= static_cast<int>(sizeof(RegionalWeatherSyncPacket))) {
+                    const auto* rw = reinterpret_cast<const RegionalWeatherSyncPacket*>(buffer);
+                    WorldEventsManager::get().on_regional_weather_sync(*rw);
                 }
             }
             from_len = sizeof(from);
@@ -1178,7 +1199,14 @@ void NetworkClient::network_thread_func() {
     }
 }
 
-void NetworkClient::handle_player_sync(const PlayerSyncPacket& sync) {
+void NetworkClient::handle_player_sync(const PlayerSyncPacket& raw_sync) {
+    PlayerSyncPacket sync = raw_sync;
+    // Preserve & mirror wiper state across both FLAG_WIPERS and LSTATE_WIPERS
+    if ((sync.flags & FLAG_WIPERS) != 0) {
+        sync.light_state |= LSTATE_WIPERS;
+    } else if ((sync.light_state & LSTATE_WIPERS) != 0) {
+        sync.flags |= FLAG_WIPERS;
+    }
     const auto now = std::chrono::steady_clock::now();
 
     // --- Isolation check ------------------------------------------------

@@ -2,6 +2,8 @@ mod anticheat;
 mod config;
 mod db;
 mod rate_limiter;
+mod regional_weather;
+mod road_events;
 mod session;
 mod spatial;
 mod world;
@@ -319,6 +321,8 @@ fn main() -> io::Result<()> {
     let zones = zones::ZoneRegistry::load("ncz_zones.txt");
     println!("[INFO] NCZ zones loaded: {} (ncz_zones.txt)", zones.len());
     let mut world = ServerWorld::new();
+    let mut regional_weather = regional_weather::RegionalWeatherManager::new(0x5452_4D50_2026_0001);
+    let mut road_events = road_events::RoadEventManager::new();
     let mut server_tick_counter: u64 = 0;
     let mut buf = [0u8; 2048];
 
@@ -415,7 +419,12 @@ fn main() -> io::Result<()> {
     let mut last_status_write = Instant::now();
     let mut last_world_broadcast = Instant::now();
     let mut last_ai_broadcast = Instant::now();
+    let mut last_regional_weather_broadcast = Instant::now();
+    let mut last_road_event_step = Instant::now();
+    let mut last_road_event_heartbeat = Instant::now();
     let server_start_time = Instant::now();
+    // Seed initial ambient storm cells immediately at startup.
+    let _ = regional_weather.step(0);
 
     while running.load(Ordering::SeqCst) {
         // 1. Drain incoming UDP packets with per-IP rate limiting
@@ -477,6 +486,7 @@ fn main() -> io::Result<()> {
                 continue;
             }
 
+            let now_epoch_ms = server_start_time.elapsed().as_millis() as u64;
             handle_packet(
                 data,
                 src_addr,
@@ -488,6 +498,9 @@ fn main() -> io::Result<()> {
                 &mut db,
                 &mut accounts,
                 &mut world,
+                &mut regional_weather,
+                &mut road_events,
+                now_epoch_ms,
                 &server_keys.signing,
                 &server_keys.verifying,
                 &used_tickets,
@@ -768,6 +781,20 @@ fn main() -> io::Result<()> {
                     p.aoi_known_players = current_aoi;
                 }
             }
+
+            // Secondary 1000m/1150m Dynamic Road Events (DOS Phase 1) & 0.5 Hz Regional Weather
+            tick_road_events_and_regional_weather(
+                now,
+                server_start_time.elapsed().as_millis() as u64,
+                &socket,
+                &mut sessions,
+                &world,
+                &mut regional_weather,
+                &mut road_events,
+                &mut last_regional_weather_broadcast,
+                &mut last_road_event_step,
+                &mut last_road_event_heartbeat,
+            );
 
             // Timeout prune every 3 seconds
             if now.duration_since(last_prune).as_secs() >= 3 {
@@ -1094,6 +1121,9 @@ fn handle_packet(
     db: &mut BanDatabase,
     accounts: &mut AccountDatabase,
     world: &mut ServerWorld,
+    regional_weather: &mut regional_weather::RegionalWeatherManager,
+    road_events: &mut road_events::RoadEventManager,
+    now_epoch_ms: u64,
     session_key: &truckroad_shared::crypto::SigningKey,
     session_verify: &truckroad_shared::crypto::VerifyingKey,
     used_tickets: &UsedTickets,
@@ -1284,9 +1314,13 @@ fn handle_packet(
                     if is_new_session {
                         anticheat.authorize_respawn(assigned_id, SPAWN_GRACE_S);
                     }
-                    // Immediately send authoritative WorldStateSyncPacket upon join
+                    // Immediately send authoritative WorldStateSyncPacket and RegionalWeatherSync upon join
                     let ws_bytes = world.build_world_state_packet().to_bytes();
                     let _ = socket.send_to(&ws_bytes, src_addr);
+                    let rw_bytes = regional_weather
+                        .build_packet(now_epoch_ms, world.temperature_c)
+                        .to_bytes();
+                    let _ = socket.send_to(&rw_bytes, src_addr);
 
                     // ── OTURUM TOKENI ÖDÜLÜ (DEFECT 1) ───────────────────
                     // Handshake cevabından SONRA, ayrı bir "TRMS" datagramı
@@ -1618,9 +1652,14 @@ fn handle_packet(
                         if let Some((w, label)) = wid {
                             if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
                                 world.set_weather(w);
+                                regional_weather.set_global_weather_override(now_epoch_ms, 900_000);
                                 let ws_bytes = world.build_world_state_packet().to_bytes();
+                                let rw_bytes = regional_weather
+                                    .build_packet(now_epoch_ms, world.temperature_c)
+                                    .to_bytes();
                                 for p in sessions.iter() {
                                     let _ = socket.send_to(&ws_bytes, p.addr);
+                                    let _ = socket.send_to(&rw_bytes, p.addr);
                                 }
                                 broadcast_system_chat(socket, sessions, &format!("[Sunucu Hava Durumu] '{}' tarafından {} olarak değiştirildi.", sender_name, label));
                                 return;
@@ -1662,6 +1701,228 @@ fn handle_packet(
                                 broadcast_system_chat(socket, sessions, &format!("[Sunucu AI Trafik] '{}' tarafından {} edildi.", sender_name, if enable { "AKTİF" } else { "DEVRE DIŞI" }));
                                 return;
                             }
+                        }
+                    } else if let Some(re_cmd) = road_events::parse_roadevent_command(msg_trim) {
+                        if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
+                            match re_cmd {
+                                road_events::RoadEventCommand::List => {
+                                    let summary = road_events.format_list_summary(now_epoch_ms);
+                                    send_system_chat_to(socket, src_addr, &summary);
+                                }
+                                road_events::RoadEventCommand::ClearAll => {
+                                    let removed = road_events.clear_all();
+                                    reconcile_all_players_road_events(
+                                        socket,
+                                        sessions,
+                                        road_events,
+                                        &[],
+                                        &removed,
+                                        false,
+                                    );
+                                    broadcast_system_chat(
+                                        socket,
+                                        sessions,
+                                        &format!(
+                                            "[RoadEvent] '{}' tarafından {} yol olayı temizlendi.",
+                                            sender_name,
+                                            removed.len()
+                                        ),
+                                    );
+                                }
+                                road_events::RoadEventCommand::ClearUid(uid) => {
+                                    if let Some(removed) = road_events.clear_event(uid) {
+                                        reconcile_all_players_road_events(
+                                            socket,
+                                            sessions,
+                                            road_events,
+                                            &[],
+                                            &[removed],
+                                            false,
+                                        );
+                                        broadcast_system_chat(
+                                            socket,
+                                            sessions,
+                                            &format!(
+                                                "[RoadEvent] '{}' tarafından #{} yol olayı temizlendi.",
+                                                sender_name, uid
+                                            ),
+                                        );
+                                    } else {
+                                        send_system_chat_to(
+                                            socket,
+                                            src_addr,
+                                            &format!("[RoadEvent] #{} bulunamadı.", uid),
+                                        );
+                                    }
+                                }
+                                road_events::RoadEventCommand::Spawn {
+                                    event_class,
+                                    ttl_sec,
+                                    explicit_pos,
+                                    explicit_yaw_deg,
+                                } => {
+                                    let (spawn_pos, yaw_rad) = if let Some(pos) = explicit_pos {
+                                        let y = explicit_yaw_deg
+                                            .or_else(|| sender_session.last_sync.map(|s| s.heading))
+                                            .unwrap_or(0.0)
+                                            .to_radians();
+                                        (pos, y)
+                                    } else if let Some(sync) = sender_session.last_sync {
+                                        road_events::compute_position_ahead(
+                                            [sync.pos_x, sync.pos_y, sync.pos_z],
+                                            sync.heading,
+                                            120.0,
+                                        )
+                                    } else {
+                                        ([12500.0, 45.0, -38850.0], 0.0)
+                                    };
+                                    if let Some(ev) = road_events.spawn_event(
+                                        now_epoch_ms,
+                                        spawn_pos,
+                                        yaw_rad,
+                                        event_class,
+                                        ttl_sec,
+                                        0,
+                                    ) {
+                                        reconcile_all_players_road_events(
+                                            socket,
+                                            sessions,
+                                            road_events,
+                                            &[ev.event_uid],
+                                            &[],
+                                            false,
+                                        );
+                                        broadcast_system_chat(
+                                            socket,
+                                            sessions,
+                                            &format!(
+                                                "[RoadEvent] '{}' #{} {} oluşturdu ({:.0}, {:.0}) [{} sn].",
+                                                sender_name,
+                                                ev.event_uid,
+                                                road_events::RoadEvent::class_label(ev.event_class),
+                                                ev.world_pos[0],
+                                                ev.world_pos[2],
+                                                ttl_sec
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                    } else if let Some(storm_cmd) = regional_weather::parse_storm_command(msg_trim) {
+                        if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
+                            match storm_cmd {
+                                regional_weather::StormCommand::List => {
+                                    let summary = regional_weather.format_list_summary(now_epoch_ms);
+                                    send_system_chat_to(socket, src_addr, &summary);
+                                }
+                                regional_weather::StormCommand::ClearAll => {
+                                    let cleared = regional_weather.clear_all(now_epoch_ms);
+                                    broadcast_regional_weather(
+                                        socket,
+                                        sessions,
+                                        regional_weather,
+                                        now_epoch_ms,
+                                        world.temperature_c,
+                                    );
+                                    broadcast_system_chat(
+                                        socket,
+                                        sessions,
+                                        &format!(
+                                            "[Storm] '{}' tarafından {} fırtına hücresi temizlendi.",
+                                            sender_name, cleared
+                                        ),
+                                    );
+                                }
+                                regional_weather::StormCommand::ClearId(cell_id) => {
+                                    if regional_weather.clear_cell(cell_id) {
+                                        broadcast_regional_weather(
+                                            socket,
+                                            sessions,
+                                            regional_weather,
+                                            now_epoch_ms,
+                                            world.temperature_c,
+                                        );
+                                        broadcast_system_chat(
+                                            socket,
+                                            sessions,
+                                            &format!(
+                                                "[Storm] '{}' tarafından #{} fırtına hücresi kaldırıldı.",
+                                                sender_name, cell_id
+                                            ),
+                                        );
+                                    } else {
+                                        send_system_chat_to(
+                                            socket,
+                                            src_addr,
+                                            &format!("[Storm] #{} fırtına hücresi bulunamadı.", cell_id),
+                                        );
+                                    }
+                                }
+                                regional_weather::StormCommand::Auto(enable) => {
+                                    regional_weather.set_auto_spawn(enable);
+                                    let _ = regional_weather.step(now_epoch_ms);
+                                    broadcast_regional_weather(
+                                        socket,
+                                        sessions,
+                                        regional_weather,
+                                        now_epoch_ms,
+                                        world.temperature_c,
+                                    );
+                                    broadcast_system_chat(
+                                        socket,
+                                        sessions,
+                                        &format!(
+                                            "[Storm] Otomatik bölgesel hava '{}': {}",
+                                            sender_name,
+                                            if enable { "AKTİF" } else { "KAPALI" }
+                                        ),
+                                    );
+                                }
+                                regional_weather::StormCommand::Spawn {
+                                    explicit_xz,
+                                    radius_m,
+                                    intensity,
+                                    ttl_sec,
+                                } => {
+                                    let (sx, sz) = explicit_xz.unwrap_or_else(|| {
+                                        sender_session
+                                            .last_sync
+                                            .map(|s| (s.pos_x, s.pos_z))
+                                            .unwrap_or((12500.0, -38850.0))
+                                    });
+                                    let core_r = (radius_m * 0.45).max(500.0);
+                                    if let Some(cid) = regional_weather.spawn_cell(
+                                        now_epoch_ms,
+                                        sx,
+                                        sz,
+                                        6.0,
+                                        -2.5,
+                                        radius_m,
+                                        core_r,
+                                        intensity,
+                                        ttl_sec * 1000,
+                                    ) {
+                                        broadcast_regional_weather(
+                                            socket,
+                                            sessions,
+                                            regional_weather,
+                                            now_epoch_ms,
+                                            world.temperature_c,
+                                        );
+                                        broadcast_system_chat(
+                                            socket,
+                                            sessions,
+                                            &format!(
+                                                "[Storm] '{}' #{} fırtına hücresi oluşturdu ({:.0},{:.0} r={:.0}m I={:.2} {}s).",
+                                                sender_name, cid, sx, sz, radius_m, intensity, ttl_sec
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                            return;
                         }
                     }
 
@@ -2062,6 +2323,118 @@ fn broadcast_system_chat(socket: &UdpSocket, sessions: &SessionManager, message:
     let bytes = chat_pkt.serialize();
     for player in sessions.iter() {
         let _ = socket.send_to(&bytes, player.addr);
+    }
+}
+
+fn send_system_chat_to(socket: &UdpSocket, target_addr: SocketAddr, message: &str) {
+    let chat_pkt = ChatPacket {
+        channel: 2,
+        sender_id: 0,
+        sender_name: "SERVER".to_string(),
+        message: message.to_string(),
+    };
+    let _ = socket.send_to(&chat_pkt.serialize(), target_addr);
+}
+
+fn broadcast_regional_weather(
+    socket: &UdpSocket,
+    sessions: &SessionManager,
+    regional_weather: &mut regional_weather::RegionalWeatherManager,
+    now_epoch_ms: u64,
+    ambient_temp_c: i8,
+) {
+    let pkt = regional_weather.build_packet(now_epoch_ms, ambient_temp_c);
+    let bytes = pkt.to_bytes();
+    for player in sessions.iter() {
+        let _ = socket.send_to(&bytes, player.addr);
+    }
+    let _ = regional_weather.take_dirty();
+}
+
+fn reconcile_all_players_road_events(
+    socket: &UdpSocket,
+    sessions: &mut SessionManager,
+    road_events: &mut road_events::RoadEventManager,
+    changed_uids: &[u64],
+    removed_events: &[(u64, u8)],
+    force_heartbeat: bool,
+) {
+    let player_ids: Vec<u32> = sessions.iter().map(|p| p.id).collect();
+    for pid in player_ids {
+        let (addr, pos_opt) = match sessions.get_by_id(pid) {
+            Some(p) => (p.addr, p.last_sync.map(|s| (s.pos_x, s.pos_z))),
+            None => continue,
+        };
+        let Some(pos_xz) = pos_opt else {
+            continue;
+        };
+        if let Some(player) = sessions.get_by_id_mut(pid) {
+            let (syncs, despawns) = road_events.reconcile_player_aoi(
+                pos_xz,
+                &mut player.known_road_events,
+                changed_uids,
+                removed_events,
+                force_heartbeat,
+            );
+            for pkt in syncs {
+                let _ = socket.send_to(&pkt.to_bytes(), addr);
+            }
+            for pkt in despawns {
+                let _ = socket.send_to(&pkt.to_bytes(), addr);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tick_road_events_and_regional_weather(
+    now: Instant,
+    now_epoch_ms: u64,
+    socket: &UdpSocket,
+    sessions: &mut SessionManager,
+    world: &ServerWorld,
+    regional_weather: &mut regional_weather::RegionalWeatherManager,
+    road_events: &mut road_events::RoadEventManager,
+    last_regional_weather_broadcast: &mut Instant,
+    last_road_event_step: &mut Instant,
+    last_road_event_heartbeat: &mut Instant,
+) {
+    // 1. Deterministic 2D Regional Weather (0.5 Hz = every 2 s, or immediately on change)
+    let cells_changed = regional_weather.step(now_epoch_ms);
+    let weather_due = now.duration_since(*last_regional_weather_broadcast) >= Duration::from_secs(2);
+    if cells_changed || weather_due || regional_weather.take_dirty() {
+        *last_regional_weather_broadcast = now;
+        broadcast_regional_weather(
+            socket,
+            sessions,
+            regional_weather,
+            now_epoch_ms,
+            world.temperature_c,
+        );
+    }
+
+    // 2. Dynamic Road Events lifecycle & secondary 1000m/1150m AOI reconciliation (1 Hz + 5 s heartbeat)
+    if now.duration_since(*last_road_event_step) >= Duration::from_secs(1) {
+        *last_road_event_step = now;
+        let delta = road_events.step(now_epoch_ms);
+        let heartbeat_due = now.duration_since(*last_road_event_heartbeat)
+            >= Duration::from_millis(road_events::ROAD_EVENT_HEARTBEAT_MS);
+        if heartbeat_due {
+            *last_road_event_heartbeat = now;
+        }
+        if road_events.active_count() > 0
+            || !delta.expired_events.is_empty()
+            || !delta.state_changed_uids.is_empty()
+        {
+            reconcile_all_players_road_events(
+                socket,
+                sessions,
+                road_events,
+                &delta.state_changed_uids,
+                &delta.expired_events,
+                heartbeat_due,
+            );
+        }
     }
 }
 

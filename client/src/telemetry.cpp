@@ -649,6 +649,9 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
 
                     uint32_t raw_flags = *reinterpret_cast<const uint32_t*>(raw + 0xA0);
                     out_data.flags = raw_flags;
+                    if ((raw_flags & FLAG_WIPERS) != 0) {
+                        out_data.light_state |= LSTATE_WIPERS;
+                    }
                 }
 
                 // Read wear / damage metrics from standard SCS SDK offsets (1036) or fallback 0x24D/0x5DC

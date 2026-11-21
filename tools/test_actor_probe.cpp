@@ -197,6 +197,14 @@ static void test_real_binary(const char* path, const char* label, bool exact_val
         check(b.phys_actor_set_coll_layer_va == 0x141689620ULL, "ETS2 physics_actor::set_coll_layer == 0x141689620");
         check(b.game_actor_teleport_va == 0x1405DCAF0ULL, "ETS2 game_actor_u::teleport == 0x1405DCAF0");
         check(b.game_actor_init_va == 0x1405D6260ULL, "ETS2 game_actor_u::init == 0x1405D6260");
+        check(b.wipers_valid, "ETS2 exterior wiper bindings valid");
+        check(b.gpv_set_ext_anim_phase_va == 0x140643650ULL, "ETS2 gpv::set_ext_anim_phase == 0x140643650");
+        check(b.get_cabin_data_va == 0x1408E2F20ULL, "ETS2 get_cabin_data == 0x1408E2F20");
+        check(b.model_inst_add_anim_va == 0x141611AC0ULL, "ETS2 model_inst::add_anim == 0x141611AC0");
+        check(b.setup_ext_anims_ref_va == 0x1405E5B60ULL, "ETS2 setup_ext_anims_ref == 0x1405E5B60");
+        check(b.interior_type_desc_va == 0x141E52210ULL, "ETS2 interior_type_desc == 0x141E52210");
+        check(b.find_accessory_by_type_va == 0x14065C1F0ULL, "ETS2 find_accessory_by_type == 0x14065C1F0");
+        check(b.load_anim_pma_va == 0x14160F600ULL, "ETS2 load_anim_pma == 0x14160F600");
     } else {
         // Exact ATS 1.62.2.2s verified VAs
         check(b.g_world_va == 0x14371BD28ULL, "ATS g_world_va == 0x14371BD28");
@@ -209,6 +217,14 @@ static void test_real_binary(const char* path, const char* label, bool exact_val
         check(b.scene_add_va == 0x1415B1380ULL, "ATS scene_add == 0x1415B1380");
         check(b.scene_remove_va == 0x1415B1470ULL, "ATS scene_remove == 0x1415B1470");
         check(b.phys_actor_set_coll_layer_va == 0x1416B9080ULL, "ATS physics_actor::set_coll_layer == 0x1416B9080");
+        check(b.wipers_valid, "ATS exterior wiper bindings valid");
+        check(b.gpv_set_ext_anim_phase_va == 0x140644390ULL, "ATS gpv::set_ext_anim_phase == 0x140644390");
+        check(b.get_cabin_data_va == 0x1408E3C60ULL, "ATS get_cabin_data == 0x1408E3C60");
+        check(b.model_inst_add_anim_va == 0x141612640ULL, "ATS model_inst::add_anim == 0x141612640");
+        check(b.setup_ext_anims_ref_va == 0x1405E68A0ULL, "ATS setup_ext_anims_ref == 0x1405E68A0");
+        check(b.interior_type_desc_va == 0x141E534C0ULL, "ATS interior_type_desc == 0x141E534C0");
+        check(b.find_accessory_by_type_va == 0x14065CF30ULL, "ATS find_accessory_by_type == 0x14065CF30");
+        check(b.load_anim_pma_va == 0x141610180ULL, "ATS load_anim_pma == 0x141610180");
     }
 
     printf("  [ok] %s native 3D bindings: %d/%d uniquely resolved (world=0x%llX, gpv=0x%llX, set_pl=0x%llX, scene_add=0x%llX)\n",

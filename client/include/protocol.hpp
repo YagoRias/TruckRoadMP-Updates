@@ -57,6 +57,10 @@ enum class PacketType : uint8_t {
     VehicleCustomization = 0x10,
     ServerNotice      = 0x11,
     VehicleDefinition = 0x12,
+    TicketRequest     = 0x13,
+    RoadEventSync     = 0x14,
+    RoadEventDespawn  = 0x15,
+    RegionalWeatherSync = 0x16,
     Unknown           = 0xFF
 };
 
@@ -327,6 +331,106 @@ struct VehicleDefinitionPacket {
     uint32_t player_id;         // authoritative id (server rewrites it)
     char     payload[VEHICLE_DEFINITION_CHUNK_SIZE];
 };
+
+// ---------------------------------------------------------------------------
+// Server-Authoritative Dynamic Road Events (0x14, 0x15) & Regional Weather (0x16)
+// ---------------------------------------------------------------------------
+constexpr size_t   MAX_CUTSCENE_TOKENS_PER_EVENT = 8;
+constexpr size_t   MAX_CUTSCENE_TOKEN_LEN        = 32;
+constexpr size_t   MAX_ACTIVE_STORM_CELLS        = 8;
+
+constexpr uint8_t  ROAD_EVENT_CLASS_ROADWORK     = 0;
+constexpr uint8_t  ROAD_EVENT_CLASS_BREAKDOWN    = 1;
+constexpr uint8_t  ROAD_EVENT_CLASS_POLICE_STOP  = 2;
+constexpr uint8_t  ROAD_EVENT_CLASS_ACCIDENT     = 3;
+constexpr uint8_t  ROAD_EVENT_CLASS_FULL_DETOUR  = 4;
+
+constexpr uint8_t  ROAD_EVENT_STATE_ANNOUNCED    = 0;
+constexpr uint8_t  ROAD_EVENT_STATE_ACTIVE       = 1;
+constexpr uint8_t  ROAD_EVENT_STATE_CLEARING     = 2;
+
+constexpr uint8_t  ROAD_EVENT_SEVERITY_SHOULDER_ONLY = 0;
+constexpr uint8_t  ROAD_EVENT_SEVERITY_SINGLE_LANE   = 1;
+constexpr uint8_t  ROAD_EVENT_SEVERITY_MULTI_LANE    = 2;
+constexpr uint8_t  ROAD_EVENT_SEVERITY_FULL_CLOSURE  = 3;
+
+constexpr uint16_t ROAD_EVENT_FLAG_EMERGENCY_LIGHTS  = 1u << 0;
+constexpr uint16_t ROAD_EVENT_FLAG_SPEED_LIMIT_50    = 1u << 1;
+constexpr uint16_t ROAD_EVENT_FLAG_NCZ_OVERRIDE      = 1u << 2;
+
+constexpr uint8_t  ROAD_EVENT_DESPAWN_EXPIRED        = 0;
+constexpr uint8_t  ROAD_EVENT_DESPAWN_LEFT_AOI       = 1;
+constexpr uint8_t  ROAD_EVENT_DESPAWN_ADMIN_CLEARED  = 2;
+constexpr uint8_t  ROAD_EVENT_DESPAWN_SUPERSEDED     = 3;
+
+constexpr uint8_t  REGIONAL_WEATHER_FLAG_ACTIVE      = 1u << 0;
+
+struct RoadEventSyncPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x14 (RoadEventSync)
+    uint32_t sequence;
+    uint64_t event_uid;
+    uint64_t road_node_uid;
+    double   world_pos[3];
+    float    yaw;
+    uint16_t blocked_lane_mask;
+    uint8_t  event_class;       // 0=Roadwork, 1=Breakdown, 2=PoliceStop, 3=Accident, 4=FullDetour
+    uint8_t  event_state;       // 0=Announced, 1=Active, 2=Clearing
+    uint8_t  severity;          // 0=ShoulderOnly, 1=SingleLane, 2=MultiLane, 3=FullClosure
+    uint8_t  token_count;       // 0..=8
+    uint64_t spawn_ts_ms;
+    uint64_t expire_ts_ms;
+    uint16_t warning_distance_m;
+    uint16_t flags;             // bit0=emergency_lights, bit1=speed_limit_50, bit2=ncz_override
+    char     cutscene_token_list[MAX_CUTSCENE_TOKENS_PER_EVENT][MAX_CUTSCENE_TOKEN_LEN];
+};
+
+static_assert(sizeof(RoadEventSyncPacket) == 335,
+              "RoadEventSyncPacket layout must match shared/src/packet.rs (335 bytes)");
+
+struct RoadEventDespawnPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x15 (RoadEventDespawn)
+    uint32_t sequence;
+    uint64_t event_uid;
+    uint8_t  reason;            // 0=Expired, 1=LeftAoi, 2=AdminCleared, 3=Superseded
+    uint8_t  _reserved[3];
+};
+
+static_assert(sizeof(RoadEventDespawnPacket) == 21,
+              "RoadEventDespawnPacket layout must match shared/src/packet.rs (21 bytes)");
+
+struct StormCellNet {
+    uint32_t cell_id;
+    double   origin_x;
+    double   origin_z;
+    float    vel_x_mps;
+    float    vel_z_mps;
+    float    radius_m;
+    float    core_radius_m;
+    float    peak_intensity;
+    uint64_t spawn_epoch_ms;
+    uint32_t lifetime_ms;
+    uint32_t prng_seed;
+};
+
+static_assert(sizeof(StormCellNet) == 56,
+              "StormCellNet layout must match shared/src/packet.rs (56 bytes)");
+
+struct RegionalWeatherSyncPacket {
+    uint32_t magic;             // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;       // 0x16 (RegionalWeatherSync)
+    uint32_t sequence;
+    uint64_t server_epoch_ms;
+    int8_t   ambient_temp_c;
+    uint8_t  cell_count;        // 0..=8
+    uint8_t  wet_grip_floor;    // minimum grip % (default 68)
+    uint8_t  flags;             // bit 0 = regional_weather_active
+    StormCellNet cells[MAX_ACTIVE_STORM_CELLS];
+};
+
+static_assert(sizeof(RegionalWeatherSyncPacket) == 469,
+              "RegionalWeatherSyncPacket layout must match shared/src/packet.rs (469 bytes)");
 
 #pragma pack(pop)
 

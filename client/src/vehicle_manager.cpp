@@ -29,6 +29,14 @@ float blinker_phase() {
     return 0.55f + 0.45f * std::sin(t * 8.8f);   // 0.1 .. 1.0
 }
 
+/// Animated windshield wiper sweep phase (radians, ~1.1 Hz cycle).
+float wiper_phase() {
+    static const auto start = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const float t = std::chrono::duration<float>(now - start).count();
+    return t * 6.9f;
+}
+
 /// Packs a colour into the ImGui ABGR format.
 inline ImU32 pack_color(float r, float g, float b, float a) {
     auto channel = [](float v) -> int {
@@ -686,6 +694,7 @@ void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCam
     vis.paint_b = state.paint_b;
     vis.appearance = state.appearance;
     vis.stand_in_style = m_stand_in_style;
+    vis.wiper_phase_rad = wiper_phase();
 
     // Level of detail: the far vehicles are drawn with less geometry.
     const float distance = vrm::horizontal_distance(state.pos_x, state.pos_z, cam.pos_x, cam.pos_z);

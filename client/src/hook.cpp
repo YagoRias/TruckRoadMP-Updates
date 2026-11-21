@@ -14,6 +14,7 @@
 #include "native_actor_runtime.hpp"
 #include "ncz_zones.hpp"
 #include "sii_injector.hpp"
+#include "world_events.hpp"
 
 #include "MinHook.h"
 #include "imgui.h"
@@ -1373,6 +1374,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             ConsoleCommand::get().enqueue("uset g_road_events \"0.0\"");
             ConsoleCommand::get().enqueue("uset g_detours \"0.0\"");
             SiiInjector::get().on_enter_drive_session();
+            WorldEventsManager::get().on_enter_drive_session();
             HookLog(std::string("Speed limiter + world lock re-applied for the new session: ") + limit_buf);
         }
     }
@@ -1513,6 +1515,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     double dt = 1.0 / static_cast<double>(g_net_client.get_tick_rate());
     RemoteVehicleManager::get().on_engine_tick(dt);
     NativeActorRuntime::get().tick(dt, g_telemetry_data, g_net_client.is_connected());
+    WorldEventsManager::get().tick(g_telemetry_data);
 
     // 3. Render ImGui Overlay
     if (g_d3d_context && g_main_render_target) {
@@ -1669,6 +1672,8 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 bg, g_telemetry_data, g_gui.get_camera_yaw_offset(),
                 g_gui.get_missing_dlc_neutral() ? vrm::StandInStyle::Neutral
                                                 : vrm::StandInStyle::LikeTheOriginal);
+            WorldEventsManager::get().render_3d_events(
+                bg, g_telemetry_data, g_gui.get_camera_yaw_offset());
         }
 
         ImGui::Render();

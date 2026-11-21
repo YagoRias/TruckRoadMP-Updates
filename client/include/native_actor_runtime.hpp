@@ -143,6 +143,12 @@ private:
         bool is_ghost = true;
         bool has_applied_initial_layer = false;
         uint32_t last_lights_mask = 0xFFFFFFFFu;
+
+        // Exterior wiper animation state (`[gpv + 0xFE0]`, reset on teardown/rebuild)
+        int32_t wiper_anim_idx = -1;
+        bool    wiper_anim_attempted = false;
+        float   wiper_cycle_t = 0.0f;
+        float   last_wiper_phase = -1.0f;
     };
 
     // Main-thread engine helpers (strictly pre-validated via VirtualQuery)

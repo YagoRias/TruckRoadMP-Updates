@@ -720,6 +720,8 @@ struct VehicleVisual {
     Appearance appearance;
     /// How the accessories of a DLC that is missing locally are drawn.
     StandInStyle stand_in_style = StandInStyle::LikeTheOriginal;
+    /// Animated windshield wiper sweep phase (radians, driven by wall clock).
+    float  wiper_phase_rad = 0.0f;
 };
 
 /// A fixed size set of wheels - the render path must not allocate.
@@ -1175,6 +1177,34 @@ inline void add_van_body(RenderModel& out, const VehiclePose& p, float r, float 
     }
 }
 
+/// Appends animated dual windshield wiper blades across the windscreen when
+/// `vis.lamps.wipers` is active (`FLAG_WIPERS` / `LSTATE_WIPERS`).
+inline void add_windshield_wipers(RenderModel& out, const VehiclePose& p,
+                                  float wiper_phase_rad,
+                                  float base_y, float front_z,
+                                  float pivot_offset_x, float blade_len,
+                                  float tilt_z = -0.08f) {
+    // Oscillate smoothly in [0.18, 1.38] rad (~10 deg to ~79 deg across glass)
+    const float sweep = 0.5f * (1.0f - std::cos(wiper_phase_rad));
+    const float angle = 0.18f + sweep * 1.20f;
+    const float dx = std::cos(angle) * blade_len;
+    const float dy = std::sin(angle) * blade_len;
+
+    const float pivots[2] = { -pivot_offset_x, pivot_offset_x * 0.18f };
+    for (int i = 0; i < 2; ++i) {
+        const float px = pivots[i];
+        Line blade;
+        blade.a = pose_to_world(p, px, base_y, front_z);
+        blade.b = pose_to_world(p, px + dx, base_y + dy, front_z + tilt_z * (dy / blade_len));
+        blade.cr = 0.08f;
+        blade.cg = 0.09f;
+        blade.cb = 0.11f;
+        blade.ca = 0.96f;
+        blade.thickness = 2.2f;
+        out.lines.push_back(blade);
+    }
+}
+
 /// Builds the complete 3D model of a remote vehicle (tile-origin-relative space).
 inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, RenderModel& out) {
     out.clear();
@@ -1347,6 +1377,10 @@ inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, Re
         const Vec3 c  = pose_to_world(p,  1.02f, ws_top, 2.40f);
         const Vec3 d  = pose_to_world(p, -1.02f, ws_top, 2.40f);
         add_quad(out, a, b, c, d, 0.16f, 0.22f, 0.30f, 0.85f, FaceKind::Glass);
+
+        if (vis.lamps.wipers && detail != DetailLevel::Far) {
+            add_windshield_wipers(out, p, vis.wiper_phase_rad, 2.07f, 2.55f, 0.72f, 0.72f, -0.10f);
+        }
     }
 
     // ── The roof deflector of a highline / topline cab ────────────────────
