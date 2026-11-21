@@ -80,12 +80,13 @@ private:
     /// its name hash - the dispatcher compares the hash of the first word of
     /// the line with that field.
     bool register_extra_commands();
-    /// True when the weather controller of the running world exists.
+    /// True when the environment controller of the running world exists.
     ///
-    /// `g_set_weather` writes into that controller - in the main menu and in
-    /// the garage it does not exist and the game would crash on the null
-    /// pointer. The pointers are read out of the command handler itself.
-    bool is_world_weather_available_now();
+    /// `g_set_weather` and `g_set_time` write into that controller - in the
+    /// main menu and in the garage it does not exist and the game would crash
+    /// on the null pointer. The pointers are read out of the command handler
+    /// itself.
+    bool is_world_environment_available_now();
     /// Binds the dispatcher at most every 5 seconds and reports a failure only
     /// once per minute (otherwise a failed scan spams the log every frame).
     bool try_init_throttled();

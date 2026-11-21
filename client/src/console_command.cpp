@@ -275,14 +275,18 @@ bool ConsoleCommand::execute(const std::string& command) {
     // In the main menu (and in the garage) that controller does not exist and
     // the game crashes on the null pointer - measured in the live test on
     // 21.11.2026 (access violation at RVA 0x4FC2B7).
-    if (command.rfind("g_set_weather", 0) == 0) {
-        log("Weather command requested (" + command + ").");
-        if (!is_world_weather_available_now()) {
+    // `g_set_weather` and `g_set_time` write into the weather controller of
+    // the RUNNING world. In the main menu (and in the garage) that controller
+    // does not exist and the game crashes on the null pointer - measured in the
+    // live test on 21.11.2026 (access violation at RVA 0x4FC2B7).
+    if (command.rfind("g_set_", 0) == 0) {
+        if (!is_world_environment_available_now()) {
             static uint64_t s_last_skip_log = 0;
             const uint64_t now = GetTickCount64();
             if (s_last_skip_log == 0 || (now - s_last_skip_log) > 60000) {
                 s_last_skip_log = now;
-                log("The weather command stays on hold - the world is not loaded yet.");
+                log("The environment command '" + command +
+                    "' stays on hold - the world is not loaded yet.");
             }
             return false;
         }
@@ -381,7 +385,7 @@ bool ConsoleCommand::register_extra_commands() {
 ///
 /// The check reads the pointers out of the `g_set_weather` handler itself, so
 /// it survives a game update that moves them.
-bool ConsoleCommand::is_world_weather_available_now() {
+bool ConsoleCommand::is_world_environment_available_now() {
     LoadedModuleReader reader;
     if (!reader.open_game()) return false;
     if (m_weather_handler == 0) return false;
