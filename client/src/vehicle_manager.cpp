@@ -527,6 +527,13 @@ void RemoteVehicleManager::collect_render_states(std::vector<RemoteVehicleRender
                 case 2: s.paint_r = 0.20f; s.paint_g = 0.42f; s.paint_b = 0.78f; break; // bus
                 default: s.paint_r = 0.86f; s.paint_g = 0.55f; s.paint_b = 0.18f; break; // van
             }
+            // The body kind decides the silhouette of the vehicle.
+            switch (v.ai_vehicle_type) {
+                case 0: s.appearance.vehicle_kind = vrm::VehicleKind::Car; break;
+                case 2: s.appearance.vehicle_kind = vrm::VehicleKind::Bus; break;
+                case 3: s.appearance.vehicle_kind = vrm::VehicleKind::Van; break;
+                default: s.appearance.vehicle_kind = vrm::VehicleKind::Truck; break;
+            }
         } else if (v.has_customization) {
             s.paint_r = static_cast<float>(v.customization.color_r) / 255.0f;
             s.paint_g = static_cast<float>(v.customization.color_g) / 255.0f;

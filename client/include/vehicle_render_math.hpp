@@ -1016,6 +1016,83 @@ inline void add_bus_body(RenderModel& out, const VehiclePose& p, float r, float 
     }
 }
 
+/// A passenger car is a COMPLETE vehicle too - it has its own silhouette: a
+/// low body, a short cabin with a sloped windscreen and small wheels.
+inline void add_car_body(RenderModel& out, const VehiclePose& p, float r, float g, float b,
+                         DetailLevel detail) {
+    // The lower body (4.5 m long).
+    add_box(out, p, -0.88f, 0.88f, 0.40f, 1.02f, -2.25f, 2.25f,
+            r, g, b, 1.0f, FaceKind::Body);
+    // The cabin: shorter, narrower and lower than the body.
+    add_box(out, p, -0.80f, 0.80f, 1.02f, 1.46f, -0.90f, 1.05f,
+            r, g, b, 1.0f, FaceKind::Body);
+    // The window band on both sides.
+    add_box(out, p, -0.81f, -0.79f, 1.10f, 1.38f, -0.84f, 0.96f,
+            0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    add_box(out, p,  0.79f,  0.81f, 1.10f, 1.38f, -0.84f, 0.96f,
+            0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    // The windscreen (sloped back at the top).
+    {
+        const Vec3 a  = pose_to_world(p, -0.74f, 1.10f, 1.06f);
+        const Vec3 b  = pose_to_world(p,  0.74f, 1.10f, 1.06f);
+        const Vec3 c  = pose_to_world(p,  0.66f, 1.38f, 0.82f);
+        const Vec3 d  = pose_to_world(p, -0.66f, 1.38f, 0.82f);
+        add_quad(out, a, b, c, d, 0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    }
+    // The rear window.
+    add_box(out, p, -0.70f, 0.70f, 1.10f, 1.34f, -0.91f, -0.89f,
+            0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    // The bumpers.
+    add_box(out, p, -0.90f, 0.90f, 0.34f, 0.62f, -2.28f, -2.18f,
+            0.22f, 0.23f, 0.25f, 1.0f, FaceKind::Detail);
+    add_box(out, p, -0.90f, 0.90f, 0.34f, 0.62f, 2.18f, 2.28f,
+            0.22f, 0.23f, 0.25f, 1.0f, FaceKind::Detail);
+    // The mirrors.
+    if (detail == DetailLevel::Near) {
+        add_box(out, p, -1.06f, -0.90f, 1.14f, 1.32f, 0.82f, 0.96f,
+                0.18f, 0.19f, 0.21f, 1.0f, FaceKind::Detail);
+        add_box(out, p,  0.90f,  1.06f, 1.14f, 1.32f, 0.82f, 0.96f,
+                0.18f, 0.19f, 0.21f, 1.0f, FaceKind::Detail);
+    }
+}
+
+/// A panel van is a COMPLETE vehicle as well: a tall cargo box with a lower
+/// cabin in front of it.
+inline void add_van_body(RenderModel& out, const VehiclePose& p, float r, float g, float b,
+                         DetailLevel detail) {
+    // The cargo box.
+    add_box(out, p, -0.98f, 0.98f, 0.45f, 2.28f, -2.70f, 0.55f,
+            r, g, b, 1.0f, FaceKind::Body);
+    // The cabin: lower than the cargo box, with a sloped windscreen.
+    add_box(out, p, -0.94f, 0.94f, 0.45f, 1.92f, 0.55f, 2.25f,
+            r, g, b, 1.0f, FaceKind::Body);
+    // The side windows of the cabin.
+    add_box(out, p, -0.95f, -0.93f, 1.20f, 1.76f, 0.80f, 1.90f,
+            0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    add_box(out, p,  0.93f,  0.95f, 1.20f, 1.76f, 0.80f, 1.90f,
+            0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    // The windscreen (sloped back at the top).
+    {
+        const Vec3 a  = pose_to_world(p, -0.88f, 1.20f, 2.26f);
+        const Vec3 b  = pose_to_world(p,  0.88f, 1.20f, 2.26f);
+        const Vec3 c  = pose_to_world(p,  0.82f, 1.76f, 2.02f);
+        const Vec3 d  = pose_to_world(p, -0.82f, 1.76f, 2.02f);
+        add_quad(out, a, b, c, d, 0.16f, 0.22f, 0.30f, 0.9f, FaceKind::Glass);
+    }
+    // The bumpers.
+    add_box(out, p, -1.00f, 1.00f, 0.34f, 0.64f, -2.74f, -2.62f,
+            0.22f, 0.23f, 0.25f, 1.0f, FaceKind::Detail);
+    add_box(out, p, -1.00f, 1.00f, 0.34f, 0.64f, 2.25f, 2.37f,
+            0.22f, 0.23f, 0.25f, 1.0f, FaceKind::Detail);
+    // The mirrors.
+    if (detail == DetailLevel::Near) {
+        add_box(out, p, -1.18f, -1.00f, 1.30f, 1.56f, 1.72f, 1.88f,
+                0.18f, 0.19f, 0.21f, 1.0f, FaceKind::Detail);
+        add_box(out, p,  1.00f,  1.18f, 1.30f, 1.56f, 1.72f, 1.88f,
+                0.18f, 0.19f, 0.21f, 1.0f, FaceKind::Detail);
+    }
+}
+
 /// Builds the complete 3D model of a remote vehicle (world space).
 inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, RenderModel& out) {
     out.clear();
@@ -1077,6 +1154,69 @@ inline void build_vehicle_model(const VehicleVisual& vis, DetailLevel detail, Re
             const float steer = wheel_steer_angle(vis.normalized_steer);
             for (int i = 0; i < bus_wheels.count; ++i) {
                 const WheelSpec& w = bus_wheels.items[i];
+                add_wheel(out, p, w, vis.wheel_spin_rad, w.steerable ? steer : 0.0f, detail, rim);
+            }
+        }
+        return;
+    }
+
+    // ── A passenger car / a panel van ─────────────────────────────────────
+    // Both are complete vehicles with their own silhouette. They are used for
+    // the AI traffic of the server (the server owns the traffic, the mod draws
+    // it - the native traffic of the game is switched off).
+    if (app.vehicle_kind == VehicleKind::Car || app.vehicle_kind == VehicleKind::Van) {
+        const bool van = (app.vehicle_kind == VehicleKind::Van);
+        if (van) {
+            add_van_body(out, p, pr, pg, pb, detail);
+        } else {
+            add_car_body(out, p, pr, pg, pb, detail);
+        }
+
+        // The lamps.
+        if (vis.lamps.headlight_low || vis.lamps.headlight_high) {
+            const float alpha = vis.lamps.headlight_high ? 1.0f : 0.85f;
+            const float lamp_y = van ? 0.78f : 0.62f;
+            const float lamp_z = van ? 2.30f : 2.22f;
+            for (const float side : { -0.62f, 0.36f }) {
+                const Vec3 a = pose_to_world(p, side,        lamp_y, lamp_z);
+                const Vec3 b = pose_to_world(p, side + 0.26f, lamp_y, lamp_z);
+                const Vec3 c = pose_to_world(p, side + 0.26f, lamp_y + 0.20f, lamp_z);
+                const Vec3 d = pose_to_world(p, side,        lamp_y + 0.20f, lamp_z);
+                add_quad(out, a, b, c, d, 1.0f, 0.95f, 0.75f, alpha,
+                         FaceKind::Lamp,
+                         vis.lamps.headlight_high ? LampRole::HeadlightHigh : LampRole::HeadlightLow);
+            }
+        }
+        if (vis.lamps.brake) {
+            const float lamp_y = van ? 0.80f : 0.62f;
+            const float lamp_z = van ? -2.74f : -2.22f;
+            for (const float side : { -0.66f, 0.40f }) {
+                const Vec3 a = pose_to_world(p, side,        lamp_y, lamp_z);
+                const Vec3 b = pose_to_world(p, side + 0.26f, lamp_y, lamp_z);
+                const Vec3 c = pose_to_world(p, side + 0.26f, lamp_y + 0.22f, lamp_z);
+                const Vec3 d = pose_to_world(p, side,        lamp_y + 0.22f, lamp_z);
+                add_quad(out, a, b, c, d, 1.0f, 0.20f, 0.12f, 0.9f,
+                         FaceKind::Lamp, LampRole::Brake);
+            }
+        }
+
+        // The wheels.
+        if (detail != DetailLevel::Far) {
+            static WheelSet small_wheels;   // reused, the render path must not allocate
+            small_wheels.clear();
+            const float wheel_r = van ? 0.38f : 0.33f;
+            const float half_w = van ? 0.15f : 0.13f;
+            const float front_z = van ? 1.55f : 1.42f;
+            const float rear_z  = van ? -1.62f : -1.45f;
+            const float track = van ? 0.88f : 0.80f;
+            small_wheels.push({-track, wheel_r, front_z, wheel_r, half_w, true});
+            small_wheels.push({ track, wheel_r, front_z, wheel_r, half_w, true});
+            small_wheels.push({-track, wheel_r, rear_z,  wheel_r, half_w, false});
+            small_wheels.push({ track, wheel_r, rear_z,  wheel_r, half_w, false});
+            const RimStyle rim = rim_style(app.wheel_type);
+            const float steer = wheel_steer_angle(vis.normalized_steer);
+            for (int i = 0; i < small_wheels.count; ++i) {
+                const WheelSpec& w = small_wheels.items[i];
                 add_wheel(out, p, w, vis.wheel_spin_rad, w.steerable ? steer : 0.0f, detail, rim);
             }
         }

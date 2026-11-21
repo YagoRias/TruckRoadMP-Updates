@@ -128,6 +128,8 @@ inline uint32_t classify_trailer_look(const std::string& model) {    if (model.e
 enum class VehicleKind : uint8_t {
     Truck = 0,   ///< a tractor unit with an optional trailer
     Bus = 1,     ///< a coach (the "Coaches" pack) - a complete vehicle
+    Car = 2,     ///< a passenger car - a complete vehicle
+    Van = 3,     ///< a panel van - a complete vehicle
 };
 
 /// The style of a paint job.

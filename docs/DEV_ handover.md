@@ -237,9 +237,13 @@ client/src/vehicle_manager.cpp
     (0=araba gri, 1=tır beyaz, 2=otobüs mavi, 3=panelvan turuncu)
 ```
 
-**Not:** AI araçlar şimdilik genel TIR geometrisiyle çiziliyor (araba/otobüs
-gövdesi yok) — `vehicle_render_math.hpp`e gövde tipi desteği eklenmeli.
+**Not:** AI araçlar artık **kendi gövde tipleriyle** çiziliyor:
+`VehicleKind::Car` / `Van` / `Bus` gövdeleri renderer'a eklendi
+(`client/include/vehicle_render_math.hpp` → `add_car_body`, `add_van_body`),
+sunucudan gelen `vehicle_type` alanına göre seçiliyor
+(`client/src/vehicle_manager.cpp`).
 İsim etiketi AI araçlarına çizilmiyor (doğru davranış).
+Test: `tools/test_vehicle_render.cpp` (16 kontrol, 0 hata).
 
 ---
 
