@@ -342,8 +342,13 @@ bool CheatCommand::execute(const std::string& command) {
                     (ok ? "executed" : "failed (" + error + ")"));
                 return ok;
             }
+            std::string reason;
+            {
+                std::lock_guard<std::mutex> lock(m_sub_mutex);
+                reason = m_sub_error;
+            }
             log("The cheat sub command '" + sub + "' is not available in this build (" +
-                m_sub_error + ").");
+                reason + ").");
         }
     }
 
@@ -395,11 +400,11 @@ bool CheatCommand::resolve_sub_handler(const std::string& sub, uint64_t& handler
 
     const cheat::SubCommand found = cheat::find_sub_command(reader, sub);
     uint64_t address = found.handler;
-    m_sub_error = found.error;
 
     {
         std::lock_guard<std::mutex> lock(m_sub_mutex);
         m_sub_handlers[sub] = address;
+        m_sub_error = found.error;
     }
     handler = address;
     return address != 0;

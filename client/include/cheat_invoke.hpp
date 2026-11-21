@@ -147,9 +147,19 @@ inline SubCommand find_sub_command(const ImageReader& reader, const std::string&
         if (!bytes) continue;
         const uint64_t limit = reader.usable_size(region);
         if (limit < needle.size()) continue;
-        for (uint64_t offset = 0; offset + needle.size() <= limit; ++offset) {
-            if (std::memcmp(bytes + offset, needle.data(), needle.size()) != 0) continue;
-            name_vas.push_back(region.va + offset);
+        // The scan runs on the game's main thread, so it has to be fast: the
+        // first character is searched with memchr (SIMD accelerated) and only
+        // the candidates are compared.
+        uint64_t offset = 0;
+        while (offset + needle.size() <= limit) {
+            const uint8_t* hit = reinterpret_cast<const uint8_t*>(
+                std::memchr(bytes + offset, name[0], static_cast<size_t>(limit - offset)));
+            if (!hit) break;
+            offset = static_cast<uint64_t>(hit - bytes);
+            if (std::memcmp(hit, needle.data(), needle.size()) == 0) {
+                name_vas.push_back(region.va + offset);
+            }
+            ++offset;
         }
     }
     if (name_vas.empty()) {
@@ -174,13 +184,20 @@ inline SubCommand find_sub_command(const ImageReader& reader, const std::string&
         if (!bytes) continue;
         const uint64_t limit = reader.usable_size(region);
         if (limit < 7) continue;
-        for (uint64_t offset = 0; offset + 7 <= limit; ++offset) {
-            if (bytes[offset] != 0x48 || bytes[offset + 1] != 0x8D || bytes[offset + 2] != 0x05) continue;
-            const uint64_t instruction_va = region.va + offset;
-            const uint64_t target = rip_target(reader, instruction_va, 3);
-            for (uint64_t candidate : name_vas) {
-                if (target == candidate) name_leas.push_back(instruction_va);
+        uint64_t offset = 0;
+        while (offset + 7 <= limit) {
+            const uint8_t* hit = reinterpret_cast<const uint8_t*>(
+                std::memchr(bytes + offset, 0x48, static_cast<size_t>(limit - offset)));
+            if (!hit) break;
+            offset = static_cast<uint64_t>(hit - bytes);
+            if (bytes[offset + 1] == 0x8D && bytes[offset + 2] == 0x05) {
+                const uint64_t instruction_va = region.va + offset;
+                const uint64_t target = rip_target(reader, instruction_va, 3);
+                for (uint64_t candidate : name_vas) {
+                    if (target == candidate) name_leas.push_back(instruction_va);
+                }
             }
+            ++offset;
         }
     }
     if (name_leas.empty()) {

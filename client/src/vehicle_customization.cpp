@@ -251,9 +251,11 @@ std::string get_game_home_dir() {
 
 void VehicleCustomizationSync::request_export() {
     // The retail game does NOT expose the developer "cheat" commands through
-    // the console (the console answers "unknown command"), so the export is
-    // only attempted a few times per session instead of every 15 seconds -
-    // otherwise the log would be flooded with rejected commands.
+    // the console - the cheat sub command table of the retail build is empty,
+    // so the console answers "unknown command". The mod calls the sub handler
+    // directly instead (client/include/cheat_invoke.hpp), and the export is
+    // only attempted a few times per session - otherwise the log would be
+    // flooded with rejected commands.
     uint64_t now = GetTickCount64();
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -263,16 +265,11 @@ void VehicleCustomizationSync::request_export() {
         m_last_export_request = now;
     }
 
-    // The cheat command family IS in the binary, it is only not registered in
-    // the console table of the retail game. The mod registers the `cheat` node
-    // in that table (client/include/console_registry.hpp), so the command runs
-    // through the game's own console dispatcher and the game writes the
-    // COMPLETE vehicle definition (<home>/exported_truck.sii) - with the
-    // definition path of every single selected modification.
+    // The game writes the COMPLETE vehicle definition (<home>/exported_truck.sii)
+    // - with the definition path of every single selected modification.
     //
-    // The command has to carry the family name: the console dispatcher looks
-    // the command up by its FIRST word, so "cheat export_truck" reaches the
-    // cheat handler and "export_truck" alone is an unknown command.
+    // The command carries the family name ("cheat export_truck"): the first
+    // word selects the cheat handler, the second one the sub command.
     CheatCommand::get().enqueue("cheat export_truck");
     CheatCommand::get().enqueue("cheat export_trailer");
 }
