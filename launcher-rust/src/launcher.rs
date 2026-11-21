@@ -1179,7 +1179,15 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
 
             let is_founder = username.eq_ignore_ascii_case("yagome") || steam_id == "76561198888313060";
 
-            // If founder is re-registering/resetting, clean up any previous record with this SteamID
+            // If founder is re-registering/resetting, preserve existing auth_secret so VDS sync is not broken
+            let preserved_secret = vault.users.values()
+                .find(|r| {
+                    r.user.username.eq_ignore_ascii_case(&username)
+                        || r.user.steam_id64.as_deref() == Some(&steam_id)
+                })
+                .map(|r| r.auth_secret.clone())
+                .filter(|s| !s.is_empty());
+
             if is_founder {
                 vault.users.retain(|k, r| k != &user_key && r.user.steam_id64.as_deref() != Some(&steam_id));
             }
@@ -1231,7 +1239,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             vault.users.insert(user_key, AccountRecord {
                 salt_hex,
                 hash_hex,
-                auth_secret: vault::generate_auth_secret(),
+                auth_secret: preserved_secret.unwrap_or_else(vault::generate_auth_secret),
                 user: new_user.clone(),
             });
             if let Err(e) = vault::save_local_vault(&vault) {

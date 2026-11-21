@@ -19,6 +19,7 @@ Yapilanlar:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import posixpath
 import stat
@@ -62,6 +63,10 @@ def main() -> int:
                         help=".env dosyasini yukleme (uzaktaki ayarlari oldugu gibi birak)")
     parser.add_argument("--service-dir", default="/opt/truckroad/server",
                         help="systemd biriminin calistirdigi dizin (bos birakilirsa atlanir)")
+    parser.add_argument("--sync-account", action="append", default=[],
+                        help="Belirtilen kullanicinin auth_secret degerini yerel accounts.json'dan "
+                             "uzak VDS accounts.json dosyasina guvenle birlestirir (diger hesaplara dokunmaz). "
+                             "Orn: --sync-account YAGOME")
     args = parser.parse_args()
 
     password = os.environ.get("TRMP_SFTP_PASSWORD", "")
@@ -126,6 +131,60 @@ def main() -> int:
                     sftp.put(os.path.join(args.local_dir, name), remote)
                     sftp.chmod(remote, 0o755)
                     print(f"    servis binary'si guncellendi: {remote}")
+
+        if args.sync_account:
+            local_acc_path = os.path.join(args.local_dir, "accounts.json")
+            if not os.path.exists(local_acc_path):
+                print(f"    (uyari): yerel accounts.json yok: {local_acc_path}")
+            else:
+                with open(local_acc_path, "r", encoding="utf-8") as handle:
+                    local_data = json.load(handle)
+                local_map = {
+                    str(a.get("username", "")).strip().lower(): a
+                    for a in local_data.get("accounts", [])
+                }
+                targets_dirs = [args.remote_dir]
+                if args.service_dir and args.service_dir not in targets_dirs:
+                    targets_dirs.append(args.service_dir)
+                for remote_base in targets_dirs:
+                    remote_acc = posixpath.join(remote_base, "accounts.json")
+                    try:
+                        with sftp.open(remote_acc, "r") as rhandle:
+                            remote_data = json.loads(rhandle.read().decode("utf-8"))
+                    except IOError:
+                        continue
+                    remote_list = remote_data.get("accounts", [])
+                    changed = False
+                    for wanted in args.sync_account:
+                        key = wanted.strip().lower()
+                        src_rec = local_map.get(key)
+                        if not src_rec or not src_rec.get("auth_secret"):
+                            print(f"    (uyari): yerelde '{wanted}' icin auth_secret bulunamadi")
+                            continue
+                        matched = False
+                        for rec in remote_list:
+                            if str(rec.get("username", "")).strip().lower() == key or (
+                                rec.get("steam_id") == src_rec.get("steam_id")
+                            ):
+                                rec["auth_secret"] = src_rec["auth_secret"]
+                                matched = True
+                                changed = True
+                                break
+                        if not matched:
+                            remote_list.append(src_rec)
+                            changed = True
+                    if changed:
+                        remote_data["accounts"] = remote_list
+                        try:
+                            with sftp.open(remote_acc + ".bak", "w") as bhandle:
+                                with sftp.open(remote_acc, "r") as orig:
+                                    bhandle.write(orig.read())
+                        except IOError:
+                            pass
+                        payload = json.dumps(remote_data, indent=2) + "\n"
+                        with sftp.open(remote_acc, "w") as whandle:
+                            whandle.write(payload.encode("utf-8"))
+                        print(f"    accounts.json birlestirildi ({', '.join(args.sync_account)}): {remote_acc}")
 
         sftp.close()
 

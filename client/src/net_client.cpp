@@ -27,7 +27,13 @@ namespace {
 /// used. The client therefore reads it again before every handshake -
 /// otherwise every reconnect would keep using the expired ticket and would
 /// be rejected with "InvalidTicket" forever.
-bool refresh_session_from_shared_memory(std::string& user, std::string& ticket) {
+///
+/// `expected_steam_id` guards against cross-account pollution when a manual
+/// CLI test session runs alongside a background launcher logged into another
+/// account.
+bool refresh_session_from_shared_memory(uint64_t expected_steam_id,
+                                        std::string& user,
+                                        std::string& ticket) {
     HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
     if (!hMap) return false;
 
@@ -35,15 +41,43 @@ bool refresh_session_from_shared_memory(std::string& user, std::string& ticket) 
         MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession)));
     bool ok = false;
     if (session && session->magic == TRMP_MAGIC) {
-        if (session->username[0] != '\0') user = session->username;
-        if (session->session_ticket[0] != '\0') {
-            ticket = session->session_ticket;
-            ok = true;
+        const bool steam_matches =
+            (expected_steam_id == 0 || session->steam_id == 0 ||
+             session->steam_id == expected_steam_id);
+        if (steam_matches) {
+            if (session->username[0] != '\0') user = session->username;
+            if (session->session_ticket[0] != '\0') {
+                ticket = session->session_ticket;
+                ok = true;
+            }
         }
     }
     if (session) UnmapViewOfFile(session);
     CloseHandle(hMap);
     return ok;
+}
+
+/// Signals the launcher via shared-memory `flags` bit TRMP_FLAG_REFRESH_REQUESTED
+/// to fetch and publish a fresh single-use Ed25519 ticket immediately (~2 s).
+bool request_ticket_refresh_in_shared_memory(uint64_t expected_steam_id) {
+    HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, TRMP_SHARED_MEM_NAME);
+    if (!hMap) return false;
+
+    auto* session = static_cast<TruckRoadSharedSession*>(
+        MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TruckRoadSharedSession)));
+    bool signaled = false;
+    if (session && session->magic == TRMP_MAGIC) {
+        const bool steam_matches =
+            (expected_steam_id == 0 || session->steam_id == 0 ||
+             session->steam_id == expected_steam_id);
+        if (steam_matches) {
+            session->flags |= TRMP_FLAG_REFRESH_REQUESTED;
+            signaled = true;
+        }
+    }
+    if (session) UnmapViewOfFile(session);
+    CloseHandle(hMap);
+    return signaled;
 }
 
 } // namespace
@@ -142,14 +176,34 @@ bool NetworkClient::start(const std::string& host, uint16_t port, const std::str
         }
     }
 
+    m_connected.store(false);
+    m_reconnecting.store(false);
+    m_reconnect_attempt.store(0);
+    m_reconnect_countdown_sec.store(5);
+    m_connection_state.store(ConnectionState::Connecting);
+    m_has_session_token.store(false);
+    m_waiting_for_fresh_ticket.store(false);
+    {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        m_last_sent_ticket.clear();
+        m_rejected_ticket.clear();
+    }
+    const auto start_now = std::chrono::steady_clock::now();
+    m_last_reconnect_tick = start_now;
+    m_last_pong_time = start_now;
+
+    // Schedule the initial handshake exclusively on the network thread so that
+    // start(), force_reconnect() and the auto-reconnect loop can NEVER race and
+    // emit two identical single-use tickets simultaneously (which previously
+    // caused the second packet to trigger TICKET_ALREADY_USED -> InvalidTicket!).
+    m_handshake_requested.store(true);
+
     m_running.store(true);
     // The first periodic PlayerSync is sent one tick after the connection was
     // established (the deadline is maintained by the network thread).
-    m_sync_sender.arm(std::chrono::steady_clock::now(),
-                       std::chrono::microseconds(get_sync_interval_us()));
+    m_sync_sender.arm(start_now, std::chrono::microseconds(get_sync_interval_us()));
     m_worker_thread = std::thread(&NetworkClient::network_thread_func, this);
 
-    send_handshake();
     return true;
 }
 
@@ -179,29 +233,60 @@ void NetworkClient::stop() {
     m_connected.store(false);
 }
 
-void NetworkClient::send_handshake() {
+bool NetworkClient::send_handshake() {
     // The launcher refreshes the signed ticket in the shared memory while the
     // game runs - read it again before every handshake so a reconnect uses a
-    // valid ticket instead of the expired one from the start.
+    // valid ticket instead of the expired or already-used one from the start.
+    std::string player_name;
+    std::string ticket;
     {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
         std::string user = m_player_name;
-        std::string ticket = m_session_ticket;
-        if (refresh_session_from_shared_memory(user, ticket)) {
+        std::string shm_ticket = m_session_ticket;
+        if (refresh_session_from_shared_memory(m_steam_id, user, shm_ticket)) {
             m_player_name = user;
-            m_session_ticket = ticket;
+            m_session_ticket = shm_ticket;
         }
+        player_name = m_player_name;
+        ticket = m_session_ticket;
+
+        // Never resend a single-use ticket that the server has already rejected
+        // with InvalidTicket! Instead request an on-demand refresh from the
+        // launcher and wait for a fresh ticket to appear in shared memory.
+        if (!ticket.empty() && ticket == m_rejected_ticket) {
+            bool has_shm = request_ticket_refresh_in_shared_memory(m_steam_id);
+            m_waiting_for_fresh_ticket.store(has_shm);
+            if (has_shm) {
+                NetLog("Waiting for launcher to publish a fresh ticket in shared memory (skipping known-rejected ticket).");
+                return false;
+            }
+            // No launcher shared memory present (e.g. manual env-var launch):
+            // avoid spamming a guaranteed-rejected ticket indefinitely.
+            NetLog("No launcher shared memory available to refresh rejected ticket.");
+            return false;
+        }
+
+        m_last_sent_ticket = ticket;
     }
+    m_waiting_for_fresh_ticket.store(false);
+
+    // Clear any stale session token from a previous session so HandshakeRequest
+    // is sent cleanly without an outdated 21-byte TRMS echo trailer.
+    m_has_session_token.store(false);
 
     HandshakeRequestPacket pkt{};
     pkt.magic = MAGIC_HEADER;
     pkt.packet_type = static_cast<uint8_t>(PacketType::HandshakeRequest);
     pkt.protocol_version = PROTOCOL_VERSION;
     pkt.steam_id = m_steam_id;
-    strncpy(pkt.player_name, m_player_name.c_str(), sizeof(pkt.player_name) - 1);
-    strncpy(pkt.session_ticket, m_session_ticket.c_str(), sizeof(pkt.session_ticket) - 1);
+    strncpy(pkt.player_name, player_name.c_str(), sizeof(pkt.player_name) - 1);
+    strncpy(pkt.session_ticket, ticket.c_str(), sizeof(pkt.session_ticket) - 1);
 
-    NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) + " as '" + m_player_name + "' (SteamID: " + std::to_string(m_steam_id) + ", Ticket: " + (m_session_ticket.empty() ? "NONE" : "SIGNED_RUST_TICKET") + ")");
+    NetLog("Sending HandshakeRequest to " + m_host + ":" + std::to_string(m_port) +
+           " as '" + player_name + "' (SteamID: " + std::to_string(m_steam_id) +
+           ", Ticket: " + (ticket.empty() ? "NONE" : "SIGNED_RUST_TICKET") + ")");
     send_packet_with_session_token(&pkt, sizeof(pkt));
+    return true;
 }
 
 static uint32_t g_sync_count = 0;
@@ -534,6 +619,11 @@ void NetworkClient::network_thread_func() {
                         if (resp->tick_rate >= 10 && resp->tick_rate <= 128) {
                             m_tick_rate.store(resp->tick_rate);
                         }
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_rejected_ticket.clear();
+                        }
+                        m_waiting_for_fresh_ticket.store(false);
                         m_connected.store(true);
                         m_reconnecting.store(false);
                         m_reconnect_countdown_sec.store(0);
@@ -543,13 +633,22 @@ void NetworkClient::network_thread_func() {
                         // Restart the periodic sync cadence with the new tick
                         // rate (the first packet goes out immediately).
                         m_sync_sender.rearm_now(std::chrono::steady_clock::now());
+                        // Proactively ask the launcher to pre-stage a fresh unused
+                        // single-use ticket in shared memory so any future reconnect
+                        // succeeds immediately without waiting 45-60 seconds.
+                        request_ticket_refresh_in_shared_memory(m_steam_id);
                         NetLog("Handshake accepted! Connected to server '" + m_server_name + "' (" + std::to_string(m_tick_rate.load()) + "Hz) as Player ID #" + std::to_string(resp->assigned_player_id));
+                    } else if (m_connected.load() && resp->status != 3) {
+                        // A delayed/reordered rejection (e.g. from a duplicate UDP packet)
+                        // must NEVER tear down an already established authenticated session.
+                        NetLog("Ignoring stale HandshakeResponse (status=" + std::to_string(resp->status) + ") while already connected as Player ID #" + std::to_string(m_local_player_id.load()));
                     } else if (resp->status == 1) {
                         std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
                         m_last_disconnect_reason = "Surum Uyusmazligi (Client Outdated)";
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
+                        NetLog("Handshake rejected: status=1 (VersionMismatch)");
                         add_local_system_chat(err);
                     } else if (resp->status == 2) {
                         std::string err = "[HATA] Sunucu Dolu: Sunucudaki maksimum oyuncu kapasitesine ulaşıldı.";
@@ -557,6 +656,7 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
+                        NetLog("Handshake rejected: status=2 (ServerFull)");
                         add_local_system_chat(err);
                     } else if (resp->status == 3) {
                         std::string err = "[HATA] Sunucudan Yasaklandınız: Hesabınız bu sunucudan yasaklanmıştır (BANNED).";
@@ -565,6 +665,7 @@ void NetworkClient::network_thread_func() {
                         m_reconnecting.store(false); // Do not auto-reconnect if banned
                         m_connection_state.store(ConnectionState::Banned);
                         m_ban_reason = "Hesap bu sunucudan yasaklanmis";
+                        NetLog("Handshake rejected: status=3 (Banned)");
                         add_local_system_chat(err);
                     } else if (resp->status == 4) {
                         std::string err = "[HATA] Geçersiz Sürücü Adı: İsim uzunluğu 3-30 karakter arasında olmalıdır.";
@@ -572,13 +673,22 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
+                        NetLog("Handshake rejected: status=4 (InvalidName)");
                         add_local_system_chat(err);
                     } else if (resp->status == 5) {
                         std::string err = "[GÜVENLİK ENGELİ] Geçersiz veya süresi dolmuş oturum bileti! (InvalidTicket)";
-                        m_last_disconnect_reason = "Gecersiz Oturum Bileti";
+                        m_last_disconnect_reason = "Gecersiz Oturum Bileti (Yeni bilet bekleniyor...)";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_rejected_ticket = m_last_sent_ticket;
+                        }
+                        bool has_shm = request_ticket_refresh_in_shared_memory(m_steam_id);
+                        m_waiting_for_fresh_ticket.store(has_shm);
                         m_connected.store(false);
                         m_reconnecting.store(true);
-                        m_reconnect_countdown_sec.store(5);
+                        m_connection_state.store(ConnectionState::Reconnecting);
+                        m_reconnect_countdown_sec.store(has_shm ? 2 : 5);
+                        NetLog("Handshake rejected: status=5 (InvalidTicket); requested launcher refresh=" + std::string(has_shm ? "yes" : "no"));
                         add_local_system_chat(err);
                     } else if (resp->status == 6) {
                         std::string err = "[GÜVENLİK ENGELİ] Steam ID uyuşmazlığı tespit edildi! (SteamMismatch)";
@@ -586,12 +696,15 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
+                        NetLog("Handshake rejected: status=6 (SteamMismatch)");
                         add_local_system_chat(err);
                     } else if (resp->status == 7) {
                         std::string err = "[GÜVENLİK ENGELİ] Hesap ele geçirme engellendi! Bu kullanıcı adı başka bir Steam hesabına aittir. (AccountHijackBlocked)";
                         m_last_disconnect_reason = "Hesap Ele Gecirme Engeli";
                         m_connected.store(false);
                         m_reconnecting.store(false);
+                        m_connection_state.store(ConnectionState::Disconnected);
+                        NetLog("Handshake rejected: status=7 (AccountHijackBlocked)");
                         add_local_system_chat(err);
                     } else {
                         std::string err = "[HATA] Sunucu bağlantısı reddedildi! Kod: " + std::to_string(resp->status);
@@ -599,6 +712,7 @@ void NetworkClient::network_thread_func() {
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
+                        NetLog("Handshake rejected: status=" + std::to_string(resp->status));
                         add_local_system_chat(err);
                     }
                 } else if (type == static_cast<uint8_t>(PacketType::Disconnect)) {
@@ -947,25 +1061,69 @@ void NetworkClient::network_thread_func() {
             }
         }
 
-        // 3. Auto-reconnect countdown tick (every 1 second when disconnected or reconnecting)
-        if (m_reconnecting.load() || !m_connected.load()) {
-            if (std::chrono::duration_cast<std::chrono::seconds>(now - m_last_reconnect_tick).count() >= 1) {
-                m_last_reconnect_tick = now;
-                uint32_t cd = m_reconnect_countdown_sec.load();
-                if (cd > 1) {
-                    m_reconnect_countdown_sec.store(cd - 1);
-                } else if (m_reconnect_attempt.load() < MAX_RECONNECT_ATTEMPTS) {
-                    m_reconnect_countdown_sec.store(5);
-                    m_reconnect_attempt.fetch_add(1);
-                    m_connection_state.store(ConnectionState::Reconnecting);
-                    send_handshake();
-                } else {
-                    // Give up after the configured amount of attempts.
-                    m_reconnecting.store(false);
-                    m_connection_state.store(ConnectionState::Disconnected);
-                    m_last_disconnect_reason = "Yeniden baglanma denemeleri tukendi (" +
-                                              std::to_string(MAX_RECONNECT_ATTEMPTS) + " deneme)";
-                    add_local_alert_chat("[TruckRoadMP] " + m_last_disconnect_reason);
+        // 3. Serialized Handshake & Auto-Reconnect Tick (network thread is the SOLE sender!)
+        if (m_handshake_requested.exchange(false)) {
+            m_last_reconnect_tick = now;
+            m_reconnect_countdown_sec.store(5);
+            send_handshake();
+        } else {
+            const ConnectionState st = m_connection_state.load();
+            const bool wants_reconnect =
+                !m_connected.load() &&
+                (m_reconnecting.load() || st == ConnectionState::Connecting) &&
+                st != ConnectionState::Banned &&
+                st != ConnectionState::Kicked &&
+                st != ConnectionState::Disconnected;
+
+            if (wants_reconnect) {
+                if (std::chrono::duration_cast<std::chrono::seconds>(now - m_last_reconnect_tick).count() >= 1) {
+                    m_last_reconnect_tick = now;
+
+                    // If we are waiting for the launcher to publish a fresh ticket
+                    // after InvalidTicket, poll shared memory every second and
+                    // fire immediately as soon as a new ticket arrives (without
+                    // burning reconnect attempts while waiting!).
+                    if (m_waiting_for_fresh_ticket.load()) {
+                        std::string user_probe;
+                        std::string ticket_probe;
+                        bool has_new_ticket = false;
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            user_probe = m_player_name;
+                            ticket_probe = m_session_ticket;
+                            if (refresh_session_from_shared_memory(m_steam_id, user_probe, ticket_probe) &&
+                                !ticket_probe.empty() && ticket_probe != m_rejected_ticket) {
+                                m_player_name = user_probe;
+                                m_session_ticket = ticket_probe;
+                                has_new_ticket = true;
+                            }
+                        }
+                        if (has_new_ticket) {
+                            m_waiting_for_fresh_ticket.store(false);
+                            m_reconnect_countdown_sec.store(5);
+                            m_connection_state.store(ConnectionState::Reconnecting);
+                            send_handshake();
+                        } else {
+                            request_ticket_refresh_in_shared_memory(m_steam_id);
+                        }
+                    } else {
+                        uint32_t cd = m_reconnect_countdown_sec.load();
+                        if (cd > 1) {
+                            m_reconnect_countdown_sec.store(cd - 1);
+                        } else if (m_reconnect_attempt.load() < MAX_RECONNECT_ATTEMPTS) {
+                            m_reconnect_countdown_sec.store(5);
+                            m_reconnect_attempt.fetch_add(1);
+                            m_connection_state.store(ConnectionState::Reconnecting);
+                            send_handshake();
+                        } else {
+                            // Give up after the configured amount of attempts.
+                            m_reconnecting.store(false);
+                            m_connection_state.store(ConnectionState::Disconnected);
+                            m_last_disconnect_reason = "Yeniden baglanma denemeleri tukendi (" +
+                                                      std::to_string(MAX_RECONNECT_ATTEMPTS) + " deneme)";
+                            add_local_alert_chat("[TruckRoadMP] " + m_last_disconnect_reason);
+                        }
+                    }
                 }
             }
         }
@@ -1104,9 +1262,12 @@ void NetworkClient::force_reconnect() {
     m_reconnect_attempt.store(0);
     m_reconnecting.store(true);
     m_connection_state.store(ConnectionState::Reconnecting);
-    m_reconnect_countdown_sec.store(0);
-    m_last_reconnect_tick = std::chrono::steady_clock::now();
-    send_handshake();
+    m_reconnect_countdown_sec.store(5);
+    request_ticket_refresh_in_shared_memory(m_steam_id);
+    // Delegate the actual send to the network thread (single-writer guarantee)
+    // so UI clicks can never race with the auto-reconnect loop and emit duplicate
+    // single-use tickets.
+    m_handshake_requested.store(true);
 }
 
 void NetworkClient::disconnect_permanently() {

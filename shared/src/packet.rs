@@ -210,6 +210,10 @@ impl HandshakeResponse {
             1 => HandshakeStatus::VersionMismatch,
             2 => HandshakeStatus::ServerFull,
             3 => HandshakeStatus::Banned,
+            4 => HandshakeStatus::InvalidName,
+            5 => HandshakeStatus::InvalidTicket,
+            6 => HandshakeStatus::SteamMismatch,
+            7 => HandshakeStatus::AccountHijackBlocked,
             _ => HandshakeStatus::InvalidName,
         };
         let assigned_player_id = u32::from_le_bytes(data[6..10].try_into().ok()?);

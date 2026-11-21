@@ -297,7 +297,7 @@ public:
 
 private:
     void network_thread_func();
-    void send_handshake();
+    bool send_handshake();
     void send_ping();
 
     /// Sends a packet, appending the session-token echo when the server has
@@ -334,6 +334,11 @@ private:
     uint64_t m_steam_id = 76561198000000000ULL;
     std::string m_session_ticket;
     std::string m_server_name;
+    mutable std::mutex m_auth_mutex;
+    std::string m_last_sent_ticket;
+    std::string m_rejected_ticket;
+    std::atomic<bool> m_handshake_requested{false};
+    std::atomic<bool> m_waiting_for_fresh_ticket{false};
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_connected{false};

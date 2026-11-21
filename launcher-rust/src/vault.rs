@@ -133,14 +133,38 @@ pub fn dpapi_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn get_appdata_dir() -> PathBuf {
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        let p = PathBuf::from(appdata).join("truckroad-launcher");
+    if let Ok(override_dir) = std::env::var("TRUCKROAD_APPDATA_DIR") {
+        if !override_dir.trim().is_empty() {
+            let p = PathBuf::from(override_dir);
+            let _ = fs::create_dir_all(&p);
+            return p;
+        }
+    }
+    #[cfg(test)]
+    {
+        // KRİTİK KORUMA: Birim testleri ASLA gerçek kullanıcının %APPDATA%
+        // vault dosyasını (truckroad_accounts_vault.dat) veya kurucu parolasını
+        // ezmemelidir. Önceki kodda `test_ensure_founder_account_dynamic` her
+        // `cargo test` çalıştırışında gerçek YAGOME auth_secret'ını sıfırlayıp
+        // sunucuyla uyumsuz (INVALID_PROOF) hale getiriyordu!
+        let p = std::env::temp_dir().join(format!(
+            "truckroad_test_appdata_{}",
+            std::process::id()
+        ));
         let _ = fs::create_dir_all(&p);
-        p
-    } else {
-        let p = PathBuf::from("truckroad-data");
-        let _ = fs::create_dir_all(&p);
-        p
+        return p;
+    }
+    #[cfg(not(test))]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let p = PathBuf::from(appdata).join("truckroad-launcher");
+            let _ = fs::create_dir_all(&p);
+            p
+        } else {
+            let p = PathBuf::from("truckroad-data");
+            let _ = fs::create_dir_all(&p);
+            p
+        }
     }
 }
 
@@ -581,47 +605,18 @@ pub fn get_or_create_auth_secret(steam_id: &str, username: &str) -> String {
 /// Generates a fresh 32 byte account identity secret as lowercase hex.
 pub fn generate_auth_secret() -> String {
     let mut bytes = [0u8; 32];
-    // Windows'ta BCryptGenRandom yoksa `getrandom`/RtlGenRandom yerine
-    // zaman + adres gürültüsü kullanılır; bu değer kimlik doğrulama
-    // sırrı olduğu için işletim sisteminin CSPRNG'si tercih edilir.
     #[cfg(windows)]
     {
-        // Windows CNG
-        type BcryptAlgHandle = isize;
-        extern "system" {
-            // Win32 SDK'nın kendi `BCryptGenRandom` bildirimiyle çakışmamak
-            // için yerel bir ad kullanılır.
-            #[link_name = "BCryptGenRandom"]
-            fn bcrypt_gen_random(
-                h_algorithm: BcryptAlgHandle,
-                pb_buffer: *mut u8,
-                cb_buffer: u32,
-                dw_flags: u32,
-            ) -> i32;
-            #[link_name = "BCryptOpenAlgorithmProvider"]
-            fn bcrypt_open_algorithm_provider(
-                ph_algorithm: *mut BcryptAlgHandle,
-                pszAlgId: *const u16,
-                pszImplementation: *const u16,
-                dwFlags: u32,
-            ) -> i32;
-            #[link_name = "BCryptCloseAlgorithmProvider"]
-            fn bcrypt_close_algorithm_provider(h_algorithm: BcryptAlgHandle, dwFlags: u32) -> i32;
-        }
-        const BCRYPT_RNG_ALGORITHM: &[u16] = &[0x0052, 0x004E, 0x0047, 0x0000]; // "RNG"
-        unsafe {
-            let mut alg: BcryptAlgHandle = 0;
-            if bcrypt_open_algorithm_provider(
-                &mut alg,
-                BCRYPT_RNG_ALGORITHM.as_ptr(),
-                std::ptr::null(),
-                0,
-            ) == 0
-                && bcrypt_gen_random(alg, bytes.as_mut_ptr(), 32, 0) == 0
-            {
-                bcrypt_close_algorithm_provider(alg, 0);
-                return crypto::hex_encode(&bytes);
-            }
+        let res = unsafe {
+            BCryptGenRandom(
+                null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if res == 0 {
+            return crypto::hex_encode(&bytes);
         }
     }
     // Fallback: zaman ve adres tabanlı gürültü.
@@ -636,9 +631,13 @@ pub fn generate_auth_secret() -> String {
 }
 
 pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) {
-    // Hesabın kimlik doğrulama sırrı: sunucu imzalı ticket isteyebilmek için
-    // bunu bilmesi gerekir. Sunucu bu değerle HMAC doğrulaması yapar ve
-    // ticket'ı KENDİ imzalar - istemcide hiçbir imzalama anahtarı yoktur.
+    // Birim testleri sırasında canlı repo/sunucu accounts.json dosyalarına ASLA
+    // yazma! Önceki kodda `cargo test` her çalıştırıldığında `server-deploy-vds/accounts.json`
+    // içindeki YAGOME auth_secret değerini rastgele yenisiyle ezip VDS sunucusuyla
+    // kalıcı INVALID_PROOF uyumsuzluğu yaratıyordu.
+    if cfg!(test) {
+        return;
+    }
     let auth_secret = get_or_create_auth_secret(steam_id, username);
     for base in &[
         PathBuf::from("."),
@@ -648,87 +647,104 @@ pub fn sync_account_to_server_json(steam_id: &str, username: &str, email: &str) 
         PathBuf::from("D:\\TruckRoadMP\\server-deploy-vds"),
     ] {
         let acc_file = base.join("accounts.json");
-        if acc_file.exists() {
-            if let Ok(raw) = fs::read_to_string(&acc_file) {
-                if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-                    let sid_num = steam_id.parse::<u64>().unwrap_or(0);
-                    let email_hash = if steam_id == "76561198888313060" {
-                        "founder".to_string()
-                    } else {
-                        crypto::hex_encode(&crypto::sha256(email.to_lowercase().trim().as_bytes()))[..16].to_string()
-                    };
+        let _ = sync_account_to_json_file(&acc_file, steam_id, username, email, &auth_secret);
+    }
+}
 
-                    let new_record = serde_json::json!({
-                        "steam_id": sid_num,
-                        "username": username,
-                        "email": email,
-                        "email_hash": email_hash,
-                        "auth_secret": auth_secret,
-                        "registered_at": now_secs,
-                        "last_seen_at": now_secs
-                    });
+pub fn sync_account_to_json_file(
+    acc_file: &std::path::Path,
+    steam_id: &str,
+    username: &str,
+    email: &str,
+    auth_secret: &str,
+) -> bool {
+    if !acc_file.exists() {
+        return false;
+    }
+    let raw = match fs::read_to_string(acc_file) {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    let mut parsed = match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let sid_num = steam_id.parse::<u64>().unwrap_or(0);
+    let email_hash = if steam_id == "76561198888313060" {
+        "founder".to_string()
+    } else {
+        crypto::hex_encode(&crypto::sha256(email.to_lowercase().trim().as_bytes()))[..16].to_string()
+    };
 
-                    let mut updated = false;
+    let new_record = serde_json::json!({
+        "steam_id": sid_num,
+        "username": username,
+        "email": email,
+        "email_hash": email_hash,
+        "auth_secret": auth_secret,
+        "registered_at": now_secs,
+        "last_seen_at": now_secs
+    });
 
-                    // Handle { "accounts": [ ... ] } (standard server format)
-                    if let Some(arr) = parsed.get_mut("accounts").and_then(|v| v.as_array_mut()) {
-                        let mut found = false;
-                        for item in arr.iter_mut() {
-                            let item_sid = item.get("steam_id")
-                                .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
-                                .unwrap_or_default();
-                            let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
-                            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
-                                found = true;
-                                if let Some(obj) = item.as_object_mut() {
-                                    if !email.is_empty() {
-                                        obj.insert("email".to_string(), serde_json::json!(email));
-                                    }
-                                    obj.insert("auth_secret".to_string(), serde_json::json!(auth_secret));
-                                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
-                                    updated = true;
-                                }
-                                break;
-                            }
-                        }
-                        if !found {
-                            arr.push(new_record.clone());
-                            updated = true;
-                        }
-                    } else if let Some(arr) = parsed.as_array_mut() {
-                        // Fallback: top-level array
-                        let mut found = false;
-                        for item in arr.iter_mut() {
-                            let item_sid = item.get("steam_id")
-                                .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
-                                .unwrap_or_default();
-                            let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
-                            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
-                                found = true;
-                                if let Some(obj) = item.as_object_mut() {
-                                    if !email.is_empty() {
-                                        obj.insert("email".to_string(), serde_json::json!(email));
-                                    }
-                                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
-                                    updated = true;
-                                }
-                                break;
-                            }
-                        }
-                        if !found {
-                            arr.push(new_record);
-                            updated = true;
-                        }
+    let mut updated = false;
+
+    // Handle { "accounts": [ ... ] } (standard server format)
+    if let Some(arr) = parsed.get_mut("accounts").and_then(|v| v.as_array_mut()) {
+        let mut found = false;
+        for item in arr.iter_mut() {
+            let item_sid = item.get("steam_id")
+                .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
+                .unwrap_or_default();
+            let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
+            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
+                found = true;
+                if let Some(obj) = item.as_object_mut() {
+                    if !email.is_empty() {
+                        obj.insert("email".to_string(), serde_json::json!(email));
                     }
-
-                    if updated {
-                        let _ = fs::write(&acc_file, serde_json::to_string_pretty(&parsed).unwrap_or_default());
-                    }
+                    obj.insert("auth_secret".to_string(), serde_json::json!(auth_secret));
+                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
+                    updated = true;
                 }
+                break;
             }
         }
+        if !found {
+            arr.push(new_record.clone());
+            updated = true;
+        }
+    } else if let Some(arr) = parsed.as_array_mut() {
+        // Fallback: top-level array
+        let mut found = false;
+        for item in arr.iter_mut() {
+            let item_sid = item.get("steam_id")
+                .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| v.as_str().unwrap_or("").to_string()))
+                .unwrap_or_default();
+            let item_user = item.get("username").and_then(|v| v.as_str()).unwrap_or("");
+            if item_sid == steam_id || item_user.eq_ignore_ascii_case(username) {
+                found = true;
+                if let Some(obj) = item.as_object_mut() {
+                    if !email.is_empty() {
+                        obj.insert("email".to_string(), serde_json::json!(email));
+                    }
+                    obj.insert("auth_secret".to_string(), serde_json::json!(auth_secret));
+                    obj.insert("last_seen_at".to_string(), serde_json::json!(now_secs));
+                    updated = true;
+                }
+                break;
+            }
+        }
+        if !found {
+            arr.push(new_record);
+            updated = true;
+        }
     }
+
+    if updated {
+        return fs::write(acc_file, serde_json::to_string_pretty(&parsed).unwrap_or_default()).is_ok();
+    }
+    false
 }
 
 pub fn get_active_session() -> Option<SessionPayload> {
@@ -858,6 +874,63 @@ mod tests {
         assert_eq!(digest.len(), 64);
         assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
         assert!(!password_hash_needs_rehash(&rec.salt_hex, &rec.hash_hex));
+        // Vault path MUST stay inside temp dir during tests so production AppData is never overwritten!
+        assert!(
+            get_vault_path().starts_with(std::env::temp_dir()),
+            "test vault path {:?} must be isolated under temp_dir",
+            get_vault_path()
+        );
+    }
+
+    #[test]
+    fn test_sync_account_to_json_file_preserves_other_accounts() {
+        let dir = std::env::temp_dir().join(format!("trmp_sync_acc_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("accounts.json");
+        fs::write(
+            &file,
+            r#"{
+  "accounts": [
+    {
+      "steam_id": 76561198888313060,
+      "username": "YAGOME",
+      "email": "demir@truckroadmp.com",
+      "email_hash": "founder",
+      "auth_secret": "old_secret",
+      "registered_at": 1750000000,
+      "last_seen_at": 1750000000
+    },
+    {
+      "steam_id": 76561198999999998,
+      "username": "BOT_BETA",
+      "email": "",
+      "email_hash": "",
+      "auth_secret": "bot_secret_keep",
+      "registered_at": 1794777337,
+      "last_seen_at": 1794777337
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+
+        assert!(sync_account_to_json_file(
+            &file,
+            "76561198888313060",
+            "YAGOME",
+            "demir@truckroadmp.com",
+            "new_secret_1234",
+        ));
+
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let arr = parsed["accounts"].as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["auth_secret"].as_str().unwrap(), "new_secret_1234");
+        assert_eq!(arr[1]["auth_secret"].as_str().unwrap(), "bot_secret_keep");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

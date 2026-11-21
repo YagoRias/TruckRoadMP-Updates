@@ -368,8 +368,12 @@ fn main() -> io::Result<()> {
     };
 
     // Tek kullanımlık ticket kayıt defteri: aynı ticket ikinci kez
-    // kullanılamaz (replay koruması).
-    let used_tickets: UsedTickets = std::sync::Mutex::new(std::collections::HashSet::new());
+    // kullanılamaz (replay koruması). Aynı (src_addr, steam_id) çiftinin
+    // aktif oturumu için kısa (10 sn) el sıkışma penceresindeki UDP paket
+    // kaybı kaynaklı özdeş tekrar gönderimi (idempotent retransmit) güvenle
+    // tolere edilir; farklı IP/port, farklı SteamID veya kapalı oturumdan
+    // gelen her tekrar kesinlikle reddedilir.
+    let used_tickets: UsedTickets = std::sync::Mutex::new(std::collections::HashMap::new());
 
     // ── Oturum tokenı politikası (DEFECT 1) ─────────────────────────────
     //
@@ -827,8 +831,80 @@ fn build_definition_chunks(blob: &[u8], player_id: u32, stream_id: u8) -> Vec<Ve
     out
 }
 
+/// Tek kullanımlık ticket kullanım kaydı (replay koruması + UDP retransmit toleransı).
+#[derive(Debug, Clone, Copy)]
+struct UsedTicketEntry {
+    addr: SocketAddr,
+    steam_id: u64,
+    accepted_at: Instant,
+}
+
+/// Aynı `(src_addr, steam_id)` için UDP HandshakeResponse kaybı halinde özdeş
+/// HandshakeRequest'in idempotent tekrar kabul penceresi (saniye).
+const HANDSHAKE_IDEMPOTENT_RETRANSMIT_SECS: u64 = 10;
+
+/// Kullanılan ticket kayıtlarının bellekte tutulma süresi (saniye).
+/// Ticket geçerlilik penceresi (300 sn) + saat kayması (600 sn) + tampon.
+const USED_TICKET_RETENTION_SECS: u64 = 960;
+
 /// İmzalama anahtarı sunucu tarafında tutulur ve ASLA istemciye gönderilmez.
-type UsedTickets = std::sync::Mutex<std::collections::HashSet<String>>;
+type UsedTickets = std::sync::Mutex<std::collections::HashMap<String, UsedTicketEntry>>;
+
+/// Ticket'ın tek kullanımlık kuralını uygular.
+///
+/// * İlk kullanım: kaydeder ve `Ok(false)` döner (yeni kabul).
+/// * Aynı `(src_addr, steam_id)` + oturum hâlâ aktif + `HANDSHAKE_IDEMPOTENT_RETRANSMIT_SECS`
+///   içindeyse: UDP cevap paketi düşmüş olabilir -> `Ok(true)` (idempotent retransmit).
+/// * Diğer tüm tekrar kullanımlar (farklı IP/port, farklı SteamID, pencere dışı,
+///   oturum kapanmış): `Err("TICKET_ALREADY_USED")`.
+fn check_and_record_used_ticket(
+    used_tickets: &UsedTickets,
+    ticket: &str,
+    src_addr: SocketAddr,
+    steam_id: u64,
+    same_active_session: bool,
+    now: Instant,
+) -> Result<bool, &'static str> {
+    let mut used = used_tickets.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = used.get(ticket) {
+        if entry.addr == src_addr
+            && entry.steam_id == steam_id
+            && same_active_session
+            && now.duration_since(entry.accepted_at)
+                <= Duration::from_secs(HANDSHAKE_IDEMPOTENT_RETRANSMIT_SECS)
+        {
+            return Ok(true);
+        }
+        return Err("TICKET_ALREADY_USED");
+    }
+
+    // Süresi dolmuş eski kayıtları buda; aktif penceredeki kayıtları ASLA toplu silme.
+    if used.len() >= 4096 {
+        used.retain(|_, v| {
+            now.duration_since(v.accepted_at) <= Duration::from_secs(USED_TICKET_RETENTION_SECS)
+        });
+        if used.len() >= 8192 {
+            // Aşırı flood altında yalnızca en eski yarısını at
+            let mut entries: Vec<(String, Instant)> =
+                used.iter().map(|(k, v)| (k.clone(), v.accepted_at)).collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let drop_count = entries.len() / 2;
+            for (k, _) in entries.into_iter().take(drop_count) {
+                used.remove(&k);
+            }
+        }
+    }
+
+    used.insert(
+        ticket.to_string(),
+        UsedTicketEntry {
+            addr: src_addr,
+            steam_id,
+            accepted_at: now,
+        },
+    );
+    Ok(false)
+}
 
 /// Paket tipi: ticket isteği (istemci -> sunucu).
 const PACKET_TYPE_TICKET_REQUEST: u8 = 0x13;
@@ -875,14 +951,26 @@ fn handle_ticket_request(
             }
         };
 
-    // Zaman penceresi: 5 dakikadan eski istekler reddedilir.
+    // Zaman penceresi: her iki yönde saat kayması kontrol edilir.
+    // İstemcinin Windows saati sunucudan birkaç dakika geride veya ileride
+    // olabilir; istek tazeliği ±600 sn içinde kabul edilir, ancak imzalanan
+    // ticket'a SUNUCUNUN OTORİTER `now` zamanı yazılır! Böylece istemci saati
+    // 4 dk geride veya 11 dk ileride olsa bile el sıkışmada TICKET_EXPIRED /
+    // TICKET_FROM_FUTURE (InvalidTicket) yaşanmaz.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if timestamp + 300 < now {
+    if timestamp + 600 < now {
         let _ = socket.send_to(
             b"{\"success\":false,\"error\":\"REQUEST_EXPIRED\"}",
+            src_addr,
+        );
+        return;
+    }
+    if timestamp > now + 600 {
+        let _ = socket.send_to(
+            b"{\"success\":false,\"error\":\"REQUEST_FROM_FUTURE\"}",
             src_addr,
         );
         return;
@@ -927,7 +1015,7 @@ fn handle_ticket_request(
         signing,
         steam_id,
         &username,
-        timestamp,
+        now,
         &nonce,
     );
     let reply = format!("{{\"success\":true,\"ticket\":\"{}\"}}", ticket);
@@ -1055,6 +1143,12 @@ fn handle_packet(
                 // bir SteamID (kurucu dahil) için geçerli ticket üretebiliyordu.
                 if status == HandshakeStatus::Ok {
                     if !req.session_ticket.is_empty() {
+                        let same_active_session = sessions
+                            .get_id_by_addr(&src_addr)
+                            .and_then(|sid| sessions.get_by_id(sid))
+                            .map(|p| p.steam_id == req.steam_id)
+                            .unwrap_or(false);
+
                         let ticket_res = truckroad_shared::crypto::verify_ticket(
                             session_verify,
                             &req.session_ticket,
@@ -1072,27 +1166,21 @@ fn handle_packet(
                             )
                         })
                         .and_then(|_| {
-                            // TEK KULLANIM: aynı ticket ikinci kez kullanılamaz.
-                            // Ticket'ın kendisi zaten 16 baytlık rastgele bir
-                            // nonce içerir ve 5 dakika sonra geçersiz olur;
-                            // bu defter ise aynı ticket'ın anında tekrar
-                            // kullanılmasını engeller.
-                            let mut used = used_tickets.lock().unwrap_or_else(|e| e.into_inner());
-                            if used.contains(&req.session_ticket) {
-                                Err("TICKET_ALREADY_USED")
-                            } else {
-                                used.insert(req.session_ticket.clone());
-                                // Bellek sınırsız büyümesin.
-                                if used.len() > 4096 {
-                                    used.clear();
-                                }
-                                Ok(())
-                            }
+                            check_and_record_used_ticket(
+                                used_tickets,
+                                &req.session_ticket,
+                                src_addr,
+                                req.steam_id,
+                                same_active_session,
+                                Instant::now(),
+                            )
                         });
 
                         if let Err(ticket_err) = ticket_res {
                             println!("[REJECT TICKET] Cryptographic ticket rejected for '{}' (SteamID: {}): {}", req.player_name, req.steam_id, ticket_err);
                             status = HandshakeStatus::InvalidTicket;
+                        } else if matches!(ticket_res, Ok(true)) {
+                            println!("[AUTH-OK] Idempotent handshake retransmit accepted for '{}' (SteamID: {}) from {}", req.player_name, req.steam_id, src_addr);
                         } else {
                             println!("[AUTH-OK] Valid cryptographic ticket verified for '{}' (SteamID: {})", req.player_name, req.steam_id);
                         }
@@ -2206,7 +2294,7 @@ mod tests {
     #[test]
     fn token_of_another_session_is_rejected() {
         let mut mgr = SessionManager::new();
-        let (addr_a, id_a, _token_a) = setup_session(&mut mgr, "127.0.0.1:41004", 444);
+        let (addr_a, _id_a, _token_a) = setup_session(&mut mgr, "127.0.0.1:41004", 444);
         let (_addr_b, _id_b, token_b) = setup_session(&mut mgr, "127.0.0.1:41005", 555);
 
         let policy = SessionTokenPolicy {
@@ -2286,5 +2374,163 @@ mod tests {
             grace_secs: 10,
         };
         assert!(on.require_token);
+    }
+
+    #[test]
+    fn used_ticket_allows_idempotent_retransmit_only_for_same_active_session() {
+        let used: UsedTickets = std::sync::Mutex::new(std::collections::HashMap::new());
+        let addr_a: SocketAddr = "127.0.0.1:50001".parse().unwrap();
+        let addr_b: SocketAddr = "127.0.0.1:50002".parse().unwrap();
+        let t0 = Instant::now();
+        let ticket = "TRMP-V4-ED25519-TEST-TICKET-1";
+
+        // First use succeeds as fresh acceptance (Ok(false))
+        assert_eq!(
+            check_and_record_used_ticket(&used, ticket, addr_a, 76561198888313060, false, t0),
+            Ok(false)
+        );
+
+        // Same addr + same SteamID + active session within 10s -> idempotent retry Ok(true)
+        assert_eq!(
+            check_and_record_used_ticket(
+                &used,
+                ticket,
+                addr_a,
+                76561198888313060,
+                true,
+                t0 + Duration::from_secs(3),
+            ),
+            Ok(true)
+        );
+
+        // Different IP/port MUST be rejected even within 10s
+        assert_eq!(
+            check_and_record_used_ticket(
+                &used,
+                ticket,
+                addr_b,
+                76561198888313060,
+                true,
+                t0 + Duration::from_secs(1),
+            ),
+            Err("TICKET_ALREADY_USED")
+        );
+
+        // Different SteamID MUST be rejected
+        assert_eq!(
+            check_and_record_used_ticket(
+                &used,
+                ticket,
+                addr_a,
+                76561198999999998,
+                true,
+                t0 + Duration::from_secs(1),
+            ),
+            Err("TICKET_ALREADY_USED")
+        );
+
+        // Closed session (same_active_session == false) MUST be rejected
+        assert_eq!(
+            check_and_record_used_ticket(
+                &used,
+                ticket,
+                addr_a,
+                76561198888313060,
+                false,
+                t0 + Duration::from_secs(1),
+            ),
+            Err("TICKET_ALREADY_USED")
+        );
+
+        // Expired retransmit window (> 10s) MUST be rejected
+        assert_eq!(
+            check_and_record_used_ticket(
+                &used,
+                ticket,
+                addr_a,
+                76561198888313060,
+                true,
+                t0 + Duration::from_secs(11),
+            ),
+            Err("TICKET_ALREADY_USED")
+        );
+    }
+
+    #[test]
+    fn handle_ticket_request_signs_with_server_clock_despite_client_skew() {
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let client_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let client_addr = client_sock.local_addr().unwrap();
+
+        let kp = truckroad_shared::crypto::TicketKeyPair::generate();
+        let mut accounts = AccountDatabase::new(std::env::temp_dir().join("trmp_test_skew_acc.json"));
+        let secret_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        accounts.accounts.insert(
+            "skewdriver".to_string(),
+            db::AccountRecord {
+                steam_id: 76561198111111111,
+                username: "SkewDriver".to_string(),
+                email: String::new(),
+                email_hash: String::new(),
+                registered_at: 1700000000,
+                last_seen_at: 1700000000,
+                auth_secret: secret_hex.to_string(),
+            },
+        );
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        // Client clock is 450 seconds behind server (> 300s ticket TTL!).
+        // Previously this issued an ALREADY-EXPIRED ticket -> InvalidTicket!
+        let skewed_ts = now - 450;
+        let nonce = truckroad_shared::crypto::random_nonce();
+        let secret = truckroad_shared::crypto::hex_decode(secret_hex).unwrap();
+        let proof = truckroad_shared::crypto::identity_proof(
+            &secret,
+            76561198111111111,
+            "SkewDriver",
+            &nonce,
+            skewed_ts,
+        );
+        let req = truckroad_shared::crypto::create_ticket_request(
+            76561198111111111,
+            "SkewDriver",
+            skewed_ts,
+            &nonce,
+            &proof,
+        );
+
+        handle_ticket_request(
+            req.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &accounts,
+        );
+
+        let mut buf = [0u8; 1024];
+        let (len, _) = client_sock.recv_from(&mut buf).unwrap();
+        let reply = String::from_utf8_lossy(&buf[..len]).to_string();
+        let marker = "\"ticket\":\"";
+        let start = reply.find(marker).expect("expected ticket in reply") + marker.len();
+        let end = reply[start..].find('"').unwrap() + start;
+        let ticket = &reply[start..end];
+
+        // Ticket MUST pass 300s verify_ticket immediately because it was stamped with server's `now`!
+        assert_eq!(
+            truckroad_shared::crypto::verify_ticket(
+                &kp.verifying,
+                ticket,
+                76561198111111111,
+                "SkewDriver",
+                300,
+            ),
+            Ok(())
+        );
     }
 }

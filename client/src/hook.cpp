@@ -1027,40 +1027,53 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 }
             }
 
-            // Read authenticated session data from gamehelper.exe via shared memory
+            // Read authenticated session data from launcher shared memory, or explicit
+            // environment variable override (manual CLI / bot testing).
             std::string serverHost = "olivia.hidencloud.com";
             uint16_t serverPort = 24699;
             std::string playerName = "Trucker_01";
             uint64_t steamId = 76561198000000000ULL;
             std::string sessionTicket = "";
 
-            HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
-            if (!hMap) {
-                hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\TruckRoadMP_LaunchConfig");
-            }
-            if (hMap) {
-                auto* pSession = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
-                if (pSession && pSession->magic == TRMP_MAGIC) {
-                    if (pSession->username[0] != '\0') playerName = pSession->username;
-                    if (pSession->server_host[0] != '\0') serverHost = pSession->server_host;
-                    if (pSession->server_port > 0) serverPort = pSession->server_port;
-                    if (pSession->steam_id != 0) steamId = pSession->steam_id;
-                    if (pSession->session_ticket[0] != '\0') sessionTicket = pSession->session_ticket;
-                }
-                if (pSession) UnmapViewOfFile(pSession);
-                CloseHandle(hMap);
-            } else {
-                // Fallback to environment variables.
-                // GÜVENLİK: `TRMP_AUTH_TICKET` ortam değişkeni normalde AYARLANMAZ -
-                // launcher'lar ticket'ı paylaşılan bellek üzerinden verir. Ortam
-                // değişkenleri `NtQueryInformationProcess` ile okunabildiği için bu
-                // okuma yalnızca ESKİ launcher ikilileriyle uyumluluk için vardır.
+            // If TRMP_AUTH_TICKET is explicitly present in the game's environment
+            // (normal launcher launches NEVER set it for security), honor the explicit
+            // environment override so CLI/bot tests are not overwritten by a background
+            // launcher's shared memory belonging to another account.
+            char envTicketBuf[256] = { 0 };
+            const bool hasExplicitEnvTicket =
+                (GetEnvironmentVariableA("TRMP_AUTH_TICKET", envTicketBuf, sizeof(envTicketBuf)) > 0 &&
+                 envTicketBuf[0] != '\0');
+
+            if (hasExplicitEnvTicket) {
                 char buf[256];
                 if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
                 if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
                 if (GetEnvironmentVariableA("TRMP_SERVER_PORT", buf, sizeof(buf)) > 0) serverPort = static_cast<uint16_t>(std::atoi(buf));
                 if (GetEnvironmentVariableA("TRMP_STEAM_ID", buf, sizeof(buf)) > 0) steamId = std::strtoull(buf, nullptr, 10);
-                if (GetEnvironmentVariableA("TRMP_AUTH_TICKET", buf, sizeof(buf)) > 0) sessionTicket = buf;
+                sessionTicket = envTicketBuf;
+            } else {
+                HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+                if (!hMap) {
+                    hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\TruckRoadMP_LaunchConfig");
+                }
+                if (hMap) {
+                    auto* pSession = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
+                    if (pSession && pSession->magic == TRMP_MAGIC) {
+                        if (pSession->username[0] != '\0') playerName = pSession->username;
+                        if (pSession->server_host[0] != '\0') serverHost = pSession->server_host;
+                        if (pSession->server_port > 0) serverPort = pSession->server_port;
+                        if (pSession->steam_id != 0) steamId = pSession->steam_id;
+                        if (pSession->session_ticket[0] != '\0') sessionTicket = pSession->session_ticket;
+                    }
+                    if (pSession) UnmapViewOfFile(pSession);
+                    CloseHandle(hMap);
+                } else {
+                    char buf[256];
+                    if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
+                    if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
+                    if (GetEnvironmentVariableA("TRMP_SERVER_PORT", buf, sizeof(buf)) > 0) serverPort = static_cast<uint16_t>(std::atoi(buf));
+                    if (GetEnvironmentVariableA("TRMP_STEAM_ID", buf, sizeof(buf)) > 0) steamId = std::strtoull(buf, nullptr, 10);
+                }
             }
 
             // Read language preference from environment or launcher config
