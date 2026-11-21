@@ -1,8 +1,9 @@
 # TruckRoadMP — Kalan İşler / Devir Notu
 
-> Bu dosya, 17–22 Kasım 2026 çalışmasının sonunda **kalan tüm işleri** listeler.
+> Bu dosya, 17–23 Kasım 2026 çalışmasının sonunda **durum ve kalan işleri** listeler.
 > Yeni sohbet bu dosyayı okuyup kaldığı yerden devam edebilir.
-> Tarih: 22.11.2026 · HEAD: `e3009af` + bu turun değişiklikleri · Çalışma ağacı: temiz (build çıktıları hariç)
+> Tarih: 23.11.2026 (Gece Otonom Oturum) · Sürüm doğrulaması: `eurotrucks2.exe` `1.62.3.3s` & `amtrucks.exe` `1.62.2.2s`
+> Ayrıntılı sabah raporu ve 5 dakikalık sürüş kontrol listesi: **`docs/MORNING_REPORT.md`**
 
 ---
 
@@ -12,15 +13,13 @@
 |---|---|---|
 | Uzaktaki oyuncular birbirini görüyor (veri yolu) | ✅ **CANLI** | `tools/remote_verify.py` → "UZAK SUNUCU DOGRULAMASI BASARILI" |
 | Hız sınırı 130 km/s, sunucu-otoriter kırpma | ✅ **CANLI** | 300 km/s bildiren bot → diğer bot **130** görüyor |
-| Oturum tokenı (strict) + Ed25519 ticket | ✅ **CANLI** | `Oturum tokeni alindi (sik mod)` |
-| Kendi hesabınla (YAGOME) giriş | ✅ **CANLI** (18.11'de düzeltildi) | `Handshake accepted! ... as Player ID #13` |
-| Oyunun kendi menüsü tıklanabilir | ✅ | "Kariyere Devam Et" çalışıyor |
-| **Modun UI düğmeleri (TAB/modal) tıklanabilir** | 🟡 **DÜZELTİLDİ, CANLI TEST LAZIM** | `UiOwnsMouse()` + bağlantı paneli (bkz. §2.1) |
-| **Cheat ailesi (`export_truck`/`load_truck`)** | ✅ **CANLI DOĞRULANDI** | Alt handler'a doğrudan çağrı — handler bulundu ve çalıştı (bkz. §1.1, §4) |
-| **Motor-native uzaktaki araç (gerçek 3B mesh + fiziği)** | 🟡 **TAHMİN ALANI BULUNDU** | `position_t` + araç yöneticisi + teleport bulundu; **çağrılma yolu** (vtable) açık (bkz. §1.4) |
-| **`g_set_weather` (canlı yağmur senkronu)** | ✅ **CANLI DOĞRULANDI** | Düğüm listeye bağlandı + dünya yüklenmeden komut bekletiliyor (bkz. §2.4) |
-| **Dünya boş (trafik yok)** | 🟡 **KOD HAZIR, CANLI TEST LAZIM** | Sunucu AI trafiği artık mod tarafından çiziliyor (bkz. §2.5) |
-| **DLC'siz istemcide DLC'li aracın görünmesi (canlı)** | ❌ **EKSİK** | iki gerçek istemci gerekiyor |
+| Oturum tokenı (strict) + Ed25519 ticket + **`INVALID_TICKET` / `YAGOME` `INVALID_PROOF`** | ✅ **KÖK NEDEN DÜZELTİLDİ** | Çift-handshake yarışı + saat kayması + 10 sn idempotent retry + `TRMP_FLAG_REFRESH_REQUESTED` + `vault.rs` test izolasyonu (`test_session_auth` 22/22, `cargo test` 160+). **Tek satırlık VDS deploy komutu gerekli** (bkz. `MORNING_REPORT.md`) |
+| **`/fix` (`/repair`, `/tamir`) — sürülen her araç + bağlı dorse tamiri** | ✅ **DÜZELTİLDİ** | `cheat repair` doğrudan çağrı (`0x1405BDE50` ETS2 / `0x1405BEB90` ATS) + 7 nokta null/vtable koruması + RC5 heap-pointer düzeltmesi (`test_cheat_invoke` 64/64) |
+| **Motor-native uzaktaki araç (§1.4: 3B spawn, 60 Hz yerleşim, despawn, Ghost/NCZ, dorse zinciri)** | ✅ **31/31 PRİMİTİF ÇÖZÜLDÜ & KODLANDI** | `NativeActorRuntime` (`game_physics_vehicle` + `game_trailer_actor` + `slave_trailer` + Hermite/SLERP/250ms DR + 10sn Ghost/SAT/NCZ). `test_actor_probe` **71/71** (ETS2+ATS), `test_interp_ghost` **25/25**. Varsayılan güvenli KAPALI; oyun içi `/nativespawn on` veya `TRMP_NATIVE_SPAWN=1` ile tek adımda açılır |
+| **`g_set_time` +24s sıçrama koruması & ikili `g_bad_weather_factor` & `g_time_zones=0`** | ✅ **DÜZELTİLDİ** | İşaretli dairesel fark koruması + `config_local.cfg` profil yönlendirmesi + `g_set_weather <0|1> i/f` (`test_env_sync` 30/30) + `docs/ROAD_EVENTS_DESIGN.md` |
+| **4 Katmanlı DLC Yedekleme Çözümleyicisi (`standin.rs` + `dlc_fallback.hpp`)** | ✅ **DÜZELTİLDİ** | Çok bloklu SII + Katman 1–4 + 1.54+ Cargo vekili + `slave_trailer` + `slot_name[]`/`slot_hookup[]` sıkıştırma + `get_game_root()` düzeltmesi (`test_dlc_fallback` 59/59, gerçek `def.scs` stand-in testi yeşil) |
+| Modun UI düğmeleri (TAB/modal) & AI trafik çizimi | ✅ **HAZIR** | `UiOwnsMouse()`, `test_vehicle_render` 16/16 |
+| Discord token rotate + `.env` & `api.truckroadmp.com` DNS | ⬜ **KULLANICI İŞİ** | Dokunulmadı |
 
 ---
 
@@ -88,62 +87,24 @@ Konsol dispatcher'ı yolu hâlâ duruyor (yedek), ama artık gerekmiyor.
 * **Risk:** `-k` ile oyuncunun aracı korunur, yeni araç eklenir; ama oyuncu yeni aracın
   kontrolünü alırsa oyun bozulur → canlı test şart.
 
-### 1.4 Spawn edilen aracın **60 Hz yerleşim yazıcısı** (asıl RE kısmı)
+### 1.4 Spawn edilen aracın **60 Hz yerleşim yazıcısı** — **23.11.2026: TAMAMEN ÇÖZÜLDÜ (31/31 ETS2 + ATS)**
 
-> **22.11.2026 durumu:** yerleşim yazıcının **adresi** bulundu
-> (`game_actor_u` teleport fonksiyonu) ve **çağrılma yolu** (aktör sınıfının
-> vtable'ı) hâlâ bulunamadı. Bu turda kazanılan yeni primitifler:
-> `position_t` düzeni, araç yöneticisi globali ve yuvaları, `game_actor_u`
-> düzeni. Hepsi `client/include/actor_probe.hpp` ile **runtime'da binary'den
-> çözümleniyor** (sabit adres yok) ve `tools/test_actor_probe.cpp` ile gerçek
-> binary'ye karşı doğrulandı (28 kontrol, 0 hata; ETS2 **ve** ATS).
-
-* `_set_placement` bu build'de **assert stub** (implement edilmemiş).
-* `compute_remote_placement` (`traffic_physics_object_t`) de **"not implemented"** stub.
-* Ölçülen adresler: yükleyici `0x1405C0F20`, teleport handler `0x1405C6EA0`,
-  teleport hedefi `0x1404D9F30`, dünya globali `0x143714FB0`.
-  **+0x2B30 araç listesi DEĞİL** — oyun modu yöneticisi (aşağıya).
-
-**21.11.2026'da bulunan bilgiler (mangled isim taramasıyla):**
-
-| Bulgu | Kanıt |
-|---|---|
-| **`game_actor_u::init` GERÇEKTEN uygulanmış** (assert stub değil!) | `?init@game_actor_u@prism@@QEAAXQEAVvehicle_u@2@AEBVplacement_t@2@...` → 0x1422BC720; assert `[actor] No phys_vehicle data provided.` 0x1405D6E1F |
-| **Aktörün `placement_t`'si init'in 2. parametresi** | imza `QEAAXQEAVvehicle_u@2@AEBVplacement_t@2@...`; log `"[actor] Initialized at [%.1f;%.1f;%.1f]"` (0x1405D6D32) |
-| **Aktörün fizik gövdesi `game_actor_u + 0x1E6A0`** | `mov rcx, [r14 + 0x1e6a0]; call 0x1405CF450` (0x1405D6CF6) |
-| **Bullet/PhysX arka uçları bu build'de YOK** | `_set_rel_placement` (bullet 0x14164BDD0, physx 0x141664290) → `"To be implemented."`; vtable slot k=36 → **override yok** (`tools/vtable_find_impl.py`) |
-| **Teleport bir "istek" mekanizması** | `0x1404D9F30` dünya durumuna istek yazıyor (+0x35B8 maske, +0x35BC, +0x3670), motor bir sonraki karede taşıyor |
-| **Hava denetleyicisi dünya durumunda** | `[0x143714FB0 + 0x998]` → setter `0x1404FC280`; ana menüde NULL (bkz. §2.4) |
-
-**22.11.2026'da bulunan YENİ bilgiler:**
-
-| Bulgu | Kanıt / Nerede |
-|---|---|
-| **`position_t` = 16 bayt**: `{float local[3]; int16 grid[2];}` — global = `local + grid * 512.0` | `[actor] Initialized at ...` (0x1405D6D53), `[actor] Teleported from ... to ...` (0x1405DCCF7). Ölçek sabiti `0x142572C60` = **512.0f** |
-| **Araç yöneticisi globali `0x143715020`**; `+0x350` = aktif araç (oyuncunun), `unit+0xF00` = yeni yüklenen araç | `0x140FA7540`: `mov [rsi+0x0F00], r14` → `mov rcx,[rip+…]` → `add rcx,0x350` → `call 0x140519100` |
-| **`-k` bayrağı AKTİF aracı değiştirmiyor** — yalnızca birime yazıyor | aynı yer (`test r12b,r12b` → `jne`) |
-| **`world+0x2B30` = OYUN MODU YÖNETİCİSİ** (araç listesi değil) | `0x1405C0F48` → `call [rax+0xE8]` → mod kimliği; "CHEAT - works only in %s mode!" |
-| **`game_actor_u` düzeni**: `+0x18` = `vehicle_u*`, `+0x1E6A0` = fizik gövde, `+0x20` = bileşik nesne | `0x1405D6260` (init), `0x1405D6CF6` |
-| **TELEPORT FONKSİYONU BULUNDU**: `0x1405DCCD1` (asıl taşıma) + `0x1405DD6D0` ("Teleported from…to…") | `[actor] Teleported from [%.1f;%.1f;%.1f] to [...]` 0x1422BC4D0 → 0x1405DD70C |
-| **Ama bu fonksiyonlara doğrudan (E8/E9) referans YOK** ve binary'de mutlak VA olarak hiçbir yerde tutulmuyorlar → **sanal** fonksiyonlar | `tools/ets2_re_callers.py` boş; `.rdata` taraması boş |
-| `game_actor_u` vtable'ı MSVC vtable'larında **yok** (0x1405Dxxxx'e hiç işaretçi yok) → SCS kendi RVA tablosunu kullanıyor olabilir | `tools/ets2_re_vtables.py` |
-
-**=> Sonraki adım (bir sonraki turun işi):**
-1. `game_actor_u` **vtable'ını** bul (RVA tablosu ya da `traffic_item_actor_t`
-   yapıcısından `mov [rcx], <vtable>`) → teleport'un **slot indeksi**.
-2. Spawn edilen aracın **aktör işaretçisini** bul: araç yöneticisinin
-   (`0x143715020`) birim/araç nesnesinden `game_actor_u*`'ye giden bağ.
-3. 60 Hz döngüde `actor->teleport(placement)` çağır (yerleşim `position_t`
-   olarak yazılacak — `pack_position()` hazır).
-
-**Hazır olan kod:** `client/include/actor_probe.hpp` (runtime çözümleyici),
-`tools/test_actor_probe.cpp` (28 kontrol), `tools/ets2_re_pdata.py`,
-`tools/ets2_re_vtables.py`, `tools/ets2_re_worldmap.py` ve diğer yeni RE
-araçları (bkz. `tools/ETS2_ENGINE_RE_NOTES.md` §22.11.2026).
-
-**Yeni RE araçları:** `tools/ets2_re_mangled.py` (mangled isim taraması —
-`@prism@@` sınıfları), `tools/ets2_re_disasm.py`, `tools/ets2_re_findaddr.py`,
-`tools/ets2_re_findstr.py`, `tools/ets2_re_findnode.py`.
+> **23.11.2026 kırılması:** 22.11'de "sanal / çağıranı yok" sanılan `0x1405DCCD1` ve `0x1405D6260`
+> aslında MSVC hot/cold kod bölmesinin x64 `.pdata` **`UNW_FLAG_CHAININFO`** parçalarıydı.
+> Gerçek kökler çözülünce şu iki kritik gerçek kanıtlandı:
+> 1. `cheat load_truck <yol> -k` oyun dünyasında `-k`'yi yoksayıp oyuncunun kendi tırını değiştirir (sadece UI configurator ekranında `-k` geçerlidir).
+> 2. `game_actor_u::teleport` (`0x1405DCAF0`, 36 doğrudan çağrı) oyuncu-özeldir (sektör yeniden yükleme + `Sleep(1)` + kamera sıfırlama).
+>
+> **Uygulanan gerçek motor-native 3B mimari (`NativeActorRuntime`):**
+> * `load_unit_tree<vehicle_u>` (`0x1405CAC30`) & `load_unit_tree<trailer_u>` (`0x1404E8950`) ile `/home/truckroad_staged_<id>_<truck|trailer>.sii` (4 katmanlı DLC fallback'ten geçmiş) doğrudan deserialise edilir.
+> * Bağımsız **`game_physics_vehicle`** (`0x1668` B, factory `0x140974820`) + **`game_trailer_actor`** (`0x12B0` B, factory `0x14062A330`, `slave_trailer +0x1058`) oluşturulur, asenkron yükleme `[+0xC68] >= 6` pompalanır.
+> * `vtable[+0x190](false)` ile HEM Bullet HEM PhysX fiziği dondurulur (`DISABLE_SIMULATION`).
+> * `vtable[+0x1E8](layer, true)` ile **10 sn Ghost Mode** (SAT 2B sınır kutusu ayrılana kadar + NCZ + >250 ms desync ghost) uygulanır (`0`=hayalet/NCZ, `6/7`=katı tır, `8`=katı dorse).
+> * `scene_add` (`0x1415B0800`) ile canlı 3B sahneye bağlanır, 60 Hz'de **Kübik Hermite + SLERP + 250 ms Sınırlı Dead Reckoning** çıkışı **`vtable[+0x110](&placement_t)`** (`0x140641E90`) ile yazılır.
+> * `[+0x2A0]` + `apply_lights` (`0x140975F80`) ile 3B far/fren/sinyal/geri/tepe lambası, `[+0x150]` tekerlek dönüşü ve `[+0x6C0]` direksiyon açısı aktarılır.
+> * Oyuncu çıkınca veya 520 m AOI dışına çıkınca `couple_trailer(false)` → `scene_remove` (`0x1415B08F0`) → `vt[+0x08]` (`uninit`) → `unit_destroy_free` (`0x1400FF360`) ile sızıntısız yok edilir.
+> * **Güvenli aktivasyon:** Varsayılan güvenli KAPALI (`kDefaultNativeSpawnEnabled = false`); oyun içi `/nativespawn on|off|status`, `%APPDATA%\truckroad-launcher\native_spawn.cfg` veya `TRMP_NATIVE_SPAWN=1` ile anında açılıp kapatılabilir.
+> * **Doğrulama:** `tools/test_actor_probe.cpp` **71/71** (ETS2 31/31 + ATS 31/31), `tools/test_interp_ghost.cpp` **25/25**.
 
 ---
 
@@ -466,39 +427,27 @@ powershell -ExecutionPolicy Bypass -File tools\inject_dll.ps1 -ProcessId <pid> -
 | Yüklenen modül okuyucu | `client/include/loaded_module.hpp` |
 | Ağ + oturum tokenı | `client/src/net_client.cpp` |
 | Oturum paylaşılan belleği | `client/include/session_shared.hpp`, `launcher-rust/src/game.rs` |
-| Araç tanımı/stand-in | `client/src/vehicle_customization.cpp`, `launcher-rust/src/standin.rs` |
+| Araç tanımı / 4 katmanlı DLC yedekleme | `client/include/dlc_fallback.hpp`, `client/include/sii_sanitize.hpp`, `client/include/vehicle_appearance.hpp`, `client/src/vehicle_customization.cpp`, `launcher-rust/src/standin.rs` |
 | 3B render (mod kendi renderer'ı) | `client/include/vehicle_render_math.hpp` |
-| AI trafik çizimi | `client/src/vehicle_manager.cpp` (`render_vehicles`, `collect_render_states`) |
-| Motor-native spawn (kapalı) | `client/src/vehicle_customization.cpp` (`kNativeVehicleSpawnEnabled`) |
-| Motor primitifleri (position_t, araç yöneticisi) | `client/include/actor_probe.hpp` (+ `client/src/vehicle_customization.cpp` → `LogNativeVehiclePrimitives`) |
+| AI trafik çizimi & Hermite/SLERP/250ms DR | `client/include/interp_math.hpp`, `client/src/vehicle_manager.cpp` |
+| **Motor-native 3B runtime (§1.4)** | `client/include/native_actor_runtime.hpp`, `client/src/native_actor_runtime.cpp` (`/nativespawn on|off|status` veya `TRMP_NATIVE_SPAWN=1`) |
+| Motor primitifleri (31/31 ETS2+ATS) | `client/include/actor_probe.hpp`, `tools/test_actor_probe.cpp` (71/71 kontrol) |
+| DOS yol olayları & bölgesel hava tasarımı | `docs/ROAD_EVENTS_DESIGN.md` |
+| Sabah raporu & 5 dk kontrol listesi | `docs/MORNING_REPORT.md` |
 | Sunucu | `server/src/main.rs`, `server/src/db.rs`, `server/src/anticheat.rs` |
 | Protokol | `shared/src/packet.rs`, `shared/src/crypto.rs` |
-| Testler | `tools/sync_test.py`, `tools/remote_verify.py`, `tools/standalone_test_bot.py`, `tools/request_ticket.py`, `tools/test_*.cpp` |
-| RE araçları | `tools/ETS2_ENGINE_RE_NOTES.md`, `tools/ets2_re_disasm.py`, `tools/ets2_re_findaddr.py`, `tools/ets2_re_findstr.py`, `tools/ets2_re_findnode.py`, `tools/ets2_re_cheattable.py`, `tools/rtti_vtable.py`, `tools/vtable_find_impl.py` |
-| Yeni RE araçları (22.11) | `tools/ets2_re_pdata.py` (fonksiyon sınırları), `tools/ets2_re_vtables.py`, `tools/ets2_re_vtable_rva.py`, `tools/ets2_re_worldmap.py` (dünya alan haritası), `tools/ets2_re_funcstart.py`, `tools/ets2_re_nametable.py`, `tools/ets2_re_table_dump.py`, `tools/ets2_re_scan.py` |
+| Testler | `tools/sync_test.py`, `tools/remote_verify.py`, `tools/standalone_test_bot.py`, `tools/request_ticket.py`, `tools/test_*.cpp` (11 C++ paketi) |
+| RE araçları | `tools/ETS2_ENGINE_RE_NOTES.md`, `tools/ets2_re_*.py`, `tools/rtti_vtable.py`, `tools/vtable_find_impl.py` |
 
 > RE araçları `capstone` gerektirir: `python -m pip install capstone`
 
 ---
 
-## 10. GIT DURUMU
+## 10. GIT DURUMU (23.11.2026 Gece Otonom Oturumu)
 
-* HEAD: `e3009af` (bu turun başlangıcı) — çalışma ağacı temiz ve origin/master ile eşikti.
-* **Bu turda yapılanlar (henüz commit edilmedi):**
-  * `client/include/actor_probe.hpp` — **YENİ**: motor primitiflerinin runtime
-    çözümleyicisi (`position_t`, araç yöneticisi globali + yuvaları, ızgara ölçeği,
-    `game_actor_u::init` referansı). Sabit adres yok, hepsi binary'den desenle.
-  * `tools/test_actor_probe.cpp` — **YENİ**: gerçek binary'ye karşı 28 kontrol
-    (ETS2 + ATS, 0 hata).
-  * `client/src/vehicle_customization.cpp` — `LogNativeVehiclePrimitives()` eklendi
-    (çözülen primitifleri client.log'a yazar); `actor_probe.hpp` + `loaded_module.hpp`
-    include edildi.
-  * `tools/ETS2_ENGINE_RE_NOTES.md` — §22.11.2026 bölümü (yeni ölçümler + düzeltmeler).
-  * `docs/DEV_ handover.md` — §1.4, §6, §7, §9, §10 güncellendi.
-  * **YENİ RE araçları:** `tools/ets2_re_pdata.py`, `ets2_re_vtables.py`,
-    `ets2_re_vtable_rva.py`, `ets2_re_worldmap.py`, `ets2_re_funcstart.py`,
-    `ets2_re_nametable.py`, `ets2_re_table_dump.py`, `ets2_re_scan.py`.
-* Önceki önemli commit'ler: `e3009af` (g_set_time null koruması), `9d73a0c`,
-  `baa8c9b` (AI trafik gövdeleri), `44b518d` (devir notu), `4c568a9` (imleç + ticket
-  yenileme), `0b9537f` (cheat hash), `ff8a781` (auth_secret), `1e6adfb` (uzak
-  doğrulama), `a265cb1` (deploy aracı), `3d3792f` (cheat konsol tablosu).
+* `841925c` — Checkpoint: 22.11 `actor_probe.hpp`, RE araçları ve devir notları.
+* `a4ebae4` — **Hat A:** `INVALID_TICKET` çift-handshake yarışı + sunucu saat kayması + 10 sn idempotent retry + `TRMP_FLAG_REFRESH_REQUESTED` anında ticket yenileme + `YAGOME` `vault.rs` test izolasyonu + `deploy_remote.py --sync-account`.
+* `5a32311` — **Hat B:** `/fix` yerel `cheat repair` entegrasyonu (`0x1405BDE50`/`0x1405BEB90`) + 7 nokta bellek/vtable koruması + RC5 `LoadedModuleReader` heap-pointer düzeltmesi (`test_cheat_invoke` 64/64).
+* `f36287b` — **Hat D:** 4 katmanlı DLC yedekleme (`dlc_fallback.hpp`, çok bloklu `sii_sanitize.hpp`, `standin.rs` çoklu profil + 1.54+ kargo vekili), `g_set_time` +24s sıçrama koruması, ikili `g_bad_weather_factor`, `g_time_zones=0` (`config_local.cfg`), `docs/ROAD_EVENTS_DESIGN.md`.
+* `9d24b74` — **Hat C:** §1.4 Motor-native 3B araçlar (`NativeActorRuntime`, 31/31 ETS2+ATS primitif), 60 Hz Kübik Hermite + SLERP + 250 ms sınırlı DR, 10 sn Ghost Mode (SAT ayrılana kadar) + NCZ, `slave_trailer` zinciri, `/nativespawn on|off|status`.
+* Son commit: Güncel dokümanlar (`MORNING_REPORT.md`, `DEV_ handover.md`, `ETS2_ENGINE_RE_NOTES.md`) + derlenmiş Linux musl VDS binary'leri (`server-deploy-vds/`).

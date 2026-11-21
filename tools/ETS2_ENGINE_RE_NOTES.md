@@ -1175,3 +1175,63 @@ ATS : manager=0x14371BD98 active=0x350 loaded=0xF00 scale=512.0 init=0x1405D7B6B
 
 Yani **ATS'te de ayni slot ofsetleri** cikiyor - slot'lar build'e bagli
 degil, oyunun semasina ait.
+
+---
+
+## 23.11.2026 (Gece Otonom Oturum) — §1.4 TAM COZUMU (31/31 ETS2+ATS), `/fix` TAMIR & HAVA/SAAT BINARY KANITLARI
+
+### 1. KIRILMA: `UNW_FLAG_CHAININFO` VE `game_actor_u` DUZELTMELERI
+
+Onceki 22.11 notlarinda `0x1405DCCD1` ve `0x1405D6260` icin "dogrudan cagran yok / sanal fonksiyon" sanilmisti.
+**Gercek sebep:** MSVC hot/cold kod bolmesi x64 `.pdata` tablosunda **`UNW_FLAG_CHAININFO`** (bit 2 veya `UnwindData & 1`) kullaniyor. Zincir takip edildiginde gercek fonksiyon kokleri aciga cikti:
+
+* `game_actor_u::teleport` = **`0x1405DCAF0`..`0x1405DD8A5`** (8 zincirli parca, **sanal DEGIL**, **36 dogrudan `E8` cagrisi**; ATS `0x1405DD830`). **SADECE OYUNCUNUN ARACI ICINDIR** (sektor streaming + `Sleep(1)` + kamera sifirlama yapar — 60 Hz uzak arac icin KULLANILMAZ!).
+* `game_actor_u::init` = **`0x1405D6260`..`0x1405D6E7D`** (7 zincirli parca, **sanal DEGIL**, 1 cagran: `world_u::create_game_actor` `0x1404E07B0` / ATS `0x1404E14F0`).
+* **`game_actor_u` ofset duzeltmeleri (22.11 tahminleri guncellendi):**
+  * `actor + 0x18` = **`game_physics_vehicle*`** (`vehicle_u*` degil! `vehicle_u*` -> `gpv + 0x1F8`)
+  * `actor + 0x20` = **`interior_u*`** (trailer dizisi degil!)
+  * `actor + 0xC8` = **`game_trailer_actor*` bas dugumu**; coklu dorse bagli listesi (`slave_trailer`) = **`game_trailer_actor + 0x1058`**
+  * `actor + 0x1E6A0` = **`tire_smoke`** (`0x48` B, ana rijit govde degil! Gercek rijit govdeler: **`gpv + 0x30`** sasi ve **`gpv + 0x1278`** kabin)
+* **`cheat load_truck <yol> -k` siniri:** `-k` bayragi yalnizca tarayici/yapilandirici UI ekranlarinda (`0x140FA7540`) aktif araci korur; dunya icinde (`0x1405C0F20` -> `0x1405C110E`) `-k` atilir ve oyuncunun `world+0x31B0` aktorunu degistirir!
+
+### 2. GERCEK MOTOR-NATIVE 3B COKLU ARAC MIMARISI (CONVOY BAGIMSIZ, 31/31 ETS2 + ATS)
+
+SCS'nin kendi bagimsiz spawn yolu (`0x141335850` ve `replay_preview_game_actor` `0x140849DA0`) uzerinden dogrulanan ve **her ikisi de `count == 1` tekil imza taramasiyla** ETS2 (`1.62.3.3s`) + ATS (`1.62.2.2s`) uzerinde cozulen tam 31 primitif (`client/include/actor_probe.hpp`, `client/src/native_actor_runtime.cpp`, `tools/test_actor_probe.cpp` **71/71 kontrol, 0 hata**):
+
+| Primitif | ETS2 `1.62.3.3s` VA | ATS `1.62.2.2s` VA | Rol |
+|---|---|---|---|
+| `g_world` (`*g_world`) | `0x143714FB0` | `0x14371BD28` | `+0x2D90` phys_scene, `+0x31B0` player actor, `+0x36A8->+0x20` live 3B `scene_t*` |
+| `g_default_unit_sys_idx` / `g_unit_sys_table` | `0x142794AE8` / `0x1436E4CF0` | `0x14279B848` / `0x1436EBA70` | Varsayilan `unit_system_t*` cozumleyici (`idx < 4`) |
+| `load_unit_tree<vehicle_u>` | `0x1405CAC30` | `0x1405CB970` | `void** (void** out, const PrismString* vfs_path)` (`/home/...` VFS destekli) |
+| `load_unit_tree<trailer_u>` | `0x1404E8950` | `0x1404E9690` | `trailer_u` + `slave_trailer` agacini `.sii`'den yukler |
+| `game_physics_vehicle::factory` (`0x1668` B) | `0x140974820` | `0x140975560` | Bagimsiz 3B kamyon/otobus/araba birimi olusturur |
+| `game_physics_vehicle::set_placement` (`vt+0x110`) | `0x140641E90` | `0x140642BD0` | **GERCEK 60 Hz kinematik yerlesim yazicisi** (32 B `placement_t` = `position_t` + `quat_t{w,x,y,z}`) |
+| `game_physics_vehicle::set_sim_active` (`vt+0x190`) | `0x14063EA30` | `0x14063F770` | `false` -> HEM Bullet (`m_activationState1=5`) HEM PhysX (`eDISABLE_SIMULATION`) fizigini dondurur |
+| `game_physics_vehicle::set_coll_layer` (`vt+0x1E8`) | `0x140643C00` | `0x140644940` | **Ghost Mode / NCZ:** `0`=hayalet/NCZ, `6`=kati sasi, `7`=kati kabin (`physics_actor::set_coll_layer`) |
+| `game_physics_vehicle::couple_trailer` | `0x1406420B0` | `0x140642DF0` | Dorse kablolari/hortumlari baglar (`gpv+0x1580`) |
+| `align_truck_and_trailer` | `0x140873B50` | `0x140874890` | Cekici + tam `slave_trailer` (`+0x1058`) zincirini hizalar |
+| `game_physics_vehicle::apply_lights` | `0x140975F80` | `0x140976CC0` | `[gpv+0x2A0]` isik maskesini 3B far/fren/sinyal/geri/tepe lambasi/DRL projeksiyonlarina basar |
+| `game_trailer_actor::factory` (`0x12B0` B) | `0x14062A330` | `0x14062B070` | Bagimsiz dorse aktoru (`vt+0x110` `0x140771C60` -> `+0x1058` zincirine yayar; `vt+0x1E8` `8`=kati) |
+| `scene_add` / `scene_remove` | `0x1415B0800` / `0x1415B08F0` | `0x1415B1380` / `0x1415B1470` | Birimi (`unit+0x10` scene_node) canli 3B sahneye ekler/kaldirir |
+| `unit_destroy_free` | `0x1400FF360` | `0x140100030` | `vt+0x08` (`uninit`) + `+0x08` refcount dusumu sonrasi sizintisiz bellek serbest birakma |
+| `physics_actor::set_collision_layer` | `0x141689620` | `0x1416B9080` | `[phys+0x90]` bit 6..11 + tum sekiller `shape->vt[+0xD8](layer)` |
+
+* **Asenkron yukleme durumu:** `[gpv/gta + 0xC68]` (`1..5` yukleniyor, `>= 6` hazir; `vt+0x2C0` + `vt+0x68` ile karesel non-blocking pompa).
+* **Tekerlek & direksiyon dizileri:** `wheels_ctrl = [veh+0x150]` -> rotasyon `float[]` `[+0x310 / +0x318]`; `steer_ctrl = [veh+0x6C0]` -> acilar `float[]` `[+0x38 / +0x40]`.
+
+### 3. `/fix` TAMIR ANALIZI (`cheat repair` — Hat B)
+
+* `cheat repair` alt handler'i: ETS2 **`0x1405BDE50`** / ATS **`0x1405BEB90`** (554 talimat, mod kilidi YOK; `cheat service` `0x1405C4050` 3 talimatlik stub'dur).
+* 0 ek argumanla (`cheat repair`) surulen her araci (tir/otobus/otomobil -> `vehicle_u::vtable[+0x68]`), bagli tum dorse zincirini (`[actor+0xC8]` -> `slave_trailer +0x1B8` -> `trailer_u::vtable[+0x68]` + `cargo_damage +0x1B0 = 0`) ve `player_car_job::cargo_damage` (`[g_economy]->+0x18->+0x38`) sifirlar.
+* **Kritik guvenlik korumasi:** Handler `[g_game_ctrl]->+0x31B0->+0x18->+0x1F8` ve `[g_economy]->+0x18` zincirlerini null kontrolu yapmadan okur -> `cheat_invoke.hpp::parse_repair_access()` bu ofsetleri dinamik cozer, `cheat_command.cpp::IsRepairTargetReady()` 7 nokta canli bellek + vtable dogrulamasi yapar.
+* **RC5 Altyapi Hatasi Duzeltildi:** `LoadedModuleReader::at()` PE imaji disindaki heap isaretcilerini reddediyordu; `world_access.hpp::read_ptr_or_live()` (`VirtualQuery` korumali) eklendi.
+
+### 4. HAVA, SAAT VE PROFIL CVAR KAPSAMI KANITLARI (Hat D)
+
+* **`g_set_weather`** (`0x142DB94B0` -> `0x1405007D0` -> `0x1404FC280`): `"Usage: %s <weather_index> [i|f]"` (`i`=yumusak gecis, `f`=zorla aninda). Gecis aktif bayragi: **`[weather_ctrl + 0x457C]`**.
+* **`g_bad_weather_factor`** (`0x142D9A540`, kapsam `+0xA4 = 2` PROFIL `config_local.cfg`): `0x1404EDCE0` / `0x1404F45B0` disassembly kaniti:
+  * `0.0` -> kuru sure 1 yil, **yagmur suresi 0 sn** (`g_set_weather 1` bir sonraki karede kuruya geri doner!).
+  * `1.0` -> yagmur suresi 1 yil.
+  * `0 < f < 1` -> yerel RNG `[rbx+0x2af0]` ile rastgele sure -> desenkron! **Kesinlikle ikili (`0.0` / `1.0`) olmali.**
+* **`g_set_time`** (`0x142D96AC8` -> `0x1403FDCC0` -> `0x1404A6F50`): `"Usage: %s <hours> [minutes] ['0'|'1' remove_traffic]"`. Kesinlikle ileri yonlu `(target - cur + 1440) % 1440`: yerel saat 1 dk bile ilerideyse `+23s59dk` sicrar! Canli saat okumasi: **`[weather_ctrl + 0x3E80]`** + telemetri `time_abs % 1440`.
+* **Profil kapsamli (`+0xA4 = 2` -> `config_local.cfg`) cvar'lar:** `g_time_zones` (`0x1436A9A80`), `g_bad_weather_factor`, `g_road_events` (`0x142DA3CE0`), `g_detours` (`0x142DA3A60`). Global (`+0xA4 = 0`): `g_traffic`.
