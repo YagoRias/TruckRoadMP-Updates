@@ -205,7 +205,25 @@ void LobbyUiRuntime::initialize(const LobbyFonts& fonts) {
         m_ctrl.load_preferences(launcher_dir + "\\lobby_prefs.json");
     }
 
-    // Build poll target list
+    if (!m_ctrl.custom_host_port().empty()) {
+        std::strncpy(m_custom_addr_buf, m_ctrl.custom_host_port().c_str(), sizeof(m_custom_addr_buf) - 1);
+        m_custom_addr_buf[sizeof(m_custom_addr_buf) - 1] = '\0';
+    }
+
+    m_ctrl.set_network_callbacks(
+        [this]() {
+            if (m_active_net) {
+                m_active_net->disconnect_clean();
+            }
+        },
+        [this](const std::string& host, uint16_t port,
+               const std::string& user, uint64_t sid, const std::string& ticket) {
+            if (m_active_net) {
+                m_active_net->connect(host, port, user, sid, ticket);
+            }
+        });
+
+    // Build poll target list (includes 127.0.0.1:24699 local server unconditionally!)
     {
         std::lock_guard<std::mutex> lock(m_poll_data_mutex);
         m_poll_targets.clear();
@@ -963,6 +981,16 @@ void LobbyUiRuntime::render_welcome_screen(NetworkClient& net, float w, float h,
         PushOptionalFont(m_fonts.regular);
         draw->AddText(ImVec2(c0.x + 16.0f, c0.y + 13.0f), kColAmberLight,
                       is_english ? sel.region_tag_en.c_str() : sel.region_tag_tr.c_str());
+        const char* ai_badge = FormatAiTrafficBadge(sel.ai_traffic, is_english);
+        ImVec2 ai_sz = ImGui::CalcTextSize(ai_badge);
+        const float ai_x = c1.x - 16.0f - (ai_sz.x + 14.0f);
+        const float ai_y = c0.y + 11.0f;
+        const ImU32 ai_bg = sel.ai_traffic ? IM_COL32(16, 185, 129, 34) : IM_COL32(148, 163, 184, 28);
+        const ImU32 ai_bd = sel.ai_traffic ? IM_COL32(16, 185, 129, 130) : IM_COL32(148, 163, 184, 95);
+        const ImU32 ai_fg = sel.ai_traffic ? kColEmerald : kColTextSecondary;
+        draw->AddRectFilled(ImVec2(ai_x, ai_y), ImVec2(ai_x + ai_sz.x + 14.0f, ai_y + ai_sz.y + 4.0f), ai_bg, 5.0f);
+        draw->AddRect(ImVec2(ai_x, ai_y), ImVec2(ai_x + ai_sz.x + 14.0f, ai_y + ai_sz.y + 4.0f), ai_bd, 5.0f, 0, 1.0f);
+        draw->AddText(ImVec2(ai_x + 7.0f, ai_y + 2.0f), ai_fg, ai_badge);
         PopOptionalFont(m_fonts.regular);
 
         PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
@@ -1012,20 +1040,33 @@ void LobbyUiRuntime::render_welcome_screen(NetworkClient& net, float w, float h,
                                           kColAmber, kColOrange, kColOrange, kColAmber);
         }
 
-        cur_y += card_h + 22.0f;
+        cur_y += card_h + 18.0f;
     }
 
-    // 4. Primary Action Buttons
+    // 4. Primary Action Buttons (or sleek non-blocking auth progress pill)
+    const ConnectFlowState flow_st = m_ctrl.connect_flow_state();
+    const bool is_connecting_now =
+        (flow_st == ConnectFlowState::RequestingTicket || flow_st == ConnectFlowState::Handshaking);
+
     ImGui::SetCursorScreenPos(ImVec2(panel_x + pad, cur_y));
-    const char* play_label = is_english ? "Continue to ETS 2" : "ETS 2'ye Geç";
+    const char* play_label = is_connecting_now
+        ? (flow_st == ConnectFlowState::RequestingTicket
+            ? (is_english ? "Requesting server authorization..." : "Sunucudan onay alınıyor...")
+            : (is_english ? "Connecting to server..." : "Sunucuya bağlanılıyor..."))
+        : (is_english ? "Continue to ETS 2" : "ETS 2'ye Geç");
+
     if (GradientActionButton("##lobby_enter_ets2", play_label, ImVec2(inner_w, 46.0f),
                              kColAmber, kColOrange,
                              IM_COL32(251, 191, 36, 255), IM_COL32(245, 118, 22, 255),
-                             IM_COL32(15, 18, 24, 255), m_fonts.bold, 9.0f)) {
-        if (sel.selectable && !sel.host.empty() && sel.port != 0) {
-            net.switch_server(sel.host, sel.port);
+                             IM_COL32(15, 18, 24, 255), m_fonts.bold, 9.0f) && !is_connecting_now) {
+        if (net.is_connected() && !sel.host.empty() && net.get_host() == sel.host && net.get_port() == sel.port) {
+            m_ctrl.dismiss();
+        } else if (m_ctrl.can_select_server(m_ctrl.selected_server_index())) {
+            m_ctrl.begin_connect_server(m_ctrl.selected_server_index(), false, GetTickCount64(), is_english);
+        } else {
+            m_ctrl.open_server_select(false);
+            trigger_immediate_poll();
         }
-        m_ctrl.dismiss();
     }
     cur_y += 58.0f;
 
@@ -1116,30 +1157,103 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         return;
     }
 
+    // Collect visible server indices (hides 127.0.0.1:24699 when offline unless TRMP_DEV_MODE=1;
+    // automatically shows 127.0.0.1:24699 whenever 0x17/0x18 replies online!)
+    const auto& servers = m_ctrl.servers();
+    std::vector<size_t> visible_indices;
+    visible_indices.reserve(servers.size());
+    for (size_t i = 0; i < servers.size(); ++i) {
+        if (m_ctrl.is_server_visible(i)) {
+            visible_indices.push_back(i);
+        }
+    }
+
+    const LobbyBannerKind b_kind = m_ctrl.banner_kind();
+    const bool has_banner = (b_kind != LobbyBannerKind::None && !m_ctrl.banner_text().empty());
+
     // Centered stack geometry
     const float list_w = (std::min)(900.0f, w * 0.76f);
     const float list_x = (w - list_w) * 0.5f;
-    const auto& servers = m_ctrl.servers();
-    const float card_h = 122.0f;
-    const float card_gap = 16.0f;
-    const float header_h = 86.0f;
-    const float total_h = header_h + servers.size() * card_h + (servers.size() > 0 ? (servers.size() - 1) * card_gap : 0.0f);
-    float cur_y = (std::max)(118.0f, (h - total_h) * 0.46f);
+    const float card_h = (visible_indices.size() >= 4) ? 98.0f : 112.0f;
+    const float card_gap = 12.0f;
+    const float header_h = 74.0f;
+    const float banner_h = has_banner ? 60.0f : 0.0f;
+    const float custom_row_h = 70.0f;
+    const float cards_total_h = visible_indices.size() * card_h +
+                                (visible_indices.size() > 1 ? (visible_indices.size() - 1) * card_gap : 0.0f);
+    const float total_h = header_h + banner_h + cards_total_h + custom_row_h;
+    float cur_y = (std::max)(92.0f, (h - total_h) * 0.44f);
 
     // Header title + subtitle
     PushOptionalFont(m_fonts.hero ? m_fonts.hero : m_fonts.heading);
     const char* title = is_english ? "Select a server" : "Bir sunucu seç";
     draw->AddText(ImVec2(list_x, cur_y), kColTextPrimary, title);
-    cur_y += ImGui::GetTextLineHeight() + 6.0f;
+    cur_y += ImGui::GetTextLineHeight() + 4.0f;
     PopOptionalFont(m_fonts.hero ? m_fonts.hero : m_fonts.heading);
 
     PushOptionalFont(m_fonts.regular);
     const char* subtitle = is_english
-        ? "Pick where you want to drive this session."
-        : "Bu oturumda nerede sürmek istediğini seç.";
+        ? "Pick where you want to drive this session or connect to a custom IP:Port below."
+        : "Bu oturumda nerede sürmek istediğini seç veya aşağıdan özel IP:Port ile bağlan.";
     draw->AddText(ImVec2(list_x, cur_y), kColTextSecondary, subtitle);
-    cur_y += 38.0f;
+    cur_y += 32.0f;
     PopOptionalFont(m_fonts.regular);
+
+    // Top Status / Ban / Error Banner (Non-blocking, never locks other server cards!)
+    if (has_banner) {
+        const float bh = 50.0f;
+        const ImVec2 b0(list_x, cur_y);
+        const ImVec2 b1(list_x + list_w, cur_y + bh);
+
+        if (b_kind == LobbyBannerKind::Progress) {
+            draw->AddRectFilled(b0, b1, IM_COL32(28, 24, 16, 236), 9.0f);
+            draw->AddRect(b0, b1, kColBorderAmber, 9.0f, 0, 1.4f);
+            draw->AddRectFilled(b0, ImVec2(b0.x + 4.0f, b1.y), kColAmber, 9.0f);
+
+            const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 7.0f);
+            draw->AddCircleFilled(ImVec2(b0.x + 22.0f, (b0.y + b1.y) * 0.5f),
+                                  5.0f, IM_COL32(251, 191, 36, static_cast<int>(150 + 105 * pulse)), 16);
+
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            std::string target_lbl = m_ctrl.banner_text() + "  (" +
+                                     m_ctrl.pending_host() + ":" + std::to_string(m_ctrl.pending_port()) + ")";
+            draw->AddText(ImVec2(b0.x + 38.0f, b0.y + 15.0f), kColAmberLight, target_lbl.c_str());
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+
+            ImGui::SetCursorScreenPos(ImVec2(b1.x - 94.0f, b0.y + 10.0f));
+            if (GlassOutlineButton("##lobby_cancel_connect", is_english ? "Cancel" : "İptal",
+                                   ImVec2(80.0f, 30.0f), kColBorderSubtle, kColCoral,
+                                   kColTextSecondary, m_fonts.regular, 6.0f)) {
+                m_ctrl.cancel_connect_flow();
+            }
+        } else if (b_kind == LobbyBannerKind::Banned) {
+            draw->AddRectFilled(b0, b1, IM_COL32(42, 16, 18, 240), 9.0f);
+            draw->AddRect(b0, b1, IM_COL32(239, 68, 68, 210), 9.0f, 0, 1.5f);
+            draw->AddRectFilled(b0, ImVec2(b0.x + 5.0f, b1.y), kColCoral, 9.0f);
+
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            const char* ban_hdr = is_english
+                ? "BANNED FROM THIS SERVER — Select any other server below to continue:"
+                : "BU SUNUCUDAN YASAKLANDINIZ — Diğer sunuculardan birini seçerek hemen oyuna girebilirsiniz:";
+            draw->AddText(ImVec2(b0.x + 18.0f, b0.y + 7.0f), IM_COL32(254, 202, 202, 255), ban_hdr);
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+
+            PushOptionalFont(m_fonts.regular);
+            draw->AddText(ImVec2(b0.x + 18.0f, b0.y + 26.0f), kColTextPrimary, m_ctrl.banner_text().c_str());
+            PopOptionalFont(m_fonts.regular);
+        } else {
+            draw->AddRectFilled(b0, b1, IM_COL32(36, 18, 18, 236), 9.0f);
+            draw->AddRect(b0, b1, IM_COL32(239, 68, 68, 180), 9.0f, 0, 1.3f);
+            draw->AddRectFilled(b0, ImVec2(b0.x + 4.0f, b1.y), kColCoral, 9.0f);
+
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            draw->AddText(ImVec2(b0.x + 18.0f, b0.y + 15.0f), IM_COL32(254, 202, 202, 255),
+                          m_ctrl.banner_text().c_str());
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        }
+
+        cur_y += bh + 12.0f;
+    }
 
     const LoadedBackgroundTexture* banner_tex = nullptr;
     const auto& active_bg = m_ctrl.active_background();
@@ -1147,8 +1261,9 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         banner_tex = find_loaded_texture(active_bg.path);
     }
 
-    // Render each server card
-    for (size_t i = 0; i < servers.size(); ++i) {
+    // Render each visible server card
+    for (size_t vi = 0; vi < visible_indices.size(); ++vi) {
+        const size_t i = visible_indices[vi];
         const auto& srv = servers[i];
         const bool is_selected = (i == m_ctrl.selected_server_index());
         const bool can_click = m_ctrl.can_select_server(i);
@@ -1168,18 +1283,16 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         // Card clipped banner background
         draw->PushClipRect(c0, c1, true);
         if (banner_tex && banner_tex->srv) {
-            const float slice_v0 = 0.25f + 0.14f * static_cast<float>(i % 3);
+            const float slice_v0 = 0.25f + 0.14f * static_cast<float>(vi % 3);
             const float slice_v1 = (std::min)(1.0f, slice_v0 + 0.26f);
             draw->AddImage(reinterpret_cast<ImTextureID>(banner_tex->srv), c0, c1,
                            ImVec2(0.0f, slice_v0), ImVec2(1.0f, slice_v1),
                            can_click ? IM_COL32(255, 255, 255, hovered ? 165 : 120)
                                      : IM_COL32(150, 155, 165, 65));
         } else {
-            // Stylized subtle horizontal highway banner strip
             const ImU32 strip_l = can_click ? IM_COL32(20, 25, 36, 240) : IM_COL32(16, 19, 26, 225);
             const ImU32 strip_r = can_click ? IM_COL32(42, 30, 22, 220) : IM_COL32(20, 22, 28, 225);
             draw->AddRectFilledMultiColor(c0, c1, strip_l, strip_r, strip_r, strip_l);
-            // Subtle diagonal road light streaks
             if (can_click) {
                 draw->AddLine(ImVec2(c0.x + list_w * 0.45f, c1.y),
                               ImVec2(c0.x + list_w * 0.72f, c0.y),
@@ -1198,53 +1311,93 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             IM_COL32(11, 13, 17, can_click ? (hovered ? 165 : 195) : 220),
             IM_COL32(11, 13, 17, can_click ? (hovered ? 205 : 225) : 230));
 
-        // Left amber accent bar for active/hovered online cards
-        if (can_click && (is_selected || hovered)) {
+        // Left accent bar (coral if banned in session, amber if selected/hovered)
+        if (srv.banned_in_session) {
+            draw->AddRectFilled(c0, ImVec2(c0.x + 4.0f, c1.y), kColCoral);
+        } else if (can_click && (is_selected || hovered)) {
             draw->AddRectFilled(c0, ImVec2(c0.x + 4.0f, c1.y), kColAmber);
         }
         draw->PopClipRect();
 
         // Card border
-        const ImU32 border = !can_click ? IM_COL32(255, 255, 255, 14)
-                           : hovered    ? kColAmber
-                           : is_selected ? IM_COL32(245, 158, 11, 135)
-                                         : kColBorderSubtle;
+        const ImU32 border = srv.banned_in_session ? IM_COL32(239, 68, 68, 165)
+                           : !can_click            ? IM_COL32(255, 255, 255, 14)
+                           : hovered               ? kColAmber
+                           : is_selected           ? IM_COL32(245, 158, 11, 135)
+                                                   : kColBorderSubtle;
         draw->AddRect(c0, c1, border, 11.0f, 0, hovered ? 1.8f : 1.0f);
 
-        // Left column: Title + active badge + description
-        const float lx = c0.x + 28.0f;
+        // Left column: Title + AI badge + selected/banned badge + description
+        const float lx = c0.x + 26.0f;
+        const float title_y = c0.y + 18.0f;
         PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
         const ImU32 name_col = can_click ? kColTextPrimary : kColTextMuted;
-        draw->AddText(ImVec2(lx, c0.y + 24.0f), name_col, srv.display_name.c_str());
+        draw->AddText(ImVec2(lx, title_y), name_col, srv.display_name.c_str());
         ImVec2 name_sz = ImGui::CalcTextSize(srv.display_name.c_str());
         PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
 
-        if (is_selected && can_click) {
-            const float bx = lx + name_sz.x + 12.0f;
-            const float by = c0.y + 29.0f;
+        float badge_x = lx + name_sz.x + 12.0f;
+        const float badge_y = title_y + 4.0f;
+
+        // AI Açık / AI Kapalı badge on queryable servers
+        if (srv.queryable) {
+            const char* ai_lbl = FormatAiTrafficBadge(srv.ai_traffic, is_english);
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            ImVec2 ai_sz = ImGui::CalcTextSize(ai_lbl);
+            const ImU32 ai_bg = srv.ai_traffic ? IM_COL32(16, 185, 129, 36) : IM_COL32(148, 163, 184, 26);
+            const ImU32 ai_bd = srv.ai_traffic ? IM_COL32(16, 185, 129, 135) : IM_COL32(148, 163, 184, 95);
+            const ImU32 ai_fg = srv.ai_traffic ? kColEmerald : kColTextSecondary;
+            draw->AddRectFilled(ImVec2(badge_x, badge_y),
+                                ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bg, 5.0f);
+            draw->AddRect(ImVec2(badge_x, badge_y),
+                          ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bd, 5.0f, 0, 1.0f);
+            draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), ai_fg, ai_lbl);
+            badge_x += ai_sz.x + 22.0f;
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        }
+
+        if (srv.banned_in_session) {
+            const char* ban_tag = is_english ? "BANNED" : "YASAKLI";
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            ImVec2 bt_sz = ImGui::CalcTextSize(ban_tag);
+            draw->AddRectFilled(ImVec2(badge_x, badge_y),
+                                ImVec2(badge_x + bt_sz.x + 14.0f, badge_y + bt_sz.y + 4.0f),
+                                IM_COL32(239, 68, 68, 45), 5.0f);
+            draw->AddRect(ImVec2(badge_x, badge_y),
+                          ImVec2(badge_x + bt_sz.x + 14.0f, badge_y + bt_sz.y + 4.0f),
+                          kColCoral, 5.0f, 0, 1.0f);
+            draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), IM_COL32(254, 202, 202, 255), ban_tag);
+            badge_x += bt_sz.x + 22.0f;
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        } else if (is_selected && can_click) {
             const char* sel_tag = is_english ? "SELECTED" : "SEÇİLİ";
             PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
             ImVec2 st_sz = ImGui::CalcTextSize(sel_tag);
-            draw->AddRectFilled(ImVec2(bx, by), ImVec2(bx + st_sz.x + 14.0f, by + st_sz.y + 4.0f),
+            draw->AddRectFilled(ImVec2(badge_x, badge_y),
+                                ImVec2(badge_x + st_sz.x + 14.0f, badge_y + st_sz.y + 4.0f),
                                 IM_COL32(245, 158, 11, 42), 5.0f);
-            draw->AddRect(ImVec2(bx, by), ImVec2(bx + st_sz.x + 14.0f, by + st_sz.y + 4.0f),
+            draw->AddRect(ImVec2(badge_x, badge_y),
+                          ImVec2(badge_x + st_sz.x + 14.0f, badge_y + st_sz.y + 4.0f),
                           kColBorderAmber, 5.0f, 0, 1.0f);
-            draw->AddText(ImVec2(bx + 7.0f, by + 2.0f), kColAmberLight, sel_tag);
+            draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), kColAmberLight, sel_tag);
             PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
         }
 
         PushOptionalFont(m_fonts.regular);
-        const char* desc = is_english ? srv.desc_en.c_str() : srv.desc_tr.c_str();
+        const char* desc = (srv.banned_in_session && !srv.ban_notice.empty())
+            ? srv.ban_notice.c_str()
+            : (is_english ? srv.desc_en.c_str() : srv.desc_tr.c_str());
+        const ImU32 desc_col = srv.banned_in_session
+            ? IM_COL32(252, 165, 165, 255)
+            : (can_click ? kColTextSecondary : kColTextMuted);
         draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-                      ImVec2(lx, c0.y + 62.0f),
-                      can_click ? kColTextSecondary : kColTextMuted,
-                      desc, nullptr, list_w * 0.62f);
+                      ImVec2(lx, c0.y + 54.0f),
+                      desc_col, desc, nullptr, list_w * 0.64f);
         PopOptionalFont(m_fonts.regular);
 
         // Right column: Live online players + progress bar OR Offline tag
-        const float rx_right = c1.x - 28.0f;
+        const float rx_right = c1.x - 26.0f;
         if (!srv.selectable || (!show_online && srv.has_live_response)) {
-            // Coral Offline badge
             const char* off_lbl = is_english ? "Offline" : "Çevrimdışı";
             PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
             ImVec2 osz = ImGui::CalcTextSize(off_lbl);
@@ -1257,7 +1410,6 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             draw->AddText(ImVec2(ox + 11.0f, oy + 6.0f), kColCoral, off_lbl);
             PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
         } else {
-            // Live count e.g. "12 / 128"
             char num_buf[24];
             char cap_buf[24];
             snprintf(num_buf, sizeof(num_buf), "%u", srv.players_online);
@@ -1270,11 +1422,11 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
             ImVec2 num_sz = ImGui::CalcTextSize(num_buf);
             const float num_x = rx_right - cap_sz.x - num_sz.x;
-            draw->AddText(ImVec2(num_x, c0.y + 24.0f), kColTextPrimary, num_buf);
+            draw->AddText(ImVec2(num_x, c0.y + 16.0f), kColTextPrimary, num_buf);
             PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
 
             PushOptionalFont(m_fonts.regular);
-            draw->AddText(ImVec2(rx_right - cap_sz.x, c0.y + 33.0f), kColTextMuted, cap_buf);
+            draw->AddText(ImVec2(rx_right - cap_sz.x, c0.y + 25.0f), kColTextMuted, cap_buf);
 
             char sub_buf[64];
             if (srv.has_live_response && srv.ping_ms > 0) {
@@ -1286,13 +1438,13 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
                          is_english ? "drivers online" : "sürücü çevrimiçi");
             }
             ImVec2 sub_sz = ImGui::CalcTextSize(sub_buf);
-            draw->AddText(ImVec2(rx_right - sub_sz.x, c0.y + 59.0f), kColTextSecondary, sub_buf);
+            draw->AddText(ImVec2(rx_right - sub_sz.x, c0.y + 50.0f), kColTextSecondary, sub_buf);
             PopOptionalFont(m_fonts.regular);
 
             // Amber/Emerald fill bar
             const float bar_w = 156.0f;
             const float bx0 = rx_right - bar_w;
-            const float by0 = c0.y + 88.0f;
+            const float by0 = c0.y + card_h - 20.0f;
             const float by1 = by0 + 5.0f;
             draw->AddRectFilled(ImVec2(bx0, by0), ImVec2(rx_right, by1), IM_COL32(255, 255, 255, 22), 3.0f);
             float ratio = (srv.max_players > 0)
@@ -1305,24 +1457,73 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
                                           fill_l, fill_r, fill_r, fill_l);
         }
 
-        // Handle click ONLY for clickable online cards
+        // Handle click ONLY for clickable online cards via SharedMem v3 Ticket Broker
         if (clicked && can_click) {
-            std::string host;
-            uint16_t port = 0;
-            if (m_ctrl.select_server(i, false, host, port)) {
-                net.switch_server(host, port);
-                return;
-            }
+            m_ctrl.begin_connect_server(i, false, GetTickCount64(), is_english);
         }
 
         cur_y += card_h + card_gap;
     }
 
+    // Custom Server (IP:Port) Row below the cards
+    {
+        const float row_h = 56.0f;
+        const ImVec2 r0(list_x, cur_y + 2.0f);
+        const ImVec2 r1(list_x + list_w, cur_y + 2.0f + row_h);
+        draw->AddRectFilled(r0, r1, kColCardSurface, 10.0f);
+        draw->AddRect(r0, r1, kColBorderSubtle, 10.0f, 0, 1.0f);
+
+        PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        const char* custom_lbl = is_english
+            ? "Custom Server (IP / Domain : Port)"
+            : "Özel Sunucu (IP / Alan Adı : Port)";
+        draw->AddText(ImVec2(r0.x + 22.0f, r0.y + 18.0f), kColAmberLight, custom_lbl);
+        ImVec2 lbl_sz = ImGui::CalcTextSize(custom_lbl);
+        PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+
+        const float btn_w = 134.0f;
+        const float input_x = r0.x + 38.0f + lbl_sz.x;
+        const float input_w = (std::max)(180.0f, (r1.x - 22.0f - btn_w - 14.0f) - input_x);
+
+        ImGui::SetCursorScreenPos(ImVec2(input_x, r0.y + 11.0f));
+        ImGui::PushItemWidth(input_w);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f, 8.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.055f, 0.071f, 0.098f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.961f, 0.620f, 0.043f, 0.45f));
+        PushOptionalFont(m_fonts.regular);
+        const char* hint_txt = is_english ? "127.0.0.1:24699 or example.com:24699" : "127.0.0.1:24699 veya sunucu.com:24699";
+        bool enter_pressed = ImGui::InputTextWithHint(
+            "##lobby_custom_ip_port", hint_txt, m_custom_addr_buf, sizeof(m_custom_addr_buf),
+            ImGuiInputTextFlags_EnterReturnsTrue);
+        PopOptionalFont(m_fonts.regular);
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        ImGui::PopItemWidth();
+
+        ImGui::SetCursorScreenPos(ImVec2(r1.x - 20.0f - btn_w, r0.y + 10.0f));
+        const char* conn_lbl = is_english ? "Connect" : "Bağlan";
+        bool btn_pressed = GradientActionButton(
+            "##lobby_custom_connect_btn", conn_lbl, ImVec2(btn_w, 36.0f),
+            kColAmber, kColOrange,
+            IM_COL32(251, 191, 36, 255), IM_COL32(245, 118, 22, 255),
+            IM_COL32(15, 18, 24, 255), m_fonts.bold, 7.0f);
+
+        if (enter_pressed || btn_pressed) {
+            if (m_ctrl.begin_connect_custom(m_custom_addr_buf, false, GetTickCount64(), is_english)) {
+                const std::string normalized =
+                    m_ctrl.pending_host() + ":" + std::to_string(m_ctrl.pending_port());
+                std::strncpy(m_custom_addr_buf, normalized.c_str(), sizeof(m_custom_addr_buf) - 1);
+                m_custom_addr_buf[sizeof(m_custom_addr_buf) - 1] = '\0';
+            }
+        }
+    }
+
     // Bottom footer hints
     PushOptionalFont(m_fonts.regular);
     draw->AddText(ImVec2(44.0f, h - 38.0f), kColTextMuted,
-                  is_english ? "TruckRoadMP  ·  Multiplayer  ·  v0.3.13"
-                             : "TruckRoadMP  ·  Çok Oyunculu  ·  v0.3.13");
+                  is_english ? "TruckRoadMP  ·  Multiplayer  ·  v0.3.14"
+                             : "TruckRoadMP  ·  Çok Oyunculu  ·  v0.3.14");
     const char* hint = is_english
         ? "ESC: Back to Welcome  ·  F9: Reopen Lobby in Menu"
         : "ESC: Geri Dön  ·  F9: Menüde Lobiyi Yeniden Aç";
@@ -1430,8 +1631,25 @@ void LobbyUiRuntime::render_reopen_pill(bool is_english) {
 // ============================================================================
 
 void LobbyUiRuntime::render(NetworkClient& net, const VehicleTelemetryData& telemetry, bool is_english) {
+    m_active_net = &net;
+
     // 1. CRITICAL: Auto-dismiss the instant player enters driving!
     m_ctrl.sync_game_state(telemetry.in_game);
+
+    // 2. Non-blocking per-frame poll of SharedMem v3 ticket broker & NetClient handshake
+    if (m_ctrl.connect_flow_state() == ConnectFlowState::Handshaking) {
+        const HandshakeStatus hs = net.get_handshake_status();
+        if (hs == HandshakeStatus::Connected) {
+            m_ctrl.report_handshake_outcome(BrokerHandshakeOutcome::Accepted);
+        } else if (hs == HandshakeStatus::RejectedBanned) {
+            m_ctrl.report_handshake_outcome(BrokerHandshakeOutcome::RejectedBanned, net.get_handshake_detail());
+        } else if (hs == HandshakeStatus::RejectedAuth) {
+            m_ctrl.report_handshake_outcome(BrokerHandshakeOutcome::RejectedAuth, net.get_handshake_detail());
+        } else if (hs == HandshakeStatus::Unreachable) {
+            m_ctrl.report_handshake_outcome(BrokerHandshakeOutcome::Unreachable, net.get_handshake_detail());
+        }
+    }
+    m_ctrl.tick_connect_flow(GetTickCount64(), is_english);
 
     const bool open = m_ctrl.is_open(telemetry.in_game);
     const bool was_active = m_poll_active.exchange(open);

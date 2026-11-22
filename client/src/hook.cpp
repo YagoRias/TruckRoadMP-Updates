@@ -85,6 +85,7 @@ struct CapturedEarlySession {
     uint16_t server_port = 0;
     uint64_t steam_id = 0;
     std::string session_ticket;
+    std::string language;
 };
 static CapturedEarlySession g_early_session;
 
@@ -124,6 +125,9 @@ static bool ReadSharedSessionView(HANDLE hMap, bool markClientRead, CapturedEarl
         }
         if (pSession->session_ticket[0] != '\0') {
             out.session_ticket.assign(pSession->session_ticket, strnlen(pSession->session_ticket, sizeof(pSession->session_ticket)));
+        }
+        if (pSession->language[0] != '\0') {
+            out.language.assign(pSession->language, strnlen(pSession->language, sizeof(pSession->language)));
         }
         out.valid = true;
         ok = true;
@@ -440,8 +444,8 @@ static void TriggerLobbyReopen() {
     s_last_f9_toggle_time = now;
 
     if (!g_telemetry_data.in_game && !g_gui.is_lobby_open(false)) {
-        g_gui.reopen_lobby(false, lobby::LobbyState::Welcome);
-        HookLog("[UI] Main menu lobby reopened via F9 / button.");
+        g_gui.reopen_lobby(false, lobby::LobbyState::ServerSelect);
+        HookLog("[UI] Main menu lobby reopened to ServerSelect via F9 / button.");
     }
 }
 
@@ -1201,6 +1205,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             std::string playerName = "Trucker_01";
             uint64_t steamId = 76561198000000000ULL;
             std::string sessionTicket = "";
+            std::string sharedLang = "";
 
             // If TRMP_AUTH_TICKET is explicitly present in the game's environment
             // (normal launcher launches NEVER set it for security), honor the explicit
@@ -1244,6 +1249,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                     if (src.server_port > 0) serverPort = src.server_port;
                     if (src.steam_id != 0) steamId = src.steam_id;
                     if (!src.session_ticket.empty()) sessionTicket = src.session_ticket;
+                    if (!src.language.empty()) sharedLang = src.language;
                 };
 
                 // Apply early snapshot first, then overlay live values so fresher tickets win.
@@ -1259,11 +1265,13 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 }
             }
 
-            // Read language preference from environment or launcher config
+            // Read language preference from environment, SharedMem v3, or launcher config
             std::string lang = "tr";
             char langBuf[32] = { 0 };
             if (GetEnvironmentVariableA("TRMP_LANG", langBuf, sizeof(langBuf)) > 0 && langBuf[0] != '\0') {
                 lang = langBuf;
+            } else if (!sharedLang.empty()) {
+                lang = sharedLang;
             } else {
                 char appData[MAX_PATH] = { 0 };
                 if (GetEnvironmentVariableA("APPDATA", appData, sizeof(appData)) > 0) {
@@ -1286,16 +1294,17 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             }
             g_gui.set_language(lang);
 
-            HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort) + ", Language=" + lang + ", Ticket=" + (sessionTicket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
+            HookLog("Session info (Lobby-First v3): PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", InitialTarget=" + serverHost + ":" + std::to_string(serverPort) + ", Language=" + lang);
             g_gui.set_driver_name(playerName);
             g_gui.set_player_identity(playerName, steamId);
             g_gui.set_server_target(serverHost, serverPort);
             g_gui.set_telemetry_reader(&g_telemetry_reader);
 
-            // Connect to dedicated server with verified identity and cryptographic ticket
-            bool netOk = g_net_client.start(serverHost, serverPort, playerName, steamId, sessionTicket);
+            // Configure identity without blind auto-connecting on startup;
+            // the player selects their server inside the fullscreen TruckRoadMP Lobby.
+            g_net_client.set_player_identity(playerName, steamId);
             VoiceEngine::get().initialize(&g_net_client);
-            HookLog(std::string("Network client start result: ") + (netOk ? "OK" : "FAILED"));
+            HookLog("Lobby-first startup complete: waiting for user server selection in TruckRoadMP Lobby.");
 
             // Resolve the engine level entry points that the real 3D vehicle layer
             // needs. The probe only locates them (and reports them into the client

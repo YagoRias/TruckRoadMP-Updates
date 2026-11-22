@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -23,6 +24,8 @@
 #include "imgui.h"
 #endif
 
+#include "session_shared.hpp"
+
 namespace TruckRoad {
 
 #ifndef TRMP_LOBBY_HEADLESS
@@ -36,7 +39,7 @@ constexpr uint32_t kProtocolMagic = 0x504D5254u; // "TRMP" LE
 constexpr uint8_t  kPacketLiveDirectoryQuery = 0x17u;
 constexpr uint8_t  kPacketLiveDirectoryResponse = 0x18u;
 constexpr size_t   kLiveDirectoryQuerySize = 17u;
-constexpr const char* kLobbyVersionString = "v0.3.13";
+constexpr const char* kLobbyVersionString = "v0.3.14";
 
 // ============================================================================
 // 1. Lobby State Machine & Mouse Ownership Rules
@@ -46,6 +49,31 @@ enum class LobbyState : uint8_t {
     Welcome      = 0,
     ServerSelect = 1,
     Dismissed    = 2
+};
+
+/// On-click SharedMem v3 ticket broker + UDP handshake connection flow state.
+enum class ConnectFlowState : uint8_t {
+    Idle             = 0,
+    RequestingTicket = 1,
+    Handshaking      = 2,
+    Connected        = 3
+};
+
+/// Top-of-lobby status / warning / ban banner classification.
+enum class LobbyBannerKind : uint8_t {
+    None     = 0,
+    Progress = 1,
+    Error    = 2,
+    Banned   = 3
+};
+
+/// Handshake result reported to LobbyController during ConnectFlowState::Handshaking.
+enum class BrokerHandshakeOutcome : uint8_t {
+    Connecting     = 0,
+    Accepted       = 1,
+    RejectedBanned = 2,
+    RejectedAuth   = 3,
+    Unreachable    = 4
 };
 
 /// Turkish + Latin + UI symbol glyph ranges (0x0020..0x017F covers all
@@ -396,8 +424,99 @@ inline bool ParseLiveDirectoryPacket(const uint8_t* data, size_t len,
 }
 
 // ============================================================================
-// 3. Server Model, Background Cycling & LobbyController State Machine
+// 3. Server Model, Custom IP:Port Parser, SharedMem v3 Broker & LobbyController
 // ============================================================================
+
+/// Pure, unit-testable `host` / `host:port` parser for custom server entry.
+/// Trims leading/trailing whitespace, applies `default_port` when `:port` is
+/// omitted, and rejects empty host, whitespace inside host, non-numeric ports,
+/// or ports outside 1..65535.
+inline bool ParseHostPort(const std::string& input,
+                          std::string& out_host,
+                          uint16_t& out_port,
+                          uint16_t default_port = 24699) {
+    out_host.clear();
+    out_port = 0;
+
+    size_t first = 0;
+    while (first < input.size() &&
+           (input[first] == ' ' || input[first] == '\t' || input[first] == '\r' || input[first] == '\n')) {
+        ++first;
+    }
+    size_t last = input.size();
+    while (last > first &&
+           (input[last - 1] == ' ' || input[last - 1] == '\t' || input[last - 1] == '\r' || input[last - 1] == '\n')) {
+        --last;
+    }
+    if (first >= last) {
+        return false;
+    }
+
+    const std::string trimmed = input.substr(first, last - first);
+    const size_t colon = trimmed.find(':');
+    if (colon == std::string::npos) {
+        if (default_port == 0) {
+            return false;
+        }
+        for (char c : trimmed) {
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                return false;
+            }
+        }
+        out_host = trimmed;
+        out_port = default_port;
+        return !out_host.empty();
+    }
+
+    if (trimmed.find(':', colon + 1) != std::string::npos) {
+        return false;
+    }
+
+    size_t h_end = colon;
+    while (h_end > 0 && (trimmed[h_end - 1] == ' ' || trimmed[h_end - 1] == '\t')) {
+        --h_end;
+    }
+    std::string host_part = trimmed.substr(0, h_end);
+    if (host_part.empty()) {
+        return false;
+    }
+    for (char c : host_part) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            return false;
+        }
+    }
+
+    size_t p_start = colon + 1;
+    while (p_start < trimmed.size() && (trimmed[p_start] == ' ' || trimmed[p_start] == '\t')) {
+        ++p_start;
+    }
+    std::string port_part = trimmed.substr(p_start);
+    if (port_part.empty() || port_part.size() > 5) {
+        return false;
+    }
+    for (char c : port_part) {
+        if (!std::isdigit(static_cast<unsigned char>(c))) {
+            return false;
+        }
+    }
+
+    const unsigned long parsed_port = std::strtoul(port_part.c_str(), nullptr, 10);
+    if (parsed_port == 0UL || parsed_port > 65535UL) {
+        return false;
+    }
+
+    out_host = std::move(host_part);
+    out_port = static_cast<uint16_t>(parsed_port);
+    return true;
+}
+
+/// Formats the server card AI traffic badge label ("AI Açık" / "AI Kapalı").
+inline const char* FormatAiTrafficBadge(bool ai_traffic, bool is_english = false) {
+    if (ai_traffic) {
+        return is_english ? "AI On" : "AI Açık";
+    }
+    return is_english ? "AI Off" : "AI Kapalı";
+}
 
 struct LobbyServerEntry {
     std::string id;
@@ -412,12 +531,15 @@ struct LobbyServerEntry {
     bool        selectable = true;
     bool        online = false;
     bool        has_live_response = false;
+    bool        is_local_auto = false;
     uint32_t    players_online = 0;
     uint32_t    max_players = 128;
     uint32_t    ping_ms = 0;
     bool        ai_traffic = true;
     uint32_t    speed_limit_kph = 130;
     std::string version = kLobbyVersionString;
+    bool        banned_in_session = false;
+    std::string ban_notice;
 };
 
 struct BackgroundOption {
@@ -431,70 +553,149 @@ struct BackgroundOption {
 
 class LobbyController {
 public:
+    static constexpr uint64_t kTicketTimeoutMs = 6000ULL;
+    static constexpr uint64_t kHandshakeTimeoutMs = 5000ULL;
+    static constexpr size_t   kCustomServerIndex = static_cast<size_t>(-1);
+
+    using DisconnectCallback = std::function<void()>;
+    using ConnectCallback = std::function<void(const std::string& host,
+                                               uint16_t port,
+                                               const std::string& username,
+                                               uint64_t steam_id,
+                                               const std::string& ticket)>;
+
     LobbyController() {
         init_servers(false);
         set_backgrounds({});
     }
 
-    void init_servers(bool include_local_dev_server) {
+    void init_servers(bool include_local_dev_server = false) {
         m_dev_mode = include_local_dev_server;
         m_servers.clear();
 
+        auto read_env_str = [](const char* name) -> std::string {
+            const char* v = std::getenv(name);
+            return (v && v[0] != '\0') ? std::string(v) : std::string();
+        };
+        auto read_env_port = [](const char* name, uint16_t fallback) -> uint16_t {
+            const char* v = std::getenv(name);
+            if (!v || v[0] == '\0') return fallback;
+            long p = std::strtol(v, nullptr, 10);
+            return (p > 0 && p <= 65535) ? static_cast<uint16_t>(p) : fallback;
+        };
+
+        // 1. Server 1 — Avrupa (AI'sız / Serbest)
+        LobbyServerEntry srv1{};
+        srv1.id = "server1";
+        srv1.region_tag_tr = "SUNUCU 1 · AVRUPA (AI'SIZ)";
+        srv1.region_tag_en = "SERVER 1 · EUROPE (NO AI)";
+        srv1.display_name = "Server 1 — Avrupa (AI'sız / Serbest)";
+        srv1.desc_tr = "130 km/s · AI trafiksiz serbest sürüş sunucusu, 60 Hz senkron.";
+        srv1.desc_en = "130 km/h · Free-roam server without AI traffic, 60 Hz sync.";
+        const std::string env_s1_host = read_env_str("TRMP_SERVER1_HOST");
+        srv1.host = !env_s1_host.empty() ? env_s1_host : "olivia.hidencloud.com";
+        srv1.port = read_env_port("TRMP_SERVER1_PORT", 24700);
+        srv1.queryable = true;
+        srv1.selectable = true;
+        srv1.online = !env_s1_host.empty();
+        srv1.has_live_response = !srv1.online;
+        srv1.ai_traffic = false;
+        srv1.speed_limit_kph = 130;
+        srv1.players_online = 0;
+        srv1.max_players = 128;
+        m_servers.push_back(srv1);
+
+        // 2. Server 2 — Trafik (roads.bin AI) — olivia.hidencloud.com:24699
         LobbyServerEntry eu1{};
         eu1.id = "eu1";
-        eu1.region_tag_tr = "AVRUPA · ETS 2";
-        eu1.region_tag_en = "EUROPE · ETS 2";
-        eu1.display_name = "TruckRoad Europe 1";
-        eu1.desc_tr = "Ana sunucu. Sunucu-otoriter roads.bin AI trafik, 130 km/s hız sınırı, 60 Hz.";
-        eu1.desc_en = "Main server. Server-authoritative roads.bin AI traffic, 130 km/h speed limit, 60 Hz.";
-        eu1.host = "olivia.hidencloud.com";
-        eu1.port = 24699;
+        eu1.region_tag_tr = "SUNUCU 2 · TRAFİK (ROADS.BIN AI)";
+        eu1.region_tag_en = "SERVER 2 · TRAFFIC (ROADS.BIN AI)";
+        eu1.display_name = "Server 2 — Trafik (roads.bin AI)";
+        eu1.desc_tr = "130 km/s · Sunucu-otoriter roads.bin AI trafik, 60 Hz senkron.";
+        eu1.desc_en = "130 km/h · Server-authoritative roads.bin AI traffic, 60 Hz sync.";
+        const std::string env_s2_host = read_env_str("TRMP_SERVER2_HOST");
+        eu1.host = !env_s2_host.empty() ? env_s2_host : "olivia.hidencloud.com";
+        eu1.port = read_env_port("TRMP_SERVER2_PORT", 24699);
         eu1.queryable = true;
         eu1.selectable = true;
         eu1.online = true; // Optimistic until first probe resolves so player is never locked out
         eu1.has_live_response = false;
+        eu1.ai_traffic = true;
+        eu1.speed_limit_kph = 130;
         eu1.players_online = 0;
         eu1.max_players = 128;
         m_servers.push_back(eu1);
 
+        // 3. Server 3 — Konvoy & Etkinlik
         LobbyServerEntry events{};
         events.id = "events";
-        events.region_tag_tr = "ETKİNLİK · ETS 2";
-        events.region_tag_en = "EVENTS · ETS 2";
-        events.display_name = "Konvoy & Etkinlik";
+        events.region_tag_tr = "SUNUCU 3 · ETKİNLİK";
+        events.region_tag_en = "SERVER 3 · EVENTS";
+        events.display_name = "Server 3 — Konvoy & Etkinlik";
         events.desc_tr = "Topluluk konvoyları ve özel etkinlikler.";
         events.desc_en = "Community convoys and special events.";
-        events.host = "";
-        events.port = 0;
-        events.queryable = false;
-        events.selectable = false; // Strictly non-clickable passive card
+        events.host = read_env_str("TRMP_SERVER3_HOST");
+        events.port = read_env_port("TRMP_SERVER3_PORT", 0);
+        events.queryable = (!events.host.empty() && events.port != 0);
+        events.selectable = events.queryable;
         events.online = false;
         events.has_live_response = true;
+        events.ai_traffic = false;
         events.players_online = 0;
         events.max_players = 128;
         m_servers.push_back(events);
 
-        if (include_local_dev_server) {
-            LobbyServerEntry local{};
-            local.id = "local";
-            local.region_tag_tr = "YEREL · GELİŞTİRİCİ";
-            local.region_tag_en = "LOCAL · DEVELOPER";
-            local.display_name = "Yerel Test";
-            local.desc_tr = "Yerel geliştirme ve test sunucusu (127.0.0.1:24699).";
-            local.desc_en = "Local development and test server (127.0.0.1:24699).";
-            local.host = "127.0.0.1";
-            local.port = 24699;
-            local.queryable = true;
-            local.selectable = true;
-            local.online = false;
-            local.has_live_response = false;
-            local.players_online = 0;
-            local.max_players = 128;
-            m_servers.push_back(local);
-        }
+        // 4. Yerel Test (127.0.0.1:24699) — ALWAYS probed by background 0x17 poller
+        // even with NO TRMP_LOCAL_SERVER / TRMP_DEV_MODE env vars!
+        // Automatically appears online & clickable whenever 127.0.0.1:24699 responds.
+        LobbyServerEntry local{};
+        local.id = "local";
+        local.region_tag_tr = "YEREL · GELİŞTİRİCİ";
+        local.region_tag_en = "LOCAL · DEVELOPER";
+        local.display_name = "Yerel Test";
+        local.desc_tr = "Yerel geliştirme ve test sunucusu (127.0.0.1:24699).";
+        local.desc_en = "Local development and test server (127.0.0.1:24699).";
+        local.host = "127.0.0.1";
+        local.port = 24699;
+        local.queryable = true;
+        local.selectable = true;
+        local.is_local_auto = true;
+        local.online = false;
+        local.has_live_response = true;
+        local.ai_traffic = true;
+        local.speed_limit_kph = 130;
+        local.players_online = 0;
+        local.max_players = 128;
+        m_servers.push_back(local);
 
-        m_selected_server_idx = 0;
+        // Default selection is Server 2 (olivia.hidencloud.com:24699)
+        m_selected_server_idx = 1;
         apply_saved_server_selection();
+    }
+
+    int find_server_index(const std::string& id) const {
+        for (size_t i = 0; i < m_servers.size(); ++i) {
+            if (m_servers[i].id == id) {
+                return static_cast<int>(i);
+            }
+            if ((id == "server2" || id == "eu1") && m_servers[i].id == "eu1") {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    /// True if server card `idx` should be rendered in ServerSelect.
+    /// - Regular cards (Server 1, Server 2, Server 3) are always visible.
+    /// - Yerel Test (127.0.0.1:24699) is automatically visible whenever it
+    ///   responds to 0x17/0x18 (`online == true`), OR when `TRMP_DEV_MODE=1` is set.
+    bool is_server_visible(size_t idx) const {
+        if (idx >= m_servers.size()) return false;
+        const auto& s = m_servers[idx];
+        if (s.is_local_auto) {
+            return s.online || m_dev_mode;
+        }
+        return true;
     }
 
     // ---- State Transitions ----
@@ -507,6 +708,7 @@ public:
         if (in_game && m_state != LobbyState::Dismissed) {
             m_state = LobbyState::Dismissed;
             m_exit_confirm_open = false;
+            m_connect_flow_state = ConnectFlowState::Idle;
         }
     }
 
@@ -547,6 +749,9 @@ public:
             return false;
         }
         m_exit_confirm_open = false;
+        if (m_connect_flow_state == ConnectFlowState::Connected) {
+            m_connect_flow_state = ConnectFlowState::Idle;
+        }
         m_state = (target == LobbyState::Dismissed) ? LobbyState::Welcome : target;
         return true;
     }
@@ -560,8 +765,7 @@ public:
         return true;
     }
 
-    /// Attempts to select server `idx` and dismiss the lobby.
-    /// Returns false (no state change) if `in_game` or server is passive/offline.
+    /// Direct synchronous selection helper (also used by legacy unit tests).
     bool select_server(size_t idx, bool in_game, std::string& out_host, uint16_t& out_port) {
         if (in_game || !can_select_server(idx)) {
             return false;
@@ -582,6 +786,9 @@ public:
     void sync_selected_server_by_target(const std::string& host, uint16_t port) {
         for (size_t i = 0; i < m_servers.size(); ++i) {
             if (m_servers[i].selectable && m_servers[i].host == host && m_servers[i].port == port) {
+                if (m_servers[i].is_local_auto && !m_servers[i].online && !m_dev_mode) {
+                    continue;
+                }
                 m_selected_server_idx = i;
                 m_saved_server_id = m_servers[i].id;
                 return;
@@ -627,6 +834,243 @@ public:
         s.online = false;
         s.players_online = 0;
         s.ping_ms = 0;
+    }
+
+    // ---- SharedMem v3 On-Click Ticket Auth, Ban Isolation & [F9] Switching ----
+
+    void attach_shared_session(TruckRoadSharedSession* shm, HANDLE req_event = nullptr) {
+        m_attached_shm = shm;
+        m_attached_event = req_event;
+    }
+
+    void set_network_callbacks(DisconnectCallback on_disconnect, ConnectCallback on_connect) {
+        m_on_disconnect = std::move(on_disconnect);
+        m_on_connect = std::move(on_connect);
+    }
+
+    /// Initiates non-blocking SharedMem v3 ticket request + UDP handshake for card `idx`.
+    bool begin_connect_server(size_t idx, bool in_game, uint64_t now_ms = 0, bool is_english = false) {
+        if (in_game || !can_select_server(idx)) {
+            return false;
+        }
+        m_selected_server_idx = idx;
+        return start_ticket_request(m_servers[idx].host, m_servers[idx].port,
+                                    idx, false, now_ms, is_english);
+    }
+
+    /// Initiates non-blocking SharedMem v3 ticket request + UDP handshake for custom `IP:Port`.
+    bool begin_connect_custom(const std::string& raw_host_port, bool in_game,
+                              uint64_t now_ms = 0, bool is_english = false) {
+        if (in_game) {
+            return false;
+        }
+        std::string host;
+        uint16_t port = 0;
+        if (!ParseHostPort(raw_host_port, host, port, 24699)) {
+            m_banner_kind = LobbyBannerKind::Error;
+            m_banner_text = is_english
+                ? "Invalid server address or port (example: 127.0.0.1:24699)."
+                : "Geçersiz sunucu adresi veya port (örnek: 127.0.0.1:24699).";
+            return false;
+        }
+        return start_ticket_request(host, port, kCustomServerIndex, true, now_ms, is_english);
+    }
+
+    void cancel_connect_flow() {
+        if (m_connect_flow_state == ConnectFlowState::Handshaking && m_on_disconnect) {
+            m_on_disconnect();
+        }
+        m_connect_flow_state = ConnectFlowState::Idle;
+        if (m_banner_kind == LobbyBannerKind::Progress) {
+            m_banner_kind = LobbyBannerKind::None;
+            m_banner_text.clear();
+        }
+    }
+
+    void report_handshake_outcome(BrokerHandshakeOutcome outcome, const std::string& detail = "") {
+        m_handshake_outcome = outcome;
+        if (!detail.empty()) {
+            m_handshake_detail = detail;
+        }
+    }
+
+    /// Non-blocking per-frame poll of the SharedMem v3 ticket broker and NetClient handshake.
+    void tick_connect_flow(uint64_t now_ms, bool is_english = false) {
+        if (m_connect_flow_state == ConnectFlowState::RequestingTicket) {
+            bool got_response = false;
+            uint32_t ticket_status = TRMP_TICKET_STATUS_PENDING;
+            std::string status_detail;
+            std::string fresh_ticket;
+
+            with_shared_session(false, [&](TruckRoadSharedSession* shm) {
+                MemoryBarrier();
+                if (shm->response_seq == m_expected_request_seq) {
+                    got_response = true;
+                    ticket_status = shm->ticket_status;
+                    status_detail.assign(shm->status_detail,
+                                         strnlen(shm->status_detail, sizeof(shm->status_detail)));
+                    fresh_ticket.assign(shm->session_ticket,
+                                        strnlen(shm->session_ticket, sizeof(shm->session_ticket)));
+                    if (shm->username[0] != '\0') {
+                        m_player_name.assign(shm->username,
+                                             strnlen(shm->username, sizeof(shm->username)));
+                    }
+                    if (shm->steam_id != 0) {
+                        m_steam_id = shm->steam_id;
+                    }
+                }
+            });
+
+            if (got_response) {
+                if (ticket_status == TRMP_TICKET_STATUS_OK) {
+                    m_last_approved_ticket = fresh_ticket;
+                    m_connect_flow_state = ConnectFlowState::Handshaking;
+                    m_flow_stage_start_ms = now_ms;
+                    m_handshake_outcome = BrokerHandshakeOutcome::Connecting;
+                    m_handshake_detail.clear();
+                    m_banner_kind = LobbyBannerKind::Progress;
+                    m_banner_text = is_english
+                        ? "Connecting to server..."
+                        : "Sunucuya bağlanılıyor...";
+                    if (m_on_connect) {
+                        m_on_connect(m_pending_host, m_pending_port,
+                                     m_player_name, m_steam_id, fresh_ticket);
+                    }
+                    return;
+                }
+
+                // Ticket request rejected (BANNED, SERVER_UNREACHABLE, AUTH_FAILED):
+                // Stay in Lobby, never exit game, never lock other cards!
+                m_connect_flow_state = ConnectFlowState::Idle;
+                if (m_state == LobbyState::Welcome) {
+                    m_state = LobbyState::ServerSelect;
+                }
+
+                if (ticket_status == TRMP_TICKET_STATUS_BANNED) {
+                    m_banner_kind = LobbyBannerKind::Banned;
+                    m_banner_text = !status_detail.empty()
+                        ? status_detail
+                        : (is_english ? "You are banned from this server."
+                                      : "Bu sunucudan yasaklandınız.");
+                    if (!m_pending_is_custom && m_pending_server_idx < m_servers.size()) {
+                        m_servers[m_pending_server_idx].banned_in_session = true;
+                        m_servers[m_pending_server_idx].ban_notice = m_banner_text;
+                    }
+                } else if (ticket_status == TRMP_TICKET_STATUS_SERVER_UNREACHABLE) {
+                    m_banner_kind = LobbyBannerKind::Error;
+                    m_banner_text = !status_detail.empty()
+                        ? status_detail
+                        : (is_english ? "Server unreachable (connection timed out)."
+                                      : "Sunucuya ulaşılamıyor (zaman aşımı).");
+                } else {
+                    m_banner_kind = LobbyBannerKind::Error;
+                    m_banner_text = !status_detail.empty()
+                        ? status_detail
+                        : (is_english ? "Server authentication failed."
+                                      : "Sunucu kimlik doğrulaması başarısız oldu.");
+                }
+                return;
+            }
+
+            if (now_ms >= m_flow_stage_start_ms &&
+                (now_ms - m_flow_stage_start_ms) >= kTicketTimeoutMs) {
+                m_connect_flow_state = ConnectFlowState::Idle;
+                if (m_state == LobbyState::Welcome) {
+                    m_state = LobbyState::ServerSelect;
+                }
+                m_banner_kind = LobbyBannerKind::Error;
+                m_banner_text = is_english
+                    ? "Server unreachable (authorization request timed out after 6s)."
+                    : "Sunucuya ulaşılamıyor (onay isteği 6 saniye içinde yanıt vermedi).";
+                return;
+            }
+            return;
+        }
+
+        if (m_connect_flow_state == ConnectFlowState::Handshaking) {
+            if (m_handshake_outcome == BrokerHandshakeOutcome::Accepted) {
+                if (m_pending_is_custom) {
+                    m_custom_host_port = m_pending_host + ":" + std::to_string(m_pending_port);
+                    m_saved_server_id = "custom";
+                } else if (m_pending_server_idx < m_servers.size()) {
+                    m_selected_server_idx = m_pending_server_idx;
+                    m_saved_server_id = m_servers[m_pending_server_idx].id;
+                    m_servers[m_pending_server_idx].banned_in_session = false;
+                    m_servers[m_pending_server_idx].ban_notice.clear();
+                }
+                m_active_connected_host = m_pending_host;
+                m_active_connected_port = m_pending_port;
+                m_has_active_session = true;
+                if (!m_prefs_path.empty()) {
+                    save_preferences(m_prefs_path);
+                }
+                m_banner_kind = LobbyBannerKind::None;
+                m_banner_text.clear();
+                m_connect_flow_state = ConnectFlowState::Connected;
+                m_state = LobbyState::Dismissed;
+                m_exit_confirm_open = false;
+                return;
+            }
+
+            if (m_handshake_outcome == BrokerHandshakeOutcome::RejectedBanned) {
+                if (m_on_disconnect) {
+                    ++m_disconnect_count;
+                    m_on_disconnect();
+                }
+                m_has_active_session = false;
+                m_connect_flow_state = ConnectFlowState::Idle;
+                if (m_state == LobbyState::Welcome) {
+                    m_state = LobbyState::ServerSelect;
+                }
+                m_banner_kind = LobbyBannerKind::Banned;
+                m_banner_text = !m_handshake_detail.empty()
+                    ? m_handshake_detail
+                    : (is_english ? "You are banned from this server."
+                                  : "Bu sunucudan yasaklandınız.");
+                if (!m_pending_is_custom && m_pending_server_idx < m_servers.size()) {
+                    m_servers[m_pending_server_idx].banned_in_session = true;
+                    m_servers[m_pending_server_idx].ban_notice = m_banner_text;
+                }
+                return;
+            }
+
+            if (m_handshake_outcome == BrokerHandshakeOutcome::RejectedAuth ||
+                m_handshake_outcome == BrokerHandshakeOutcome::Unreachable) {
+                if (m_on_disconnect) {
+                    ++m_disconnect_count;
+                    m_on_disconnect();
+                }
+                m_has_active_session = false;
+                m_connect_flow_state = ConnectFlowState::Idle;
+                if (m_state == LobbyState::Welcome) {
+                    m_state = LobbyState::ServerSelect;
+                }
+                m_banner_kind = LobbyBannerKind::Error;
+                m_banner_text = !m_handshake_detail.empty()
+                    ? m_handshake_detail
+                    : (is_english ? "Server rejected the connection."
+                                  : "Sunucu bağlantıyı reddetti.");
+                return;
+            }
+
+            if (now_ms >= m_flow_stage_start_ms &&
+                (now_ms - m_flow_stage_start_ms) >= kHandshakeTimeoutMs) {
+                if (m_on_disconnect) {
+                    ++m_disconnect_count;
+                    m_on_disconnect();
+                }
+                m_has_active_session = false;
+                m_connect_flow_state = ConnectFlowState::Idle;
+                if (m_state == LobbyState::Welcome) {
+                    m_state = LobbyState::ServerSelect;
+                }
+                m_banner_kind = LobbyBannerKind::Error;
+                m_banner_text = is_english
+                    ? "Server unreachable (UDP handshake timed out)."
+                    : "Sunucuya ulaşılamıyor (UDP bağlantı zaman aşımı).";
+                return;
+            }
+        }
     }
 
     // ---- Backgrounds & Preferences Persistence ----
@@ -696,6 +1140,9 @@ public:
                 } else if (key == "selected_server_id") {
                     m_saved_server_id = val;
                     loaded_any = true;
+                } else if (key == "custom_host_port" || key == "custom_server") {
+                    m_custom_host_port = val;
+                    loaded_any = true;
                 }
             } else {
                 if (!detail::SkipJsonValue(content, pos)) break;
@@ -720,13 +1167,16 @@ public:
         const std::string bg_id = (!m_backgrounds.empty() && m_active_bg_idx < m_backgrounds.size())
             ? m_backgrounds[m_active_bg_idx].id
             : m_saved_bg_id;
-        const std::string srv_id = (!m_servers.empty() && m_selected_server_idx < m_servers.size())
-            ? m_servers[m_selected_server_idx].id
-            : m_saved_server_id;
+        const std::string srv_id = (!m_saved_server_id.empty() && m_saved_server_id == "custom")
+            ? std::string("custom")
+            : ((!m_servers.empty() && m_selected_server_idx < m_servers.size())
+                ? m_servers[m_selected_server_idx].id
+                : m_saved_server_id);
 
         ofs << "{\n"
             << "  \"background_id\": \"" << detail::EscapeJsonString(bg_id) << "\",\n"
-            << "  \"selected_server_id\": \"" << detail::EscapeJsonString(srv_id) << "\"\n"
+            << "  \"selected_server_id\": \"" << detail::EscapeJsonString(srv_id) << "\",\n"
+            << "  \"custom_host_port\": \"" << detail::EscapeJsonString(m_custom_host_port) << "\"\n"
             << "}\n";
         return ofs.good();
     }
@@ -739,6 +1189,9 @@ public:
     const LobbyServerEntry& selected_server() const {
         return m_servers[m_selected_server_idx < m_servers.size() ? m_selected_server_idx : 0];
     }
+
+    const std::string& custom_host_port() const { return m_custom_host_port; }
+    void set_custom_host_port(const std::string& hp) { m_custom_host_port = hp; }
 
     const std::vector<BackgroundOption>& backgrounds() const { return m_backgrounds; }
     size_t active_background_index() const { return m_active_bg_idx; }
@@ -757,7 +1210,103 @@ public:
     bool is_exit_confirm_open() const { return m_exit_confirm_open; }
     void set_exit_confirm_open(bool open) { m_exit_confirm_open = open; }
 
+    ConnectFlowState connect_flow_state() const { return m_connect_flow_state; }
+    LobbyBannerKind banner_kind() const { return m_banner_kind; }
+    const std::string& banner_text() const { return m_banner_text; }
+    void clear_banner() {
+        m_banner_kind = LobbyBannerKind::None;
+        m_banner_text.clear();
+    }
+
+    uint32_t expected_request_seq() const { return m_expected_request_seq; }
+    const std::string& pending_host() const { return m_pending_host; }
+    uint16_t pending_port() const { return m_pending_port; }
+    bool pending_is_custom() const { return m_pending_is_custom; }
+    size_t pending_server_index() const { return m_pending_server_idx; }
+    uint32_t disconnect_count() const { return m_disconnect_count; }
+    const std::string& last_approved_ticket() const { return m_last_approved_ticket; }
+    const std::string& active_connected_host() const { return m_active_connected_host; }
+    uint16_t active_connected_port() const { return m_active_connected_port; }
+    bool has_active_session() const { return m_has_active_session; }
+
 private:
+    template <typename Fn>
+    bool with_shared_session(bool writable, Fn&& fn) {
+        if (m_attached_shm) {
+            if (m_attached_shm->magic == TRMP_MAGIC) {
+                fn(m_attached_shm);
+                return true;
+            }
+            return false;
+        }
+        const DWORD access = writable ? FILE_MAP_ALL_ACCESS : FILE_MAP_READ;
+        HANDLE hMap = OpenFileMappingW(access, FALSE, TRMP_SHARED_MEM_NAME);
+        if (!hMap) return false;
+        auto* shm = static_cast<TruckRoadSharedSession*>(
+            MapViewOfFile(hMap, access, 0, 0, sizeof(TruckRoadSharedSession)));
+        bool ok = false;
+        if (shm && shm->magic == TRMP_MAGIC) {
+            fn(shm);
+            ok = true;
+        }
+        if (shm) UnmapViewOfFile(shm);
+        CloseHandle(hMap);
+        return ok;
+    }
+
+    bool start_ticket_request(const std::string& host, uint16_t port,
+                              size_t srv_idx, bool is_custom,
+                              uint64_t now_ms, bool is_english) {
+        // Step 1: Cleanly disconnect any previous session before requesting a new ticket
+        ++m_disconnect_count;
+        m_has_active_session = false;
+        if (m_on_disconnect) {
+            m_on_disconnect();
+        }
+
+        // Step 2: Enter non-blocking RequestingTicket state
+        m_pending_host = host;
+        m_pending_port = port;
+        m_pending_server_idx = srv_idx;
+        m_pending_is_custom = is_custom;
+        m_connect_flow_state = ConnectFlowState::RequestingTicket;
+        m_flow_stage_start_ms = now_ms;
+        m_handshake_outcome = BrokerHandshakeOutcome::Connecting;
+        m_handshake_detail.clear();
+        m_banner_kind = LobbyBannerKind::Progress;
+        m_banner_text = is_english
+            ? "Requesting server authorization..."
+            : "Sunucudan onay alınıyor...";
+
+        // Step 3: Write target host/port to SharedMem v3, atomically increment request_seq,
+        // and signal Local\TruckRoadMP_TicketReqEvent.
+        bool wrote_shm = with_shared_session(true, [&](TruckRoadSharedSession* shm) {
+            std::memset(shm->requested_host, 0, sizeof(shm->requested_host));
+            std::strncpy(shm->requested_host, host.c_str(), sizeof(shm->requested_host) - 1);
+            shm->requested_port = port;
+            shm->ticket_status = TRMP_TICKET_STATUS_PENDING;
+            std::memset(shm->status_detail, 0, sizeof(shm->status_detail));
+            MemoryBarrier();
+            const LONG seq = InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shm->request_seq));
+            m_expected_request_seq = static_cast<uint32_t>(seq);
+        });
+
+        if (!wrote_shm) {
+            ++m_expected_request_seq;
+        }
+
+        if (m_attached_event) {
+            SetEvent(m_attached_event);
+        } else {
+            HANDLE hEv = OpenEventW(EVENT_MODIFY_STATE, FALSE, TRMP_TICKET_REQ_EVENT_NAME);
+            if (hEv) {
+                SetEvent(hEv);
+                CloseHandle(hEv);
+            }
+        }
+        return true;
+    }
+
     void apply_saved_background_selection() {
         if (m_saved_bg_id.empty()) return;
         for (size_t i = 0; i < m_backgrounds.size(); ++i) {
@@ -772,6 +1321,9 @@ private:
         if (m_saved_server_id.empty()) return;
         for (size_t i = 0; i < m_servers.size(); ++i) {
             if (m_servers[i].id == m_saved_server_id && m_servers[i].selectable) {
+                if (m_servers[i].is_local_auto && !m_servers[i].online && !m_dev_mode) {
+                    continue;
+                }
                 m_selected_server_idx = i;
                 return;
             }
@@ -780,8 +1332,9 @@ private:
 
     LobbyState m_state = LobbyState::Welcome;
     std::vector<LobbyServerEntry> m_servers;
-    size_t m_selected_server_idx = 0;
+    size_t m_selected_server_idx = 1;
     std::string m_saved_server_id;
+    std::string m_custom_host_port;
 
     std::vector<BackgroundOption> m_backgrounds;
     size_t m_active_bg_idx = 0;
@@ -792,6 +1345,28 @@ private:
     uint64_t m_steam_id = 0;
     bool m_dev_mode = false;
     bool m_exit_confirm_open = false;
+
+    // SharedMem v3 broker & non-blocking connect flow state
+    TruckRoadSharedSession* m_attached_shm = nullptr;
+    HANDLE m_attached_event = nullptr;
+    DisconnectCallback m_on_disconnect;
+    ConnectCallback m_on_connect;
+    ConnectFlowState m_connect_flow_state = ConnectFlowState::Idle;
+    LobbyBannerKind m_banner_kind = LobbyBannerKind::None;
+    std::string m_banner_text;
+    uint32_t m_expected_request_seq = 0;
+    uint64_t m_flow_stage_start_ms = 0;
+    std::string m_pending_host;
+    uint16_t m_pending_port = 0;
+    size_t m_pending_server_idx = 0;
+    bool m_pending_is_custom = false;
+    BrokerHandshakeOutcome m_handshake_outcome = BrokerHandshakeOutcome::Connecting;
+    std::string m_handshake_detail;
+    std::string m_last_approved_ticket;
+    std::string m_active_connected_host;
+    uint16_t m_active_connected_port = 0;
+    bool m_has_active_session = false;
+    uint32_t m_disconnect_count = 0;
 };
 
 // ============================================================================
@@ -884,7 +1459,9 @@ private:
     LobbyController m_ctrl;
     LobbyFonts m_fonts{};
     ID3D11Device* m_device = nullptr;
+    NetworkClient* m_active_net = nullptr;
     std::vector<LoadedBackgroundTexture> m_textures;
+    char m_custom_addr_buf[128] = {0};
 
     // Background toast when cycling wallpapers
     std::string m_bg_toast_text;

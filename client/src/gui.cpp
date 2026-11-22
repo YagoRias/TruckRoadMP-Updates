@@ -612,11 +612,7 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
     if (!m_streamer_mode) {
         m_lobby.render(net, telemetry, is_english());
         if (m_lobby.is_lobby_open(telemetry.in_game)) {
-            if (net.is_kicked() || net.is_banned()) {
-                render_connection_panel(net);
-            } else {
-                m_connection_panel_open = false;
-            }
+            m_connection_panel_open = false;
             return;
         }
     }

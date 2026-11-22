@@ -39,6 +39,17 @@ enum class ConnectionState {
     Banned      = 5   // Banned by an administrator
 };
 
+/// Handshake result state exposed to the in-game lobby so it knows the exact
+/// moment HandshakeAccepted arrives or if a server rejects the handshake.
+enum class HandshakeStatus : uint8_t {
+    Idle           = 0,
+    Connecting     = 1,
+    Connected      = 2,
+    RejectedBanned = 3,
+    RejectedAuth   = 4,
+    Unreachable    = 5
+};
+
 struct RemotePlayer {
     uint32_t id = 0;
     uint64_t steam_id = 0;
@@ -160,6 +171,12 @@ public:
 
     bool start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id = 76561198000000000ULL, const std::string& session_ticket = "");
     void stop();
+    /// Configures local player identity without initiating a UDP connection.
+    void set_player_identity(const std::string& player_name, uint64_t steam_id);
+    /// Cleanly disconnects any active/pending session and connects to a newly chosen server.
+    bool connect(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id, const std::string& session_ticket);
+    /// Cleanly shuts down any previous session and resets handshake state.
+    void disconnect_clean();
     /// Switches the target server cleanly. If already connected or connecting to
     /// the same host:port, keeps the existing session intact.
     bool switch_server(const std::string& host, uint16_t port);
@@ -180,6 +197,11 @@ public:
 
     // Connection state machine
     ConnectionState get_connection_state() const { return m_connection_state.load(); }
+    HandshakeStatus get_handshake_status() const { return m_handshake_status.load(); }
+    std::string get_handshake_detail() const {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        return m_handshake_detail;
+    }
     bool is_kicked() const { return m_connection_state.load() == ConnectionState::Kicked; }
     bool is_banned() const { return m_connection_state.load() == ConnectionState::Banned; }
     const std::string& get_kick_reason() const { return m_kick_reason; }
@@ -356,6 +378,8 @@ private:
     std::atomic<bool> m_reconnecting{false};
     std::atomic<uint32_t> m_reconnect_countdown_sec{0};
     std::atomic<ConnectionState> m_connection_state{ConnectionState::Disconnected};
+    std::atomic<HandshakeStatus> m_handshake_status{HandshakeStatus::Idle};
+    std::string m_handshake_detail;
     std::atomic<uint32_t> m_reconnect_attempt{0};
     std::atomic<uint32_t> m_ban_duration_sec{0};
     std::string m_kick_reason;

@@ -33,6 +33,8 @@ namespace {
 /// CLI test session runs alongside a background launcher logged into another
 /// account.
 bool refresh_session_from_shared_memory(uint64_t expected_steam_id,
+                                        const std::string& target_host,
+                                        uint16_t target_port,
                                         std::string& user,
                                         std::string& ticket) {
     HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
@@ -45,10 +47,16 @@ bool refresh_session_from_shared_memory(uint64_t expected_steam_id,
         const bool steam_matches =
             (expected_steam_id == 0 || session->steam_id == 0 ||
              session->steam_id == expected_steam_id);
+        const bool target_matches =
+            (target_host.empty() || session->server_host[0] == '\0' ||
+             (target_host == session->server_host &&
+              (target_port == 0 || session->server_port == 0 || target_port == session->server_port)));
         if (steam_matches) {
-            if (session->username[0] != '\0') user = session->username;
-            if (session->session_ticket[0] != '\0') {
-                ticket = session->session_ticket;
+            if (session->username[0] != '\0') {
+                user.assign(session->username, strnlen(session->username, sizeof(session->username)));
+            }
+            if (target_matches && session->session_ticket[0] != '\0') {
+                ticket.assign(session->session_ticket, strnlen(session->session_ticket, sizeof(session->session_ticket)));
                 ok = true;
             }
         }
@@ -182,10 +190,12 @@ bool NetworkClient::start(const std::string& host, uint16_t port, const std::str
     m_reconnect_attempt.store(0);
     m_reconnect_countdown_sec.store(5);
     m_connection_state.store(ConnectionState::Connecting);
+    m_handshake_status.store(HandshakeStatus::Connecting);
     m_has_session_token.store(false);
     m_waiting_for_fresh_ticket.store(false);
     {
         std::lock_guard<std::mutex> lock(m_auth_mutex);
+        m_handshake_detail.clear();
         m_last_sent_ticket.clear();
         m_rejected_ticket.clear();
     }
@@ -233,6 +243,80 @@ void NetworkClient::stop() {
 
     m_connected.store(false);
     WorldEventsManager::get().on_disconnect();
+}
+
+void NetworkClient::set_player_identity(const std::string& player_name, uint64_t steam_id) {
+    {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        if (!player_name.empty()) {
+            m_player_name = player_name;
+        }
+        if (steam_id != 0) {
+            m_steam_id = steam_id;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        if (!player_name.empty()) {
+            m_player_name = player_name;
+        }
+    }
+}
+
+void NetworkClient::disconnect_clean() {
+    stop();
+
+    std::vector<uint32_t> player_ids;
+    {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        for (const auto& kv : m_players) {
+            player_ids.push_back(kv.first);
+        }
+        m_players.clear();
+        m_player_histories.clear();
+        m_known_player_names.clear();
+    }
+    for (uint32_t pid : player_ids) {
+        RemoteVehicleManager::get().despawn_vehicle(pid);
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_ai_mutex);
+        m_ai_vehicles.clear();
+    }
+    AiTrafficSyncPacket empty_ai{};
+    empty_ai.magic = MAGIC_HEADER;
+    empty_ai.packet_type = static_cast<uint8_t>(PacketType::AiTrafficSync);
+    empty_ai.count = 0;
+    RemoteVehicleManager::get().update_ai_traffic_batch(empty_ai);
+
+    m_connected.store(false);
+    m_reconnecting.store(false);
+    m_reconnect_attempt.store(0);
+    m_reconnect_countdown_sec.store(0);
+    m_connection_state.store(ConnectionState::Disconnected);
+    m_handshake_status.store(HandshakeStatus::Idle);
+    m_has_session_token.store(false);
+    m_waiting_for_fresh_ticket.store(false);
+    m_handshake_requested.store(false);
+    {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        m_handshake_detail.clear();
+        m_last_sent_ticket.clear();
+        m_rejected_ticket.clear();
+        m_ban_reason.clear();
+        m_kick_reason.clear();
+    }
+}
+
+bool NetworkClient::connect(const std::string& host, uint16_t port, const std::string& player_name,
+                            uint64_t steam_id, const std::string& session_ticket) {
+    if (host.empty() || port == 0) {
+        return false;
+    }
+    disconnect_clean();
+    const std::string effective_name = !player_name.empty() ? player_name : "Trucker_01";
+    const uint64_t effective_sid = (steam_id != 0) ? steam_id : m_steam_id;
+    return start(host, port, effective_name, effective_sid, session_ticket);
 }
 
 bool NetworkClient::switch_server(const std::string& host, uint16_t port) {
@@ -295,7 +379,7 @@ bool NetworkClient::send_handshake() {
         std::lock_guard<std::mutex> lock(m_auth_mutex);
         std::string user = m_player_name;
         std::string shm_ticket = m_session_ticket;
-        if (refresh_session_from_shared_memory(m_steam_id, user, shm_ticket)) {
+        if (refresh_session_from_shared_memory(m_steam_id, m_host, m_port, user, shm_ticket)) {
             m_player_name = user;
             m_session_ticket = shm_ticket;
         }
@@ -680,6 +764,7 @@ void NetworkClient::network_thread_func() {
                         {
                             std::lock_guard<std::mutex> lock(m_auth_mutex);
                             m_rejected_ticket.clear();
+                            m_handshake_detail.clear();
                         }
                         m_waiting_for_fresh_ticket.store(false);
                         m_connected.store(true);
@@ -687,6 +772,7 @@ void NetworkClient::network_thread_func() {
                         m_reconnect_countdown_sec.store(0);
                         m_reconnect_attempt.store(0);
                         m_connection_state.store(ConnectionState::Connected);
+                        m_handshake_status.store(HandshakeStatus::Connected);
                         m_last_pong_time = std::chrono::steady_clock::now();
                         // Restart the periodic sync cadence with the new tick
                         // rate (the first packet goes out immediately).
@@ -703,6 +789,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 1) {
                         std::string err = "[HATA] Sürüm Uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz (OUTDATED_CLIENT). Lütfen en son sürüme güncelleyin!";
                         m_last_disconnect_reason = "Surum Uyusmazligi (Client Outdated)";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Sürüm uyuşmazlığı: İstemci sürümünüz sunucu ile uyumsuz.";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
@@ -711,6 +802,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 2) {
                         std::string err = "[HATA] Sunucu Dolu: Sunucudaki maksimum oyuncu kapasitesine ulaşıldı.";
                         m_last_disconnect_reason = "Sunucu Dolu (Server Full)";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Sunucu dolu: Maksimum oyuncu kapasitesine ulaşıldı.";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
@@ -719,6 +815,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 3) {
                         std::string err = "[HATA] Sunucudan Yasaklandınız: Hesabınız bu sunucudan yasaklanmıştır (BANNED).";
                         m_last_disconnect_reason = "Sunucudan Yasaklandiniz (Banned)";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Bu sunucudan yasaklandınız (BANNED).";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedBanned);
                         m_connected.store(false);
                         m_reconnecting.store(false); // Do not auto-reconnect if banned
                         m_connection_state.store(ConnectionState::Banned);
@@ -728,6 +829,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 4) {
                         std::string err = "[HATA] Geçersiz Sürücü Adı: İsim uzunluğu 3-30 karakter arasında olmalıdır.";
                         m_last_disconnect_reason = "Gecersiz Surucu Adi";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Geçersiz sürücü adı (3-30 karakter olmalıdır).";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
@@ -739,7 +845,9 @@ void NetworkClient::network_thread_func() {
                         {
                             std::lock_guard<std::mutex> lock(m_auth_mutex);
                             m_rejected_ticket = m_last_sent_ticket;
+                            m_handshake_detail = "Geçersiz veya süresi dolmuş oturum bileti (InvalidTicket).";
                         }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         bool has_shm = request_ticket_refresh_in_shared_memory(m_steam_id);
                         m_waiting_for_fresh_ticket.store(has_shm);
                         m_connected.store(false);
@@ -751,6 +859,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 6) {
                         std::string err = "[GÜVENLİK ENGELİ] Steam ID uyuşmazlığı tespit edildi! (SteamMismatch)";
                         m_last_disconnect_reason = "Steam ID Uyusmazligi";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Steam ID uyuşmazlığı tespit edildi (SteamMismatch).";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
@@ -759,6 +872,11 @@ void NetworkClient::network_thread_func() {
                     } else if (resp->status == 7) {
                         std::string err = "[GÜVENLİK ENGELİ] Hesap ele geçirme engellendi! Bu kullanıcı adı başka bir Steam hesabına aittir. (AccountHijackBlocked)";
                         m_last_disconnect_reason = "Hesap Ele Gecirme Engeli";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Hesap ele geçirme engellendi (AccountHijackBlocked).";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(false);
                         m_connection_state.store(ConnectionState::Disconnected);
@@ -767,6 +885,11 @@ void NetworkClient::network_thread_func() {
                     } else {
                         std::string err = "[HATA] Sunucu bağlantısı reddedildi! Kod: " + std::to_string(resp->status);
                         m_last_disconnect_reason = "Sunucu Baglantisi Reddedildi (" + std::to_string(resp->status) + ")";
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Sunucu bağlantıyı reddetti (Kod: " + std::to_string(resp->status) + ").";
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedAuth);
                         m_connected.store(false);
                         m_reconnecting.store(true);
                         m_reconnect_countdown_sec.store(5);
@@ -1086,6 +1209,11 @@ void NetworkClient::network_thread_func() {
                     } else if (notice->notice_type == static_cast<uint8_t>(ServerNoticeType::Ban)) {
                         m_ban_reason = reason.empty() ? std::string("Belirtilmedi") : reason;
                         m_ban_duration_sec.store(notice->duration_seconds);
+                        {
+                            std::lock_guard<std::mutex> lock(m_auth_mutex);
+                            m_handshake_detail = "Yasaklandınız: " + m_ban_reason;
+                        }
+                        m_handshake_status.store(HandshakeStatus::RejectedBanned);
                         m_connection_state.store(ConnectionState::Banned);
                         m_connected.store(false);
                         m_reconnecting.store(false);
@@ -1172,7 +1300,7 @@ void NetworkClient::network_thread_func() {
                             std::lock_guard<std::mutex> lock(m_auth_mutex);
                             user_probe = m_player_name;
                             ticket_probe = m_session_ticket;
-                            if (refresh_session_from_shared_memory(m_steam_id, user_probe, ticket_probe) &&
+                            if (refresh_session_from_shared_memory(m_steam_id, m_host, m_port, user_probe, ticket_probe) &&
                                 !ticket_probe.empty() && ticket_probe != m_rejected_ticket) {
                                 m_player_name = user_probe;
                                 m_session_ticket = ticket_probe;
