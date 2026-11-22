@@ -1,93 +1,28 @@
-// TruckRoadMP Live Map — Strict Dirty-Flag Canvas 2D Engine
-// ZERO continuous requestAnimationFrame loop! Draws ONLY on data update, user input, resize, or tab activation.
+// TruckRoadMP Live Map — Real Calibrated ETS 2 Dark-Carbon Map + Strict Dirty-Flag Canvas 2D Engine
+// ZERO continuous requestAnimationFrame loop! Draws ONLY on asset load, data update, user input, resize, or tab activation.
 (function () {
-  // ETS2 approximate world coordinate bounds (X = West->East, Z = North->South)
-  const WORLD_MIN_X = -68000;
-  const WORLD_MAX_X = 62000;
-  const WORLD_MIN_Z = -74000;
-  const WORLD_MAX_Z = 56000;
+  const MAP_IMAGE_URL = 'assets/map/europe_base.webp';
+  const MAP_META_URL = 'assets/map/europe_map_meta.json';
 
-  // Simplified dark European landmass polygons in ETS2 world coords [x, z]
-  const LANDMASS_POLYGONS = [
-    // Mainland Europe (Iberia -> France -> Benelux -> Germany -> Poland -> Balkans -> Turkey -> Italy -> Alps)
-    [
-      [-58000, 42000], [-60000, 26000], [-48000, 18000], [-42000, 14000], [-38000, 2000],
-      [-32000, -4000], [-22000, -10000], [-14000, -15000], [-6000, -21000], [2000, -24000],
-      [14000, -24000], [26000, -28000], [36000, -34000], [45000, -36000], [54000, -22000],
-      [56000, 4000], [52000, 24000], [47000, 32000], [36000, 34000], [28000, 28000],
-      [22000, 36000], [16000, 22000], [10000, 14000], [14000, 26000], [18000, 38000],
-      [11000, 44000], [4000, 32000], [-2000, 20000], [-10000, 20000], [-22000, 26000],
-      [-34000, 32000], [-42000, 44000], [-52000, 46000]
-    ],
-    // Great Britain
-    [
-      [-40000, -10000], [-36000, -20000], [-32000, -34000], [-25000, -36000],
-      [-22000, -24000], [-21000, -13000], [-26000, -9000], [-34000, -8000]
-    ],
-    // Scandinavia (Norway / Sweden / Finland)
-    [
-      [-6000, -34000], [-2000, -48000], [8000, -64000], [22000, -69000],
-      [34000, -64000], [38000, -48000], [30000, -36000], [22000, -38000],
-      [17000, -48000], [12000, -36000], [4000, -32000]
-    ],
-    // Denmark
-    [
-      [-5000, -24000], [-3000, -32000], [3000, -31000], [2000, -24000]
-    ]
-  ];
+  const DEFAULT_BOUNDS = {
+    minX: -76000,
+    maxX: 84000,
+    minZ: -74000,
+    maxZ: 86000,
+    width: 4096,
+    height: 4096
+  };
 
-  // Major ETS2 Cities in world coordinates
-  const CITIES = [
-    { name: 'Calais', x: -24500, z: -7200, major: true },
-    { name: 'Duisburg', x: -13600, z: -8400, major: true },
-    { name: 'Rotterdam', x: -18800, z: -10200, major: true },
-    { name: 'Amsterdam', x: -17500, z: -12400, major: true },
-    { name: 'Brussels', x: -19500, z: -6800, major: false },
-    { name: 'London', x: -28500, z: -11800, major: true },
-    { name: 'Paris', x: -24200, z: 1200, major: true },
-    { name: 'Lyon', x: -16500, z: 11200, major: false },
-    { name: 'Hamburg', x: -4500, z: -17600, major: true },
-    { name: 'Berlin', x: 5200, z: -13500, major: true },
-    { name: 'Frankfurt', x: -8200, z: -3200, major: false },
-    { name: 'Munich', x: -2100, z: 4200, major: true },
-    { name: 'Zurich', x: -9400, z: 7200, major: false },
-    { name: 'Milan', x: -6800, z: 15200, major: true },
-    { name: 'Rome', x: 3800, z: 27800, major: true },
-    { name: 'Prague', x: 7400, z: -3400, major: true },
-    { name: 'Vienna', x: 12600, z: 3600, major: true },
-    { name: 'Warsaw', x: 24500, z: -13200, major: true },
-    { name: 'Gdansk', x: 20500, z: -21400, major: false },
-    { name: 'Budapest', x: 19200, z: 6800, major: true },
-    { name: 'Belgrade', x: 24800, z: 14800, major: false },
-    { name: 'Sofia', x: 32400, z: 20800, major: false },
-    { name: 'Istanbul', x: 44600, z: 26800, major: true },
-    { name: 'Copenhagen', x: 3400, z: -26800, major: true },
-    { name: 'Oslo', x: 400, z: -41200, major: true },
-    { name: 'Stockholm', x: 14600, z: -41800, major: true },
-    { name: 'Madrid', x: -47500, z: 29500, major: true },
-    { name: 'Barcelona', x: -32200, z: 25600, major: false }
-  ];
+  const DEFAULT_CAM_X = -4000;
+  const DEFAULT_CAM_Z = -2000;
+  const DEFAULT_ZOOM = 1.15;
+  const MIN_ZOOM = 0.55;
+  const MAX_ZOOM = 28.0;
 
-  // Key highway corridors connecting major ETS2 cities
-  const CORRIDORS = [
-    ['London', 'Calais'], ['Calais', 'Brussels'], ['Brussels', 'Duisburg'],
-    ['Calais', 'Duisburg'], ['Rotterdam', 'Duisburg'], ['Amsterdam', 'Rotterdam'],
-    ['Duisburg', 'Hamburg'], ['Duisburg', 'Frankfurt'], ['Hamburg', 'Berlin'],
-    ['Hamburg', 'Copenhagen'], ['Copenhagen', 'Oslo'], ['Copenhagen', 'Stockholm'],
-    ['Oslo', 'Stockholm'], ['Berlin', 'Warsaw'], ['Berlin', 'Prague'],
-    ['Warsaw', 'Gdansk'], ['Prague', 'Vienna'], ['Frankfurt', 'Munich'],
-    ['Munich', 'Vienna'], ['Munich', 'Milan'], ['Zurich', 'Milan'],
-    ['Milan', 'Rome'], ['Calais', 'Paris'], ['Paris', 'Lyon'],
-    ['Lyon', 'Milan'], ['Lyon', 'Barcelona'], ['Barcelona', 'Madrid'],
-    ['Vienna', 'Budapest'], ['Budapest', 'Belgrade'], ['Belgrade', 'Sofia'],
-    ['Sofia', 'Istanbul']
-  ];
-
-  const cityByName = {};
-  CITIES.forEach((c) => { cityByName[c.name] = c; });
-
-  function makeEmptySnapshot() {
+  function makeEmptySnapshot(defaultHost = '', defaultPort = 24699) {
     return {
+      host: defaultHost,
+      port: defaultPort,
       online: false,
       pingMs: 0,
       players_online: 0,
@@ -98,6 +33,16 @@
       players: [],
       events: []
     };
+  }
+
+  function isLoopbackHost(host) {
+    const h = String(host || '').trim().toLowerCase();
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+  }
+
+  function isLocalProbePort(port) {
+    const p = Number(port);
+    return p === 24699 || p === 7777;
   }
 
   function parseHostPort(input, defaultPort = 24699) {
@@ -134,6 +79,18 @@
     };
   }
 
+  const assets = {
+    img: null,
+    imgLoaded: false,
+    imgLoading: false,
+    metaLoaded: false,
+    metaLoading: false,
+    bounds: Object.assign({}, DEFAULT_BOUNDS),
+    cities: [],
+    countries: [],
+    ncz: []
+  };
+
   const state = {
     canvas: null,
     ctx: null,
@@ -152,10 +109,10 @@
     dragStartY: 0,
     camStartX: 0,
     camStartZ: 0,
-    // Camera in ETS2 world coordinates
-    camX: -2000,
-    camZ: -4000,
-    zoom: 1.0,
+    // Camera in exact ETS2 world coordinates (X = West->East, Z = North->South)
+    camX: DEFAULT_CAM_X,
+    camZ: DEFAULT_CAM_Z,
+    zoom: DEFAULT_ZOOM,
     layers: {
       players: true,
       events: true,
@@ -164,12 +121,63 @@
       ncz: true
     },
     snapshots: {
-      europe1: makeEmptySnapshot(),
-      local: makeEmptySnapshot(),
-      custom: makeEmptySnapshot()
+      europe1: makeEmptySnapshot('olivia.hidencloud.com', 24699),
+      local: makeEmptySnapshot('127.0.0.1', 24699),
+      custom: makeEmptySnapshot('', 24699)
     },
     directory: makeEmptySnapshot()
   };
+
+  function loadMapAssetsOnce() {
+    if (!assets.imgLoading && !assets.imgLoaded) {
+      assets.imgLoading = true;
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        assets.img = img;
+        assets.imgLoaded = true;
+        assets.imgLoading = false;
+        if (state.active && !state.suspended) {
+          drawMap();
+        }
+      };
+      img.onerror = () => {
+        assets.imgLoading = false;
+      };
+      img.src = MAP_IMAGE_URL;
+    }
+
+    if (!assets.metaLoading && !assets.metaLoaded) {
+      assets.metaLoading = true;
+      fetch(MAP_META_URL)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((meta) => {
+          assets.metaLoading = false;
+          if (!meta || typeof meta !== 'object') return;
+          if (meta.bounds && typeof meta.bounds === 'object') {
+            assets.bounds = {
+              minX: Number(meta.bounds.minX ?? DEFAULT_BOUNDS.minX),
+              maxX: Number(meta.bounds.maxX ?? DEFAULT_BOUNDS.maxX),
+              minZ: Number(meta.bounds.minZ ?? DEFAULT_BOUNDS.minZ),
+              maxZ: Number(meta.bounds.maxZ ?? DEFAULT_BOUNDS.maxZ),
+              width: Number(meta.bounds.width ?? DEFAULT_BOUNDS.width),
+              height: Number(meta.bounds.height ?? DEFAULT_BOUNDS.height)
+            };
+          }
+          assets.cities = Array.isArray(meta.cities) ? meta.cities : [];
+          assets.countries = Array.isArray(meta.countries) ? meta.countries : [];
+          assets.ncz = Array.isArray(meta.ncz) ? meta.ncz : [];
+          assets.metaLoaded = true;
+          if (state.active && !state.suspended) {
+            renderSidebarList();
+            drawMap();
+          }
+        })
+        .catch(() => {
+          assets.metaLoading = false;
+        });
+    }
+  }
 
   function getActiveDirectory() {
     if (state.serverKey === 'local') return state.snapshots.local;
@@ -178,9 +186,29 @@
     return makeEmptySnapshot();
   }
 
+  // Exact linear ETS 2 world (X, Z) -> calibrated map image pixel (px, py)
+  function worldToImagePixel(wx, wz) {
+    const b = assets.bounds;
+    const u = (wx - b.minX) / (b.maxX - b.minX);
+    const v = (wz - b.minZ) / (b.maxZ - b.minZ);
+    return {
+      u,
+      v,
+      px: u * b.width,
+      py: v * b.height
+    };
+  }
+
+  function getViewScale(width, height) {
+    const b = assets.bounds;
+    const spanX = b.maxX - b.minX;
+    const spanZ = b.maxZ - b.minZ;
+    const baseScale = Math.min(width / spanX, height / spanZ) * 1.12;
+    return baseScale * state.zoom;
+  }
+
   function worldToScreen(wx, wz, width, height) {
-    const baseScale = Math.min(width / (WORLD_MAX_X - WORLD_MIN_X), height / (WORLD_MAX_Z - WORLD_MIN_Z)) * 1.15;
-    const s = baseScale * state.zoom;
+    const s = getViewScale(width, height);
     return {
       x: width * 0.5 + (wx - state.camX) * s,
       y: height * 0.5 + (wz - state.camZ) * s,
@@ -189,12 +217,19 @@
   }
 
   function screenToWorld(sx, sy, width, height) {
-    const baseScale = Math.min(width / (WORLD_MAX_X - WORLD_MIN_X), height / (WORLD_MAX_Z - WORLD_MIN_Z)) * 1.15;
-    const s = baseScale * state.zoom;
+    const s = getViewScale(width, height);
     return {
       x: state.camX + (sx - width * 0.5) / s,
       z: state.camZ + (sy - height * 0.5) / s
     };
+  }
+
+  function clampCamera() {
+    const b = assets.bounds;
+    const padX = (b.maxX - b.minX) * 0.15;
+    const padZ = (b.maxZ - b.minZ) * 0.15;
+    state.camX = Math.max(b.minX - padX, Math.min(b.maxX + padX, state.camX));
+    state.camZ = Math.max(b.minZ - padZ, Math.min(b.maxZ + padZ, state.camZ));
   }
 
   function getActivePlayers() {
@@ -250,6 +285,20 @@
     }
   }
 
+  function boxesOverlap(a, b) {
+    return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+  }
+
+  function drawStrokedText(ctx, text, x, y, fill, stroke, lineWidth) {
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+  }
+
   function drawMap() {
     if (!state.active || state.suspended || !state.canvas || !state.ctx) return;
 
@@ -270,134 +319,223 @@
     ctx.scale(dpr, dpr);
     const W = rect.width;
     const H = rect.height;
+    const b = assets.bounds;
 
-    // 1. Dark Sea Background + Subtle Coordinate Grid
-    ctx.fillStyle = '#0D1218';
+    // 1. Deep Obsidian Sea Background
+    ctx.fillStyle = '#0A1118';
     ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
-    ctx.lineWidth = 1;
-    const gridStep = 10000;
-    for (let gx = -60000; gx <= 60000; gx += gridStep) {
-      const p = worldToScreen(gx, 0, W, H);
-      if (p.x >= 0 && p.x <= W) {
-        ctx.beginPath();
-        ctx.moveTo(p.x, 0);
-        ctx.lineTo(p.x, H);
-        ctx.stroke();
+    // 2. Calibrated Real ETS 2 Base Map Image (exact linear bounds alignment)
+    if (assets.imgLoaded && assets.img) {
+      const tl = worldToScreen(b.minX, b.minZ, W, H);
+      const br = worldToScreen(b.maxX, b.maxZ, W, H);
+      const drawW = br.x - tl.x;
+      const drawH = br.y - tl.y;
+
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (!state.layers.roads) {
+        ctx.globalAlpha = 0.32;
+      }
+      ctx.drawImage(assets.img, tl.x, tl.y, drawW, drawH);
+      ctx.restore();
+    } else {
+      // Subtle marine grid fallback only while WebP is decoding on first open
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.lineWidth = 1;
+      for (let gx = -70000; gx <= 80000; gx += 10000) {
+        const p = worldToScreen(gx, 0, W, H);
+        if (p.x >= 0 && p.x <= W) {
+          ctx.beginPath();
+          ctx.moveTo(p.x, 0);
+          ctx.lineTo(p.x, H);
+          ctx.stroke();
+        }
+      }
+      for (let gz = -70000; gz <= 80000; gz += 10000) {
+        const p = worldToScreen(0, gz, W, H);
+        if (p.y >= 0 && p.y <= H) {
+          ctx.beginPath();
+          ctx.moveTo(0, p.y);
+          ctx.lineTo(W, p.y);
+          ctx.stroke();
+        }
       }
     }
-    for (let gz = -70000; gz <= 50000; gz += gridStep) {
-      const p = worldToScreen(0, gz, W, H);
-      if (p.y >= 0 && p.y <= H) {
+
+    // 3. Optional NCZ Safe-Zone Markers (visible at medium/close zoom when NCZ layer is checked)
+    if (state.layers.ncz && assets.ncz.length > 0 && state.zoom >= 2.2) {
+      const s = getViewScale(W, H);
+      const alpha = Math.min(1.0, (state.zoom - 2.0) / 2.2);
+      ctx.save();
+      for (let i = 0; i < assets.ncz.length; i++) {
+        const z = assets.ncz[i];
+        const p = worldToScreen(z[0], z[1], W, H);
+        if (p.x < -24 || p.x > W + 24 || p.y < -24 || p.y > H + 24) continue;
+        const rad = Math.max(3.2, Math.min(28, (Number(z[2]) || 65) * s));
+        const isService = z[3] === 1;
+        ctx.fillStyle = isService
+          ? `rgba(56, 189, 248, ${(0.14 * alpha).toFixed(3)})`
+          : `rgba(16, 185, 129, ${(0.12 * alpha).toFixed(3)})`;
+        ctx.strokeStyle = isService
+          ? `rgba(56, 189, 248, ${(0.52 * alpha).toFixed(3)})`
+          : `rgba(16, 185, 129, ${(0.45 * alpha).toFixed(3)})`;
+        ctx.lineWidth = state.zoom >= 6 ? 1.25 : 0.9;
         ctx.beginPath();
-        ctx.moveTo(0, p.y);
-        ctx.lineTo(W, p.y);
-        ctx.stroke();
-      }
-    }
-
-    // 2. Dark European Continent Silhouettes
-    ctx.fillStyle = '#151B24';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.lineWidth = 1.25;
-    LANDMASS_POLYGONS.forEach((poly) => {
-      ctx.beginPath();
-      poly.forEach(([wx, wz], idx) => {
-        const pt = worldToScreen(wx, wz, W, H);
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    });
-
-    // 3. Highway Corridors
-    if (state.layers.roads) {
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.17)';
-      ctx.lineWidth = Math.max(1.2, Math.min(2.6, 1.3 * Math.sqrt(state.zoom)));
-      ctx.beginPath();
-      CORRIDORS.forEach(([a, b]) => {
-        const ca = cityByName[a];
-        const cb = cityByName[b];
-        if (!ca || !cb) return;
-        const pa = worldToScreen(ca.x, ca.z, W, H);
-        const pb = worldToScreen(cb.x, cb.z, W, H);
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-      });
-      ctx.stroke();
-    }
-
-    // 4. Cities
-    if (state.layers.cities) {
-      ctx.font = '600 10.5px "Inter", "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      CITIES.forEach((c) => {
-        if (!c.major && state.zoom < 1.35) return;
-        const p = worldToScreen(c.x, c.z, W, H);
-        if (p.x < -30 || p.x > W + 30 || p.y < -20 || p.y > H + 20) return;
-
-        ctx.fillStyle = c.major ? 'rgba(248, 250, 252, 0.55)' : 'rgba(148, 163, 184, 0.45)';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, c.major ? 2.6 : 2.0, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
         ctx.fill();
-
-        ctx.fillStyle = c.major ? 'rgba(226, 232, 240, 0.72)' : 'rgba(148, 163, 184, 0.55)';
-        ctx.fillText(c.name, p.x, p.y - 6);
-      });
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    // 5. Road Events (Warning Triangles)
+    // 4. Country Names (Far -> Medium Zoom Watermarks)
+    if (state.layers.cities && assets.countries.length > 0 && state.zoom < 3.4) {
+      const countryAlpha = state.zoom <= 1.6 ? 0.34 : Math.max(0, 0.34 * (1 - (state.zoom - 1.6) / 1.8));
+      if (countryAlpha > 0.02) {
+        ctx.save();
+        ctx.font = '700 10.5px "Inter", "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = `rgba(148, 163, 184, ${countryAlpha.toFixed(3)})`;
+        for (let i = 0; i < assets.countries.length; i++) {
+          const co = assets.countries[i];
+          const p = worldToScreen(co.x, co.z, W, H);
+          if (p.x < -60 || p.x > W + 60 || p.y < -20 || p.y > H + 20) continue;
+          ctx.fillText(String(co.name || '').toUpperCase(), p.x, p.y);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 5. Real ETS 2 Cities with LOD Filtering + Collision Avoidance
+    if (state.layers.cities && assets.cities.length > 0) {
+      const placedBoxes = [];
+      const zoom = state.zoom;
+      const padX = zoom >= 4.5 ? 5 : 8;
+      const padY = zoom >= 4.5 ? 3 : 5;
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+
+      for (let i = 0; i < assets.cities.length; i++) {
+        const c = assets.cities[i];
+        const isHub = Boolean(c.hub);
+        const pop = Number(c.pop) || 0;
+
+        // LOD filter:
+        // Far (< 1.8): top continental hubs only
+        // Medium (1.8 .. 4.5): hubs + major cities (pop >= 150k)
+        // Close (>= 4.5): all nearby ETS 2 cities
+        if (zoom < 1.8 && !isHub) continue;
+        if (zoom >= 1.8 && zoom < 4.5 && !isHub && pop < 150000) continue;
+
+        const p = worldToScreen(c.x, c.z, W, H);
+        if (p.x < -40 || p.x > W + 40 || p.y < -24 || p.y > H + 24) continue;
+
+        const fontSize = isHub ? (zoom >= 4 ? 12 : 11) : (zoom >= 6 ? 11 : 10);
+        const fontWeight = isHub ? '700' : '600';
+        ctx.font = `${fontWeight} ${fontSize}px "Inter", "Segoe UI", sans-serif`;
+
+        const textW = ctx.measureText(c.name).width;
+        const box = {
+          x1: p.x - textW * 0.5 - padX,
+          y1: p.y - fontSize - 7 - padY,
+          x2: p.x + textW * 0.5 + padX,
+          y2: p.y - 3 + padY
+        };
+
+        let collides = false;
+        for (let j = 0; j < placedBoxes.length; j++) {
+          if (boxesOverlap(box, placedBoxes[j])) {
+            collides = true;
+            break;
+          }
+        }
+        if (collides) continue;
+        placedBoxes.push(box);
+
+        // City dot
+        const dotR = isHub ? 2.8 : 2.1;
+        ctx.fillStyle = isHub ? '#F8FAFC' : 'rgba(203, 213, 225, 0.78)';
+        ctx.strokeStyle = '#0A1118';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, dotR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // City label with crisp dark obsidian halo
+        drawStrokedText(
+          ctx,
+          c.name,
+          p.x,
+          p.y - 6,
+          isHub ? 'rgba(241, 245, 249, 0.92)' : 'rgba(203, 213, 225, 0.78)',
+          'rgba(10, 17, 24, 0.88)',
+          3.0
+        );
+      }
+      ctx.restore();
+    }
+
+    // 6. Road Events (DOS Warning Triangles)
     if (state.layers.events) {
       const events = getActiveEvents();
-      events.forEach((ev) => {
+      for (let i = 0; i < events.length; i++) {
+        const ev = events[i];
         const p = worldToScreen(ev.x, ev.z, W, H);
-        if (p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) return;
+        if (p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue;
 
         const isSel = state.selectedType === 'event' && state.selectedId === ev.id;
         const color = eventKindColor(ev.kind);
-        const r = isSel ? 9 : 7;
+        const r = isSel ? 9.5 : 7.2;
 
         if (isSel) {
           ctx.strokeStyle = '#F8FAFC';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, 14.5, 0, Math.PI * 2);
           ctx.stroke();
         }
 
         ctx.fillStyle = color;
+        ctx.strokeStyle = '#0A1118';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(p.x, p.y - r);
         ctx.lineTo(p.x + r * 0.9, p.y + r * 0.75);
         ctx.lineTo(p.x - r * 0.9, p.y + r * 0.75);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
 
-        ctx.fillStyle = '#0B0D11';
+        ctx.fillStyle = '#0A1118';
         ctx.font = '800 9px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
         ctx.fillText('!', p.x, p.y + 4);
-      });
+      }
     }
 
-    // 6. Live Players (Directional Heading Arrows + NCZ Halo)
+    // 7. Live Players (Directional Heading Arrows + NCZ Halo)
     if (state.layers.players) {
       const players = getActivePlayers();
-      players.forEach((pl) => {
+      for (let i = 0; i < players.length; i++) {
+        const pl = players[i];
         const p = worldToScreen(pl.x, pl.z, W, H);
-        if (p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) return;
+        if (p.x < -24 || p.x > W + 24 || p.y < -24 || p.y > H + 24) continue;
 
         const isSel = state.selectedType === 'player' && state.selectedId === pl.id;
 
         if (pl.ncz && state.layers.ncz) {
-          ctx.strokeStyle = 'rgba(16, 185, 129, 0.7)';
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.78)';
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, isSel ? 13 : 10, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, isSel ? 13.5 : 10.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -406,7 +544,7 @@
           ctx.strokeStyle = '#FBBF24';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
           ctx.stroke();
         }
 
@@ -414,10 +552,10 @@
         ctx.translate(p.x, p.y);
         ctx.rotate(Number(pl.yaw) || 0);
 
-        const sz = isSel ? 7.5 : 6.2;
+        const sz = isSel ? 7.8 : 6.4;
         ctx.fillStyle = isSel ? '#FBBF24' : '#F59E0B';
-        ctx.strokeStyle = '#0B0D11';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#0A1118';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(0, -sz * 1.25);
         ctx.lineTo(sz * 0.85, sz);
@@ -431,10 +569,18 @@
         if (isSel || state.zoom >= 2.2) {
           ctx.font = '700 11px "Inter", "Segoe UI", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#F8FAFC';
-          ctx.fillText(pl.name || `#${pl.id}`, p.x, p.y - 14);
+          ctx.textBaseline = 'bottom';
+          drawStrokedText(
+            ctx,
+            pl.name || `#${pl.id}`,
+            p.x,
+            p.y - 12,
+            '#F8FAFC',
+            'rgba(10, 17, 24, 0.92)',
+            3.0
+          );
         }
-      });
+      }
     }
 
     ctx.restore();
@@ -465,13 +611,19 @@
         : t('status_offline');
     }
     if (srvLocalCountEl) {
-      srvLocalCountEl.textContent = state.snapshots.local.online
-        ? String(state.snapshots.local.players_online || 0)
-        : t('status_offline');
+      if (state.snapshots.local.online) {
+        const localPort = state.snapshots.local.port || 24699;
+        srvLocalCountEl.textContent = `${state.snapshots.local.players_online || 0} · :${localPort}`;
+      } else {
+        srvLocalCountEl.textContent = t('status_offline');
+      }
     }
     if (srvCustomCountEl) {
       if (state.snapshots.custom.online) {
-        srvCustomCountEl.textContent = String(state.snapshots.custom.players_online || 0);
+        const cp = state.snapshots.custom.port;
+        srvCustomCountEl.textContent = cp
+          ? `${state.snapshots.custom.players_online || 0} · :${cp}`
+          : String(state.snapshots.custom.players_online || 0);
       } else if (state.customAddress) {
         srvCustomCountEl.textContent = state.customAddress;
       } else {
@@ -491,23 +643,26 @@
 
     const q = state.search.trim().toLowerCase();
 
-    if (state.serverKey === 'events' || !state.directory.online) {
-      if (headingEl) headingEl.textContent = state.listTab === 'players' ? t('map_players_online') : t('map_events_active');
-      if (countEl) countEl.textContent = '0';
-      listEl.innerHTML = `<div style="padding:18px 8px; font-size:12.5px; color:var(--text-muted); text-align:center;">${t('map_server_offline')}</div>`;
-      return;
-    }
-
     if (state.listTab === 'players') {
       if (headingEl) headingEl.textContent = t('map_players_online');
+      const matchedCities = q
+        ? assets.cities.filter((c) => String(c.name || '').toLowerCase().includes(q)).slice(0, 18)
+        : [];
+
+      // Even if server is offline, allow searching & jumping to real ETS 2 cities!
+      if ((state.serverKey === 'events' || !state.directory.online) && matchedCities.length === 0) {
+        if (countEl) countEl.textContent = '0';
+        listEl.innerHTML = `<div style="padding:18px 8px; font-size:12.5px; color:var(--text-muted); text-align:center;">${t('map_server_offline')}</div>`;
+        return;
+      }
+
       const players = getActivePlayers().filter((p) => !q || String(p.name || '').toLowerCase().includes(q));
-      const matchedCities = q ? CITIES.filter((c) => c.name.toLowerCase().includes(q)) : [];
       if (countEl) countEl.textContent = String(players.length);
 
       let html = '';
       if (matchedCities.length > 0) {
         html += matchedCities.map((c) => `
-          <div class="map-row-item" onclick="window.LiveMap.focusPoint(${c.x}, ${c.z}, 2.4)">
+          <div class="map-row-item" onclick="window.LiveMap.focusPoint(${c.x}, ${c.z}, 5.2)">
             <div class="map-row-icon" style="color:#94A3B8; background:rgba(148,163,184,0.12);">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             </div>
@@ -545,6 +700,11 @@
       listEl.innerHTML = html;
     } else {
       if (headingEl) headingEl.textContent = t('map_events_active');
+      if (state.serverKey === 'events' || !state.directory.online) {
+        if (countEl) countEl.textContent = '0';
+        listEl.innerHTML = `<div style="padding:18px 8px; font-size:12.5px; color:var(--text-muted); text-align:center;">${t('map_server_offline')}</div>`;
+        return;
+      }
       const events = getActiveEvents().filter((ev) => !q || eventKindLabel(ev.kind).toLowerCase().includes(q));
       if (countEl) countEl.textContent = String(events.length);
 
@@ -587,7 +747,7 @@
         const p = worldToScreen(pl.x, pl.z, width, height);
         const dx = mx - p.x;
         const dy = my - p.y;
-        if (dx * dx + dy * dy <= 144) {
+        if (dx * dx + dy * dy <= 169) {
           return { type: 'player', item: pl, sx: p.x, sy: p.y };
         }
       }
@@ -599,7 +759,7 @@
         const p = worldToScreen(ev.x, ev.z, width, height);
         const dx = mx - p.x;
         const dy = my - p.y;
-        if (dx * dx + dy * dy <= 144) {
+        if (dx * dx + dy * dy <= 169) {
           return { type: 'event', item: ev, sx: p.x, sy: p.y };
         }
       }
@@ -633,6 +793,16 @@
     tip.style.display = 'block';
   }
 
+  function zoomAtScreenPoint(mx, my, width, height, factor) {
+    const before = screenToWorld(mx, my, width, height);
+    state.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.zoom * factor));
+    const after = screenToWorld(mx, my, width, height);
+    state.camX += before.x - after.x;
+    state.camZ += before.z - after.z;
+    clampCamera();
+    drawMap();
+  }
+
   function bindEvents() {
     const canvas = state.canvas;
     if (!canvas || canvas._bound) return;
@@ -645,6 +815,7 @@
       state.dragStartY = e.clientY;
       state.camStartX = state.camX;
       state.camStartZ = state.camZ;
+      canvas.style.cursor = 'grabbing';
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -654,10 +825,10 @@
       const my = e.clientY - rect.top;
 
       if (state.dragging) {
-        const baseScale = Math.min(rect.width / (WORLD_MAX_X - WORLD_MIN_X), rect.height / (WORLD_MAX_Z - WORLD_MIN_Z)) * 1.15;
-        const s = baseScale * state.zoom;
+        const s = getViewScale(rect.width, rect.height);
         state.camX = state.camStartX - (e.clientX - state.dragStartX) / s;
         state.camZ = state.camStartZ - (e.clientY - state.dragStartY) / s;
+        clampCamera();
         drawMap();
         return;
       }
@@ -671,7 +842,10 @@
     });
 
     window.addEventListener('mouseup', () => {
-      state.dragging = false;
+      if (state.dragging) {
+        state.dragging = false;
+        if (state.canvas) state.canvas.style.cursor = 'grab';
+      }
     });
 
     canvas.addEventListener('click', (e) => {
@@ -686,19 +860,19 @@
       }
     });
 
+    canvas.addEventListener('dblclick', (e) => {
+      if (!state.active || state.suspended) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, 1.9);
+    });
+
     canvas.addEventListener('wheel', (e) => {
       if (!state.active || state.suspended) return;
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const before = screenToWorld(mx, my, rect.width, rect.height);
-      const factor = e.deltaY < 0 ? 1.18 : 0.85;
-      state.zoom = Math.max(0.55, Math.min(10.0, state.zoom * factor));
-      const after = screenToWorld(mx, my, rect.width, rect.height);
-      state.camX += before.x - after.x;
-      state.camZ += before.z - after.z;
-      drawMap();
+      const factor = e.deltaY < 0 ? 1.2 : 0.83;
+      zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, factor);
     }, { passive: false });
 
     const searchInput = document.getElementById('mapSearchInput');
@@ -731,19 +905,80 @@
     state.canvas = document.getElementById('liveMapCanvas');
     if (state.canvas) {
       state.ctx = state.canvas.getContext('2d');
+      state.canvas.style.cursor = 'grab';
       bindEvents();
+    }
+    loadMapAssetsOnce();
+  }
+
+  function applyUpdateData(payload) {
+    if (!payload) return;
+    if (payload.servers && typeof payload.servers === 'object') {
+      if (payload.servers.europe1) {
+        state.snapshots.europe1 = normalizeSnapshot(payload.servers.europe1);
+      }
+      if (payload.servers.local) {
+        state.snapshots.local = normalizeSnapshot(payload.servers.local);
+      }
+      if (payload.servers.custom) {
+        state.snapshots.custom = normalizeSnapshot(payload.servers.custom);
+      }
+    } else {
+      const snap = normalizeSnapshot(payload);
+      const h = String(payload.host || '').toLowerCase();
+      const p = Number(payload.port) || 24699;
+      if (isLoopbackHost(h) && isLocalProbePort(p)) {
+        state.snapshots.local = snap;
+      } else if (!h || (h === 'olivia.hidencloud.com' && p === 24699)) {
+        state.snapshots.europe1 = snap;
+      } else {
+        state.snapshots.custom = snap;
+      }
+    }
+
+    // Auto-select Local Server (24699 or 7777) when Europe 1 is offline and Local is online
+    if (
+      !state.userPickedServer &&
+      state.serverKey === 'europe1' &&
+      !state.snapshots.europe1.online &&
+      state.snapshots.local.online
+    ) {
+      state.serverKey = 'local';
+    }
+
+    state.directory = getActiveDirectory();
+    if (state.active && !state.suspended) {
+      renderSidebarList();
+      drawMap();
     }
   }
 
   window.LiveMap = {
     init,
     parseHostPort,
+    worldToImagePixel,
+    getMeta() {
+      return {
+        bounds: assets.bounds,
+        citiesCount: assets.cities.length,
+        countriesCount: assets.countries.length,
+        nczCount: assets.ncz.length,
+        imageLoaded: assets.imgLoaded,
+        metaLoaded: assets.metaLoaded
+      };
+    },
     setActive(isActive) {
       state.active = Boolean(isActive);
-      if (state.active && !state.suspended) {
-        renderSidebarList();
-        drawMap();
+      if (state.active) {
+        loadMapAssetsOnce();
+        if (!state.suspended) {
+          renderSidebarList();
+          drawMap();
+        }
       }
+    },
+    onTabVisible() {
+      this.setActive(true);
     },
     setSuspended(isSuspended) {
       state.suspended = Boolean(isSuspended);
@@ -751,47 +986,8 @@
         drawMap();
       }
     },
-    updateData(payload) {
-      if (!payload) return;
-      if (payload.servers && typeof payload.servers === 'object') {
-        if (payload.servers.europe1) {
-          state.snapshots.europe1 = normalizeSnapshot(payload.servers.europe1);
-        }
-        if (payload.servers.local) {
-          state.snapshots.local = normalizeSnapshot(payload.servers.local);
-        }
-        if (payload.servers.custom) {
-          state.snapshots.custom = normalizeSnapshot(payload.servers.custom);
-        }
-      } else {
-        const snap = normalizeSnapshot(payload);
-        const h = String(payload.host || '').toLowerCase();
-        const p = Number(payload.port) || 24699;
-        if ((h === '127.0.0.1' || h === 'localhost') && p === 24699) {
-          state.snapshots.local = snap;
-        } else if (!h || (h === 'olivia.hidencloud.com' && p === 24699)) {
-          state.snapshots.europe1 = snap;
-        } else {
-          state.snapshots.custom = snap;
-        }
-      }
-
-      // Auto-select Local Server (`127.0.0.1:24699`) when Europe 1 is offline and Local is online
-      if (
-        !state.userPickedServer &&
-        state.serverKey === 'europe1' &&
-        !state.snapshots.europe1.online &&
-        state.snapshots.local.online
-      ) {
-        state.serverKey = 'local';
-      }
-
-      state.directory = getActiveDirectory();
-      if (state.active && !state.suspended) {
-        renderSidebarList();
-        drawMap();
-      }
-    },
+    updateData: applyUpdateData,
+    updateDirectory: applyUpdateData,
     selectServer(key) {
       state.userPickedServer = true;
       state.serverKey = key;
@@ -801,7 +997,8 @@
 
       if (!state.suspended && window.api?.getLiveDirectory) {
         if (key === 'local') {
-          window.api.getLiveDirectory('127.0.0.1', 24699).then((res) => {
+          const probePort = state.snapshots.local.port || 24699;
+          window.api.getLiveDirectory('127.0.0.1', probePort).then((res) => {
             if (res) window.LiveMap.updateData(res);
           }).catch(() => {});
         } else if (key === 'europe1') {
@@ -841,7 +1038,7 @@
       if (inp) inp.value = formatted;
 
       state.userPickedServer = true;
-      if ((parsed.host === '127.0.0.1' || parsed.host.toLowerCase() === 'localhost') && parsed.port === 24699) {
+      if (isLoopbackHost(parsed.host) && isLocalProbePort(parsed.port)) {
         state.serverKey = 'local';
       } else if (parsed.host.toLowerCase() === 'olivia.hidencloud.com' && parsed.port === 24699) {
         state.serverKey = 'europe1';
@@ -873,7 +1070,8 @@
       state.selectedId = pl.id;
       state.camX = Number(pl.x) || 0;
       state.camZ = Number(pl.z) || 0;
-      state.zoom = Math.max(state.zoom, 2.8);
+      state.zoom = Math.max(state.zoom, 6.0);
+      clampCamera();
       renderSidebarList();
       drawMap();
     },
@@ -884,24 +1082,26 @@
       state.selectedId = ev.id;
       state.camX = Number(ev.x) || 0;
       state.camZ = Number(ev.z) || 0;
-      state.zoom = Math.max(state.zoom, 2.5);
+      state.zoom = Math.max(state.zoom, 5.0);
+      clampCamera();
       renderSidebarList();
       drawMap();
     },
     focusPoint(wx, wz, zoomLevel) {
       state.camX = Number(wx) || 0;
       state.camZ = Number(wz) || 0;
-      state.zoom = zoomLevel || 2.4;
+      state.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomLevel || 5.2));
+      clampCamera();
       drawMap();
     },
     zoomBy(factor) {
-      state.zoom = Math.max(0.55, Math.min(10.0, state.zoom * factor));
+      state.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.zoom * factor));
       drawMap();
     },
     resetView() {
-      state.camX = -2000;
-      state.camZ = -4000;
-      state.zoom = 1.0;
+      state.camX = DEFAULT_CAM_X;
+      state.camZ = DEFAULT_CAM_Z;
+      state.zoom = DEFAULT_ZOOM;
       state.selectedId = null;
       state.selectedType = null;
       renderSidebarList();

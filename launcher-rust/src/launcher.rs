@@ -45,21 +45,27 @@ static GAME_SUSPENDED_MODE: AtomicBool = AtomicBool::new(false);
 static LIVE_MAP_CUSTOM_TARGET: std::sync::Mutex<Option<(String, u16)>> =
     std::sync::Mutex::new(None);
 
-/// Queries Europe 1 (`olivia.hidencloud.com:24699`), Local Server (`127.0.0.1:24699`),
-/// and any active custom `IP:Port` target, returning a unified LiveMap directory payload.
+/// Queries Europe 1 (`olivia.hidencloud.com:24699`), Local Server (`127.0.0.1:24699`
+/// with automatic fallback to `127.0.0.1:7777`), and any active custom `IP:Port` target,
+/// returning a unified LiveMap directory payload with the detected local `"port"`.
 fn query_combined_live_directory(
     primary_host: &str,
     primary_port: u16,
     custom_target: Option<(String, u16)>,
 ) -> serde_json::Value {
     let europe1 = server::query_live_directory("olivia.hidencloud.com", 24699);
-    let local = server::query_live_directory("127.0.0.1", 24699);
+    let local = server::query_local_live_directory();
+    let detected_local_port = local
+        .get("port")
+        .and_then(|v| v.as_u64())
+        .map(|p| p as u16)
+        .unwrap_or(24699);
 
     let custom = match custom_target {
         Some((ref ch, cp)) => {
             if ch.eq_ignore_ascii_case("olivia.hidencloud.com") && cp == 24699 {
                 Some(europe1.clone())
-            } else if server::is_loopback_host(ch) && cp == 24699 {
+            } else if server::is_loopback_host(ch) && cp == detected_local_port {
                 Some(local.clone())
             } else {
                 Some(server::query_live_directory(ch, cp))
@@ -69,10 +75,10 @@ fn query_combined_live_directory(
     };
 
     let mut primary = if primary_host.eq_ignore_ascii_case("olivia.hidencloud.com") && primary_port == 24699 {
-        // If Europe 1 is offline and Local 127.0.0.1:24699 is online, keep Europe 1 in `servers.europe1`
-        // while also surfacing local status cleanly.
+        // If Europe 1 is offline and Local (24699 or 7777) is online, keep Europe 1 in `servers.europe1`
+        // while also surfacing local status and detected port cleanly in `servers.local`.
         europe1.clone()
-    } else if server::is_loopback_host(primary_host) && primary_port == 24699 {
+    } else if server::is_loopback_host(primary_host) && server::is_local_probe_port(primary_port) {
         local.clone()
     } else if let Some(ref c) = custom {
         c.clone()
@@ -774,6 +780,7 @@ fn get_mime_type(path: &str) -> &'static str {
     else if lower.ends_with(".css") { "text/css; charset=utf-8" }
     else if lower.ends_with(".js") { "application/javascript; charset=utf-8" }
     else if lower.ends_with(".png") { "image/png" }
+    else if lower.ends_with(".webp") { "image/webp" }
     else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") { "image/jpeg" }
     else if lower.ends_with(".svg") { "image/svg+xml" }
     else if lower.ends_with(".ico") { "image/x-icon" }
@@ -2076,5 +2083,12 @@ mod tests {
         assert_eq!(sanitize_protocol_rel_path("../secret.txt"), None);
         assert_eq!(sanitize_protocol_rel_path("backgrounds/../../Windows/win.ini"), None);
         assert_eq!(sanitize_protocol_rel_path("C:\\Windows\\win.ini"), None);
+    }
+
+    #[test]
+    fn test_get_mime_type_webp_and_map_assets() {
+        assert_eq!(get_mime_type("assets/map/europe_base.webp"), "image/webp");
+        assert_eq!(get_mime_type("ASSETS/MAP/EUROPE_BASE.WEBP"), "image/webp");
+        assert_eq!(get_mime_type("assets/map/europe_map_meta.json"), "application/json");
     }
 }

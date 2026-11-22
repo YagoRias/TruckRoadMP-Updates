@@ -146,6 +146,34 @@ pub fn query_world_state(host: &str, port: u16) -> Option<WorldStateInfo> {
 const PKT_LIVE_DIRECTORY_QUERY: u8 = 0x17;
 const PKT_LIVE_DIRECTORY_RESPONSE: u8 = 0x18;
 
+/// Local server ports probed in priority order (24699 primary, 7777 fallback).
+pub const LOCAL_SERVER_PORTS: [u16; 2] = [24699, 7777];
+
+pub fn is_local_probe_port(port: u16) -> bool {
+    LOCAL_SERVER_PORTS.contains(&port)
+}
+
+/// Probes `host` across `ports` in order, returning the first online snapshot
+/// (preserving its detected `"port"`), or the primary port's offline snapshot.
+pub fn query_local_live_directory_ports(host: &str, ports: &[u16]) -> serde_json::Value {
+    let mut first_offline: Option<serde_json::Value> = None;
+    for &port in ports {
+        let res = query_live_directory(host, port);
+        if res.get("online").and_then(|v| v.as_bool()).unwrap_or(false) {
+            return res;
+        }
+        if first_offline.is_none() {
+            first_offline = Some(res);
+        }
+    }
+    first_offline.unwrap_or_else(|| query_live_directory(host, LOCAL_SERVER_PORTS[0]))
+}
+
+/// Probes `127.0.0.1:24699` first and automatically falls back to `127.0.0.1:7777`.
+pub fn query_local_live_directory() -> serde_json::Value {
+    query_local_live_directory_ports("127.0.0.1", &LOCAL_SERVER_PORTS)
+}
+
 /// Queries the server's live directory snapshot over UDP `0x17`/`0x18`.
 ///
 /// Wire format:
@@ -433,5 +461,55 @@ mod tests {
 
         assert_eq!(res.get("online").and_then(|v| v.as_bool()), Some(true));
         assert_eq!(res.get("fallback").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn test_local_dual_port_fallback_24699_to_7777() {
+        assert_eq!(LOCAL_SERVER_PORTS, [24699, 7777]);
+        assert!(is_local_probe_port(24699));
+        assert!(is_local_probe_port(7777));
+        assert!(!is_local_probe_port(12345));
+
+        // Simulate primary port offline (unreachable port 1) and secondary port online
+        let mock = UdpSocket::bind("127.0.0.1:0").expect("bind secondary mock local server");
+        let fallback_port = mock.local_addr().unwrap().port();
+        mock.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            let mut req = [0u8; 64];
+            let (n, src) = mock.recv_from(&mut req).expect("recv fallback port 0x17 query");
+            assert_eq!(n, 17);
+            assert_eq!(req[4], PKT_LIVE_DIRECTORY_QUERY);
+            let payload = serde_json::json!({
+                "name": "Yerel Sunucu",
+                "version": "v0.3.15",
+                "players_online": 1,
+                "max_players": 64,
+                "game_time_minutes": 720,
+                "weather": "clear",
+                "speed_limit_kph": 130,
+                "players": [
+                    { "id": 1, "name": "LocalDriver", "x": -31967.0, "z": 4844.0, "yaw": 0.5, "speed": 90, "ncz": false }
+                ],
+                "events": []
+            });
+            let json_bytes = serde_json::to_vec(&payload).unwrap();
+            let mut resp = Vec::with_capacity(5 + json_bytes.len());
+            resp.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+            resp.push(PKT_LIVE_DIRECTORY_RESPONSE);
+            resp.extend_from_slice(&json_bytes);
+            mock.send_to(&resp, src).unwrap();
+        });
+
+        let res = query_local_live_directory_ports("127.0.0.1", &[1, fallback_port]);
+        handle.join().unwrap();
+
+        assert_eq!(res.get("online").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(res.get("host").and_then(|v| v.as_str()), Some("127.0.0.1"));
+        assert_eq!(res.get("port").and_then(|v| v.as_u64()), Some(fallback_port as u64));
+        assert_eq!(
+            res.get("data").and_then(|d| d.get("players_online")).and_then(|v| v.as_u64()),
+            Some(1)
+        );
     }
 }
