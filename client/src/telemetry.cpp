@@ -344,12 +344,15 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                 // Standard `scsTelemetryMap_s` has `placeHolder[3] == {0,0,0}` at
                 // raw[0x01..0x03] and `bool paused` (0 or 1) at raw[0x04].
                 // Third-party v4 maps (e.g. MOZA `SCSTelemetrySharedv4_eut2`) store
-                // ASCII "eut2" at raw[0x01..0x04], putting 0x32 ('2') at raw[0x04]!
-                // Never treat a non-standard header byte as `paused = true`.
+                // ASCII "eut2" at raw[0x01..0x04] (putting 0x32 ('2') at raw[0x04]!)
+                // AND clear `raw[0x00]` (sdkActive = 0) whenever the user enters ESC/menu.
+                // Therefore:
+                //  - When `sdkActive == 0`: game is in ESC/main menu -> paused = true!
+                //  - When `sdkActive == 1`: paused ONLY if standard header & raw[0x04] == 1.
                 const bool has_nonstandard_header =
                     (raw[0x01] != 0 || raw[0x02] != 0 || raw[0x03] != 0);
                 paused = (!has_nonstandard_header && raw[0x04] == 1);
-                out_data.game_paused = (sdkActive && paused);
+                out_data.game_paused = (!sdkActive) || paused;
 
                 // Priority 1: Check standard SCS Telemetry MMF layout (offset 2200 for coordinates, offset 948 for speed)
                 // This matches scs-telemetry.dll in bin/ (which creates SCSTelemetrySharedv4 using scsTelemetryMap_s)

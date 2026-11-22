@@ -1742,7 +1742,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         // ve HUD ile aynı geçişte, ETS2'nin kendi çizimi ÜZERİNE çizilir.
         // Araçlar uzakdan yakına sıralanır (painter's algorithm) ve kamera
         // arkasında kalanlar atlanır.
-        if (ImGui::GetCurrentContext()) {
+        if (ImGui::GetCurrentContext() && g_telemetry_data.in_game && !g_telemetry_data.game_paused) {
             ImDrawList* bg = ImGui::GetBackgroundDrawList();
             RemoteVehicleManager::get().render_vehicles(
                 bg, g_telemetry_data, g_gui.get_camera_yaw_offset(),

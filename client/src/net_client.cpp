@@ -769,6 +769,18 @@ void NetworkClient::network_thread_func() {
                 } else if (type == static_cast<uint8_t>(PacketType::PlayerSpawn) && bytes >= static_cast<int>(sizeof(PlayerSpawnPacket))) {
                     const auto* spawn = reinterpret_cast<const PlayerSpawnPacket*>(buffer);
                     if (spawn->player_id != m_local_player_id.load()) {
+                        char nameBuf[33] = {0};
+                        memcpy(nameBuf, spawn->player_name, 32);
+                        std::string pName = nameBuf;
+                        if (!pName.empty()) {
+                            std::lock_guard<std::mutex> lock(m_players_mutex);
+                            m_known_player_names[spawn->player_id] = pName;
+                            auto existing_it = m_players.find(spawn->player_id);
+                            if (existing_it != m_players.end()) {
+                                existing_it->second.name = pName;
+                            }
+                        }
+
                         // The isolation radius is measured on the GROUND PLANE
                         // (see kIsolationRadiusM): a truck 300 m below on an
                         // overpass must not blink out of the world.
@@ -785,9 +797,6 @@ void NetworkClient::network_thread_func() {
                         }
 
                         if (within_range) {
-                            char nameBuf[33] = {0};
-                            memcpy(nameBuf, spawn->player_name, 32);
-                            std::string pName = nameBuf;
                             if (pName.empty()) pName = "Driver #" + std::to_string(spawn->player_id);
 
                             char modelBuf[33] = {0};
@@ -891,10 +900,11 @@ void NetworkClient::network_thread_func() {
                     const auto* chat = reinterpret_cast<const ChatPacket*>(buffer);
                     uint32_t my_id = m_local_player_id.load();
                     if (chat->sender_id != my_id && !is_player_muted(chat->sender_id)) {
-                        {
+                        if (chat->sender_name[0] != '\0') {
                             std::lock_guard<std::mutex> lock(m_players_mutex);
+                            m_known_player_names[chat->sender_id] = chat->sender_name;
                             auto it = m_players.find(chat->sender_id);
-                            if (it != m_players.end() && chat->sender_name[0] != '\0') {
+                            if (it != m_players.end()) {
                                 it->second.name = chat->sender_name;
                             }
                         }
@@ -1252,8 +1262,13 @@ void NetworkClient::handle_player_sync(const PlayerSyncPacket& raw_sync) {
         remote.id = sync.player_id;
         remote.last_sync = sync;
         remote.last_updated = now;
-        if (remote.name.empty()) {
-            remote.name = "Driver #" + std::to_string(sync.player_id);
+        if (remote.name.empty() || remote.name.rfind("Driver #", 0) == 0) {
+            auto kn = m_known_player_names.find(sync.player_id);
+            if (kn != m_known_player_names.end() && !kn->second.empty()) {
+                remote.name = kn->second;
+            } else if (remote.name.empty()) {
+                remote.name = "Driver #" + std::to_string(sync.player_id);
+            }
         }
 
         // Interpolation history: the last N received states together with

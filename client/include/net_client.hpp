@@ -384,6 +384,10 @@ private:
     std::thread m_worker_thread;
     mutable std::mutex m_players_mutex;
     std::unordered_map<uint32_t, RemotePlayer> m_players;
+    /// Persistent player_id -> display name cache (guarded by m_players_mutex)
+    /// populated from PlayerSpawn and ChatMessage packets regardless of AOI range
+    /// so players never show up as "Driver #N" when PlayerSync arrives first.
+    std::unordered_map<uint32_t, std::string> m_known_player_names;
     /// Interpolation history of the remote players (guarded by
     /// m_players_mutex): the last N received states with their local receive
     /// timestamp.
