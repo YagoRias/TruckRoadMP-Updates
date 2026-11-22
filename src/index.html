@@ -504,10 +504,21 @@
 
                   <div class="toggle-row">
                     <div>
-                      <div class="toggle-row-title" data-i18n="set_sound_fx">Arayüz Ses Efektleri</div>
-                      <div class="toggle-row-desc" data-i18n="set_sound_fx_desc">Buton tıklama ve bildirim seslerini açar veya kapatır.</div>
+                      <div id="labelSoundEffectsTitle" class="toggle-row-title">Arayüz Sesleri</div>
+                      <div id="labelSoundEffectsDesc" class="toggle-row-desc">Buton tıklama, geçiş ve bildirim seslerini açar veya kapatır.</div>
                     </div>
                     <label class="trmp-switch"><input id="toggleSoundEffects" type="checkbox" checked onchange="saveToggleSetting('soundEffects', this.checked)"><span class="trmp-slider"></span></label>
+                  </div>
+
+                  <div id="soundVolumeRow" class="toggle-row sound-volume-row">
+                    <div>
+                      <div id="labelSoundVolumeTitle" class="toggle-row-title">Ses Seviyesi</div>
+                      <div id="labelSoundVolumeDesc" class="toggle-row-desc">Arayüz ses efektlerinin ana ses düzeyi.</div>
+                    </div>
+                    <div class="sound-volume-control">
+                      <input id="sliderSoundVolume" type="range" class="trmp-range" min="0" max="100" step="1" value="30" style="--range-pct: 30%;" oninput="handleSoundVolumeInput(this.value)" onchange="handleSoundVolumeChange(this.value)" aria-label="Ses Seviyesi">
+                      <span id="soundVolumeReadout" class="sound-volume-readout">%30</span>
+                    </div>
                   </div>
                 </div>
 

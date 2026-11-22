@@ -42,11 +42,15 @@
       activeIntervals.clear();
       activeRafs.forEach((id) => origCancelRaf(id));
       activeRafs.clear();
-      if (window.soundFX && window.soundFX.suspend) {
-        window.soundFX.suspend();
-      }
     } else {
       document.documentElement.classList.remove('trmp-suspended');
+    }
+    if (window.soundFX) {
+      if (typeof window.soundFX.setSuspended === 'function') {
+        window.soundFX.setSuspended(isSuspended);
+      } else if (isSuspended && typeof window.soundFX.suspend === 'function') {
+        window.soundFX.suspend();
+      }
     }
     if (window.LiveMap && window.LiveMap.setSuspended) {
       window.LiveMap.setSuspended(isSuspended);
@@ -69,6 +73,7 @@
       discordRpc: true,
       startWithWindows: false,
       soundEffects: true,
+      soundVolume: 0.30,
       vtcTag: '[TRMP]',
       serverHost: 'olivia.hidencloud.com',
       serverPort: 24699
@@ -138,6 +143,9 @@
   // --------------------------------------------------------------------------
   let toastTimer = null;
   function showToast(msg, type = 'success') {
+    if (type === 'error') {
+      playError();
+    }
     let existing = document.querySelector('.trmp-toast');
     if (existing) existing.remove();
     if (toastTimer) clearTimeout(toastTimer);
@@ -153,9 +161,33 @@
   }
   window.showToast = showToast;
 
+  function playHover() {
+    if (window.soundFX && window.soundFX.playHover && appState.config.soundEffects !== false) {
+      window.soundFX.playHover();
+    }
+  }
+
   function playClick() {
     if (window.soundFX && window.soundFX.playClick && appState.config.soundEffects !== false) {
       window.soundFX.playClick();
+    }
+  }
+
+  function playSwitch() {
+    if (window.soundFX && window.soundFX.playSwitch && appState.config.soundEffects !== false) {
+      window.soundFX.playSwitch();
+    }
+  }
+
+  function playConfirm() {
+    if (window.soundFX && window.soundFX.playConfirm && appState.config.soundEffects !== false) {
+      window.soundFX.playConfirm();
+    }
+  }
+
+  function playError() {
+    if (window.soundFX && window.soundFX.playError && appState.config.soundEffects !== false) {
+      window.soundFX.playError();
     }
   }
 
@@ -222,6 +254,7 @@
 
     // Apply loaded config & version across UI
     applyVersionLabels();
+    applyAudioSettingLabels();
     populateSettingsUI();
     updateGameDetectionUI();
     renderAnnouncements();
@@ -294,7 +327,7 @@
   }
 
   function switchTab(tab) {
-    playClick();
+    playSwitch();
     appState.activeTab = tab;
 
     document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -315,7 +348,7 @@
   window.switchTab = switchTab;
 
   function openGameShowcase(gameKey) {
-    playClick();
+    playSwitch();
     appState.selectedGame = gameKey === 'ats' ? 'ats' : 'ets2';
     appState.gamesStage = 'showcase';
     document.getElementById('gamesStageSelector')?.classList.remove('active');
@@ -346,7 +379,7 @@
   window.openGameShowcase = openGameShowcase;
 
   function backToGameSelector() {
-    playClick();
+    playSwitch();
     appState.gamesStage = 'selector';
     document.getElementById('gamesStageShowcase')?.classList.remove('active');
     document.getElementById('gamesStageSelector')?.classList.add('active');
@@ -474,7 +507,7 @@
   }
 
   async function selectTargetServer(host, port, label) {
-    playClick();
+    playConfirm();
     appState.config.serverHost = host;
     appState.config.serverPort = port;
     const isLocal = host === '127.0.0.1';
@@ -517,10 +550,10 @@
   }
 
   async function handleLaunchSelectedGame() {
-    playClick();
     if (appState.isLaunching || appState.inGame) return;
 
     if (appState.pendingUpdate) {
+      playClick();
       showLauncherUpdateModal(appState.pendingUpdate);
       return;
     }
@@ -533,6 +566,7 @@
       return;
     }
 
+    playConfirm();
     appState.isLaunching = true;
     updateLaunchButtonState();
 
@@ -665,6 +699,47 @@
     showToast('Vitrin arka planı güncellendi.');
   };
 
+  function applyAudioSettingLabels() {
+    const isEn = window.getCurrentLanguage && window.getCurrentLanguage() === 'en';
+    const fxTitle = document.getElementById('labelSoundEffectsTitle');
+    const fxDesc = document.getElementById('labelSoundEffectsDesc');
+    const volTitle = document.getElementById('labelSoundVolumeTitle');
+    const volDesc = document.getElementById('labelSoundVolumeDesc');
+    const slider = document.getElementById('sliderSoundVolume');
+
+    if (fxTitle) fxTitle.textContent = isEn ? 'Interface Sounds' : 'Arayüz Sesleri';
+    if (fxDesc) {
+      fxDesc.textContent = isEn
+        ? 'Toggles subtle hover, click, switch and alert audio feedback.'
+        : 'Buton tıklama, geçiş ve bildirim seslerini açar veya kapatır.';
+    }
+    if (volTitle) volTitle.textContent = isEn ? 'Sound Volume' : 'Ses Seviyesi';
+    if (volDesc) {
+      volDesc.textContent = isEn
+        ? 'Master volume level for interface sound effects.'
+        : 'Arayüz ses efektlerinin ana ses düzeyi.';
+    }
+    if (slider) slider.setAttribute('aria-label', isEn ? 'Sound Volume' : 'Ses Seviyesi');
+  }
+
+  function syncSoundVolumeUI(volume01, enabled) {
+    const clamped = Number.isFinite(Number(volume01))
+      ? Math.min(1, Math.max(0, Number(volume01)))
+      : 0.30;
+    const pct = Math.round(clamped * 100);
+    const slider = document.getElementById('sliderSoundVolume');
+    const readout = document.getElementById('soundVolumeReadout');
+    const row = document.getElementById('soundVolumeRow');
+
+    if (slider) {
+      slider.value = String(pct);
+      slider.style.setProperty('--range-pct', `${pct}%`);
+      slider.disabled = !enabled;
+    }
+    if (readout) readout.textContent = `%${pct}`;
+    if (row) row.classList.toggle('is-muted', !enabled);
+  }
+
   function populateSettingsUI() {
     const cfg = appState.config;
     const ets2Input = document.getElementById('inputEts2Path');
@@ -681,11 +756,28 @@
     const chkRpc = document.getElementById('toggleDiscordRpc');
     const chkWin = document.getElementById('toggleStartWithWindows');
     const chkSfx = document.getElementById('toggleSoundEffects');
+    const soundEnabled = cfg.soundEffects !== false;
+    const soundVolume = (typeof cfg.soundVolume === 'number' && Number.isFinite(cfg.soundVolume))
+      ? Math.min(1, Math.max(0, cfg.soundVolume))
+      : 0.30;
+    appState.config.soundVolume = soundVolume;
+
     if (chkClose) chkClose.checked = cfg.closeOnLaunch !== false;
     if (chkRpc) chkRpc.checked = cfg.discordRpc !== false;
     if (chkWin) chkWin.checked = cfg.startWithWindows === true;
-    if (chkSfx) chkSfx.checked = cfg.soundEffects !== false;
-    if (window.soundFX) window.soundFX.enabled = cfg.soundEffects !== false;
+    if (chkSfx) chkSfx.checked = soundEnabled;
+
+    if (window.soundFX) {
+      if (typeof window.soundFX.setEnabled === 'function') {
+        window.soundFX.setEnabled(soundEnabled);
+      } else {
+        window.soundFX.enabled = soundEnabled;
+      }
+      if (typeof window.soundFX.setVolume === 'function') {
+        window.soundFX.setVolume(soundVolume);
+      }
+    }
+    syncSoundVolumeUI(soundVolume, soundEnabled);
   }
 
   function updateGameDetectionUI() {
@@ -812,15 +904,49 @@
   };
 
   window.saveToggleSetting = async function (prop, checked) {
-    playClick();
-    appState.config[prop] = Boolean(checked);
-    if (prop === 'soundEffects' && window.soundFX) {
-      window.soundFX.enabled = Boolean(checked);
+    const isChecked = Boolean(checked);
+    appState.config[prop] = isChecked;
+    if (prop === 'soundEffects') {
+      if (window.soundFX) {
+        if (typeof window.soundFX.setEnabled === 'function') {
+          window.soundFX.setEnabled(isChecked);
+        } else {
+          window.soundFX.enabled = isChecked;
+        }
+      }
+      syncSoundVolumeUI(appState.config.soundVolume, isChecked);
     }
+    playClick();
     if (window.api?.saveAppConfig) {
-      await window.api.saveAppConfig({ [prop]: Boolean(checked) }).catch(() => {});
+      await window.api.saveAppConfig({ [prop]: isChecked }).catch(() => {});
     }
     showToast('Ayar kaydedildi.');
+  };
+
+  window.handleSoundVolumeInput = function (pctValue) {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(pctValue) || 0)));
+    const vol = Math.round(pct) / 100;
+    appState.config.soundVolume = vol;
+    if (window.soundFX && typeof window.soundFX.setVolume === 'function') {
+      window.soundFX.setVolume(vol);
+    }
+    syncSoundVolumeUI(vol, appState.config.soundEffects !== false);
+  };
+
+  window.handleSoundVolumeChange = async function (pctValue) {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(pctValue) || 0)));
+    const vol = Math.round(pct) / 100;
+    appState.config.soundVolume = vol;
+    if (window.soundFX && typeof window.soundFX.setVolume === 'function') {
+      window.soundFX.setVolume(vol);
+    }
+    syncSoundVolumeUI(vol, appState.config.soundEffects !== false);
+    if (appState.config.soundEffects !== false && vol > 0) {
+      playClick();
+    }
+    if (window.api?.saveAppConfig) {
+      await window.api.saveAppConfig({ soundVolume: vol }).catch(() => {});
+    }
   };
 
   window.changeLanguageUI = function (lang) {
@@ -905,6 +1031,7 @@
 
   window.handleStartLauncherUpdate = async function () {
     if (!appState.pendingUpdate || !window.api?.applyUpdate) return;
+    playConfirm();
     const btn = document.getElementById('btnApplyUpdateAction');
     const box = document.getElementById('launcherUpdateProgressBox');
     if (btn) { btn.disabled = true; btn.textContent = 'İndiriliyor...'; }
@@ -1079,6 +1206,7 @@
   // Language change hook
   window.__trmp_onLanguageChanged = function () {
     applyVersionLabels();
+    applyAudioSettingLabels();
     updateGameDetectionUI();
     updateTitlebarTabLabel();
     updateLaunchButtonState();
@@ -1109,6 +1237,43 @@
       playClick();
       window.api?.closeWindow?.();
     });
+
+    // Subtle delegated hover sound for primary interactive UI controls (throttled in SoundFX)
+    const HOVER_AUDIO_SELECTOR = [
+      '.nav-item',
+      '.btn-amber',
+      '.btn-secondary',
+      '.btn-danger',
+      '.btn-ghost-pill',
+      '.server-inline-chip:not(.disabled)',
+      '.quick-card',
+      '.announce-card',
+      '.seg-btn',
+      '.bg-choice',
+      '.topbar-server-pill',
+      '.topbar-auth-btn',
+      '.sidebar-user-btn',
+      '.map-ctrl-btn',
+      '.map-server-tab',
+      '.map-subtab',
+      '.map-zoom-btn',
+      '.auth-tab-btn',
+      '.ticker-about-btn'
+    ].join(', ');
+    let lastHoverTarget = null;
+    document.addEventListener('mouseover', (e) => {
+      const target = e.target && typeof e.target.closest === 'function'
+        ? e.target.closest(HOVER_AUDIO_SELECTOR)
+        : null;
+      if (!target) {
+        lastHoverTarget = null;
+        return;
+      }
+      if (target !== lastHoverTarget && !target.disabled) {
+        lastHoverTarget = target;
+        playHover();
+      }
+    }, { passive: true });
 
     // Close modals on Escape or backdrop click
     document.addEventListener('keydown', (e) => {

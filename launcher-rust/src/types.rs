@@ -123,6 +123,8 @@ pub struct AppConfig {
     pub steam_validation: bool,
     #[serde(rename = "soundEffects", default = "default_true")]
     pub sound_effects: bool,
+    #[serde(default = "default_sound_volume", rename = "soundVolume")]
+    pub sound_volume: f32,
     #[serde(rename = "discordRpc", default = "default_true")]
     pub discord_rpc: bool,
     #[serde(rename = "theme", default = "default_theme")]
@@ -179,6 +181,9 @@ fn default_server_port() -> u16 {
 fn default_auth_api_url() -> String {
     "https://api.truckroadmp.com/v1".to_string()
 }
+fn default_sound_volume() -> f32 {
+    0.30
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -191,6 +196,7 @@ impl Default for AppConfig {
             ats_launch_args: default_ats_launch_args(),
             steam_validation: true,
             sound_effects: true,
+            sound_volume: default_sound_volume(),
             discord_rpc: true,
             theme: default_theme(),
             language: default_language(),

@@ -18,6 +18,11 @@ pub fn load_config() -> AppConfig {
     if p.exists() {
         if let Ok(content) = fs::read_to_string(&p) {
             if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&content) {
+                cfg.sound_volume = if cfg.sound_volume.is_finite() {
+                    cfg.sound_volume.clamp(0.0, 1.0)
+                } else {
+                    0.30
+                };
                 // If saved ets2_path doesn't exist on disk, check auto-detected path
                 if !Path::new(&cfg.ets2_path).exists() {
                     let detected = auto_detect_games();
@@ -87,6 +92,11 @@ pub fn merge_config(current: &mut AppConfig, partial: &serde_json::Value) {
     }
     if let Some(v) = partial.get("soundEffects").or_else(|| partial.get("sound_effects")).and_then(|v| v.as_bool()) {
         current.sound_effects = v;
+    }
+    if let Some(v) = partial.get("soundVolume").or_else(|| partial.get("sound_volume")).and_then(|v| v.as_f64()) {
+        if v.is_finite() {
+            current.sound_volume = (v as f32).clamp(0.0, 1.0);
+        }
     }
     if let Some(v) = partial.get("discordRpc").or_else(|| partial.get("discord_rpc")).and_then(|v| v.as_bool()) {
         current.discord_rpc = v;
@@ -267,6 +277,7 @@ mod tests {
             ats_launch_args: "-64bit".to_string(),
             steam_validation: true,
             sound_effects: false,
+            sound_volume: 0.45,
             discord_rpc: true,
             theme: "dark".to_string(),
             language: "tr".to_string(),
@@ -299,6 +310,36 @@ mod tests {
         assert_eq!(cfg.launch_args, "-rdevice dx11");
         assert_eq!(cfg.auto_launch_server, false);
         assert_eq!(cfg.sound_effects, false);
+        assert!((cfg.sound_volume - 0.45).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_sound_volume_default_merge_and_clamping() {
+        // Default value is 0.30
+        let default_cfg = AppConfig::default();
+        assert!((default_cfg.sound_volume - 0.30).abs() < 1e-6);
+
+        // Backwards compatibility: legacy config JSON missing soundVolume defaults to 0.30
+        let legacy_json = r#"{"ets2Path": "C:\\Games\\ETS2", "soundEffects": true}"#;
+        let mut cfg: AppConfig = serde_json::from_str(legacy_json).expect("legacy JSON should deserialize");
+        assert!((cfg.sound_volume - 0.30).abs() < 1e-6);
+        assert!(cfg.sound_effects);
+
+        // Normal partial merge via camelCase soundVolume
+        merge_config(&mut cfg, &serde_json::json!({ "soundVolume": 0.65 }));
+        assert!((cfg.sound_volume - 0.65).abs() < 1e-6);
+
+        // Clamping upper bound (> 1.0 -> 1.0)
+        merge_config(&mut cfg, &serde_json::json!({ "soundVolume": 2.5 }));
+        assert!((cfg.sound_volume - 1.0).abs() < 1e-6);
+
+        // Clamping lower bound (< 0.0 -> 0.0)
+        merge_config(&mut cfg, &serde_json::json!({ "soundVolume": -0.75 }));
+        assert!((cfg.sound_volume - 0.0).abs() < 1e-6);
+
+        // Snake-case fallback also works
+        merge_config(&mut cfg, &serde_json::json!({ "sound_volume": 0.42 }));
+        assert!((cfg.sound_volume - 0.42).abs() < 1e-6);
     }
 }
 
