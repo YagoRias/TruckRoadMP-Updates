@@ -11,13 +11,13 @@
   - Sunucu adı, `v0.3.13`, çevrimiçi/128, AI trafik, 130 km/s, oyun saati/hava, çevrimiçi oyuncu listesi (ID, ad, X/Z, yaw, hız, NCZ) ve aktif DOS yol olayları (ID, tip, X/Z, TTL)
   - Birim + canlı UDP entegrasyon testleri (`cargo test --workspace`: 222/222 yeşil)
 
-- [IN PROGRESS] **HAT 2 — Modern Masaüstü Launcher & CPU/RAM Optimizasyonu** (`launcher-rust/`, `src/`, `launcher-gui/src/`)
-  - Kök neden CPU/RAM denetimi ve düzeltme (`tasklist.exe` / `netstat.exe` süreç doğurma yerine Win32 native API / olay güdümlü takip, `ControlFlow::Wait`, `hideForGame` sıfır yük modu, dirty-flag Canvas 2D harita, hafif CSS)
+- [DONE] **HAT 2 — Modern Masaüstü Launcher & CPU/RAM Optimizasyonu** (`launcher-rust/`, `src/`, `launcher-gui/src/`) — *Commit `bfbffa4`, 227/227 Rust testi yeşil*
+  - Kök neden CPU/RAM denetimi ve 9 düzeltme (`tasklist.exe` / `netstat.exe` yerine Win32 `CreateToolhelp32Snapshot` + `OpenProcess`/`WaitForSingleObject`, `seasonal.js` 60 FPS kar canvası kaldırıldı, 11 `backdrop-filter: blur()` ve sonsuz `@keyframes` kaldırıldı, `ControlFlow::Wait`, `hideForGame` sıfır yük modu + `BELOW_NORMAL_CLASS`, Discord RPC backoff, dirty-flag Canvas 2D harita)
   - Açılış (Splash) ekranı + canlı güncelleme kontrolü
   - Ana çerçeve (sol dikey ikon menüsü, çerçevesiz üst bar, alt Yenilikler şeridi)
   - 2 aşamalı Oyunlar sekmesi (ETS 2 + ATS seçici ve seçili oyun vitrini) + TOFU/hesap akışı
   - Haberler sekmesi + Canlı Harita sekmesi (Canvas 2D, `0x17/0x18` UDP sorgusu sadece pencere görünürken) + Ayarlar & Destek sekmesi
-  - Çevrimdışı tek başına çalışan paketlenmiş UI + `TR`/`EN` dil desteği
+  - Çevrimdışı tek başına çalışan paketlenmiş UI (`src/` ve `launcher-gui/src/` senkron) + `TR`/`EN` dil desteği
 
 - [IN PROGRESS] **HAT 3 — Oyun İçi Tam Ekran Karşılama & Sunucu Seçim Lobisi** (`client/`, `tools/test_lobby_ui.cpp`)
   - `client/third_party/stb_image.h` + DX11 `ID3D11ShaderResourceView` görsel yükleyici (eksik dosya güvenli fallback)
