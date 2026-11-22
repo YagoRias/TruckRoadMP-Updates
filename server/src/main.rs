@@ -312,14 +312,22 @@ fn authorise_session(
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.13-stable                        ");
+    println!("                       v0.3.14-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
+    if let Err(e) = config.ensure_data_dir() {
+        eprintln!(
+            "[WARN] Could not create data directory '{}': {}",
+            config.data_dir.display(),
+            e
+        );
+    }
     let socket = UdpSocket::bind(&config.bind_address)?;
     socket.set_nonblocking(true)?;
 
     println!("[INFO] Server listening on UDP: {}", config.bind_address);
+    println!("[INFO] Data directory: {}", config.data_dir.display());
     println!("[INFO] Tick rate: {} Hz ({} ms interval)", config.tick_rate_hz, 1000 / config.tick_rate_hz as u64);
     println!("[INFO] Speed limit: {:.0} km/h (Anti-Cheat Server-Authoritative)", config.max_speed_kph);
     println!("[INFO] Max players: {}", config.max_players);
@@ -334,7 +342,10 @@ fn main() -> io::Result<()> {
         config.aoi_radius_m,
         config.aoi_ring3_hz
     );
-    println!("[INFO] Server-Authoritative World: AI Traffic + Game Time + Weather/Rain ENABLED");
+    println!(
+        "[INFO] Server-Authoritative World: AI Traffic {} + Game Time + Weather/Rain ENABLED",
+        if config.ai_traffic_enabled { "ENABLED" } else { "DISABLED (--no-ai)" }
+    );
     println!("------------------------------------------------------------");
 
     let running = Arc::new(AtomicBool::new(true));
@@ -350,35 +361,51 @@ fn main() -> io::Result<()> {
     let mut anticheat_cfg = anticheat::AntiCheatConfig::default();
     anticheat_cfg.max_speed_kph = config.max_speed_kph;
     let anticheat = anticheat::AntiCheatEngine::new(anticheat_cfg);
-    let zones = zones::ZoneRegistry::load("ncz_zones.txt");
+    let zones = zones::ZoneRegistry::load_with_data_dir(&config.data_dir, "ncz_zones.txt");
     println!("[INFO] NCZ zones loaded: {} (ncz_zones.txt)", zones.len());
     let mut world = ServerWorld::new();
-    if let Some((seg_count, src)) = world.load_roads_auto() {
-        println!(
-            "[INFO] Road network loaded: {} segments ({}) — Real-Road AI Traffic ENABLED",
-            seg_count, src
-        );
+    world.ai_traffic_enabled = config.ai_traffic_enabled;
+    if config.ai_traffic_enabled {
+        if let Some((seg_count, src)) = world.load_roads_auto_with_data_dir(&config.data_dir) {
+            println!(
+                "[INFO] Road network loaded: {} segments ({}) — Real-Road AI Traffic ENABLED",
+                seg_count, src
+            );
+        } else {
+            println!("[WARN] roads.bin not found — falling back to synthetic corridor AI traffic");
+        }
     } else {
-        println!("[WARN] roads.bin not found — falling back to synthetic corridor AI traffic");
+        println!("[INFO] AI Traffic disabled via configuration (--no-ai / TRMP_AI_TRAFFIC=0)");
     }
     let mut regional_weather = regional_weather::RegionalWeatherManager::new(0x5452_4D50_2026_0001);
     let mut road_events = road_events::RoadEventManager::new();
     let mut server_tick_counter: u64 = 0;
     let mut buf = [0u8; 2048];
 
-    // Initialize Persistent Ban & Role Database
-    let mut db = BanDatabase::new("bans_and_roles.json");
+    // Initialize Persistent Ban & Role Database inside per-instance data_dir
+    let bans_path = config.data_file_path("bans_and_roles.json");
+    let mut db = BanDatabase::new(&bans_path);
     if let Err(e) = db.load_or_init() {
-        eprintln!("[WARN] Could not load bans_and_roles.json: {}", e);
+        eprintln!("[WARN] Could not load {}: {}", bans_path.display(), e);
     }
-    println!("[INFO] Persistent Ban & Role Database loaded: {} active bans, {} staff roles", db.bans.len(), db.roles.len());
+    println!(
+        "[INFO] Persistent Ban & Role Database loaded ({}): {} active bans, {} staff roles",
+        bans_path.display(),
+        db.bans.len(),
+        db.roles.len()
+    );
 
-    // Initialize Persistent Account Database (Driver Anti-Impersonation & Hijack Protection)
-    let mut accounts = AccountDatabase::new("accounts.json");
+    // Initialize Persistent Account Database inside per-instance data_dir
+    let accounts_path = config.data_file_path("accounts.json");
+    let mut accounts = AccountDatabase::new(&accounts_path);
     if let Err(e) = accounts.load_or_init() {
-        eprintln!("[WARN] Could not load accounts.json: {}", e);
+        eprintln!("[WARN] Could not load {}: {}", accounts_path.display(), e);
     }
-    println!("[INFO] Persistent Account Database loaded: {} registered drivers", accounts.accounts.len());
+    println!(
+        "[INFO] Persistent Account Database loaded ({}): {} registered drivers",
+        accounts_path.display(),
+        accounts.accounts.len()
+    );
 
     // Initialize fast per-IP UDP rate limiter.
     //
@@ -390,31 +417,30 @@ fn main() -> io::Result<()> {
     let mut rate_limiter = IpRateLimiter::new(600, 5);
 
     // ── Sunucu imzalama anahtarı ──────────────────────────────────────────
-    // Özel anahtar (Ed25519 seed) SADECE bu makinede, "trump_server.key"
-    // dosyasında tutulur. Dosya yoksa rastgele üretilir ve yazılır.
+    // Özel anahtar (Ed25519 seed) SADECE bu makinede, data_dir içindeki
+    // "trump_server.key" dosyasında tutulur. Dosya yoksa rastgele üretilir ve yazılır.
     // İstemciler yalnızca imzalı ticket'ı taşır; public key doğrulama için
     // kullanılır.
-    let server_key_path = std::env::var("TRMP_SERVER_KEY_FILE")
-        .unwrap_or_else(|_| "trump_server.key".to_string());
-    let server_keys = match truckroad_shared::crypto::load_or_create_server_key(std::path::Path::new(&server_key_path)) {
+    let server_key_path = config.server_key_path();
+    let server_keys = match truckroad_shared::crypto::load_or_create_server_key(&server_key_path) {
         Ok(kp) => {
             println!(
                 "[SECURITY] Server signing key loaded from '{}' (public key {})",
-                server_key_path,
+                server_key_path.display(),
                 kp.public_key_hex()
             );
             // Public key ayrı bir dosyaya da yazılır: doğrulama aracı
             // (truckroad-auth --verify-ticket) ve üçüncü taraf istemciler
             // imzaları bu dosyadan doğrulayabilir.
-            let pub_path = std::path::Path::new(&server_key_path)
-                .with_extension("pub");
+            let pub_path = server_key_path.with_extension("pub");
             let _ = std::fs::write(&pub_path, kp.public_key_hex());
             kp
         }
         Err(e) => {
             eprintln!(
                 "[SECURITY FATAL] Server signing key could not be loaded from '{}': {}",
-                server_key_path, e
+                server_key_path.display(),
+                e
             );
             eprintln!("[SECURITY FATAL] Refusing to start: the ticket signing key must be server-side only.");
             std::process::exit(1);
@@ -636,7 +662,7 @@ fn main() -> io::Result<()> {
                         query_radius,
                     );
 
-                    if broadcast_ai_traffic {
+                    if broadcast_ai_traffic && world.ai_traffic_enabled {
                         let crowd_r_sq = world::CROWD_AI_RADIUS_M * world::CROWD_AI_RADIUS_M;
                         let mut nearby_real_players: usize = 0;
                         for &cand_id in &nearby_ids {
@@ -1039,12 +1065,46 @@ const PACKET_TYPE_TICKET_REQUEST: u8 = 0x13;
 /// verifier BEFORE it signs anything. Without a valid proof the server signs
 /// nothing, so the endpoint cannot be used to mint tickets for arbitrary
 /// accounts.
+fn escape_json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn format_banned_ticket_reply(ban: &BanEntry, now_secs: u64) -> String {
+    let permanent = ban.expires_at == 0;
+    let remaining_secs = if permanent {
+        0
+    } else {
+        ban.expires_at.saturating_sub(now_secs)
+    };
+    format!(
+        "{{\"success\":false,\"error\":\"BANNED\",\"reason\":\"{}\",\"remaining_secs\":{},\"permanent\":{}}}",
+        escape_json_str(&ban.reason),
+        remaining_secs,
+        permanent
+    )
+}
+
 fn handle_ticket_request(
     request: &[u8],
     signing: &truckroad_shared::crypto::SigningKey,
     src_addr: SocketAddr,
     socket: &UdpSocket,
     accounts: &mut AccountDatabase,
+    db: &BanDatabase,
 ) {
     // İstek sonunda bir oturum tokenı yankısı olabilir (istemci tokenı
     // öğrendiyse launcher her istekte yankılar). Yankı, metin ayrıştırmasından
@@ -1076,6 +1136,15 @@ fn handle_ticket_request(
                     return;
                 }
             };
+        if let Some(ban) = db.is_banned(steam_id, now) {
+            println!(
+                "[AUTH-REG BANNED] Account '{}' (SteamID: {}) rejected from {}: banned ({})",
+                username, steam_id, src_addr, ban.reason
+            );
+            let reply = format_banned_ticket_reply(ban, now);
+            let _ = socket.send_to(reply.as_bytes(), src_addr);
+            return;
+        }
         if timestamp + 600 < now {
             let _ = socket.send_to(b"{\"success\":false,\"error\":\"REQUEST_EXPIRED\"}", src_addr);
             return;
@@ -1117,6 +1186,18 @@ fn handle_ticket_request(
                 return;
             }
         };
+
+    // Yasaklama kontrolü: herhangi bir bilet üretmeden önce bu sunucudaki
+    // ban veritabanı kontrol edilir.
+    if let Some(ban) = db.is_banned(steam_id, now) {
+        println!(
+            "[TICKET BANNED] Ticket request rejected for banned SteamID {} ('{}') from {}: {}",
+            steam_id, username, src_addr, ban.reason
+        );
+        let reply = format_banned_ticket_reply(ban, now);
+        let _ = socket.send_to(reply.as_bytes(), src_addr);
+        return;
+    }
 
     // Zaman penceresi: her iki yönde saat kayması kontrol edilir.
     // İstemcinin Windows saati sunucudan birkaç dakika geride veya ileride
@@ -1254,6 +1335,7 @@ fn handle_packet(
             src_addr,
             socket,
             accounts,
+            db,
         );
         return;
     }
@@ -1273,7 +1355,8 @@ fn handle_packet(
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
 
-                let is_banned = db.is_banned(req.steam_id, now_unix).is_some();
+                let active_ban = db.is_banned(req.steam_id, now_unix).cloned();
+                let is_banned = active_ban.is_some();
 
                 let mut status = if req.protocol_version != PROTOCOL_VERSION {
                     println!(
@@ -1396,6 +1479,17 @@ fn handle_packet(
                 };
 
                 let _ = socket.send_to(&resp.serialize(), src_addr);
+                if status == HandshakeStatus::Banned {
+                    if let Some(ref ban) = active_ban {
+                        let remaining_secs = if ban.expires_at == 0 {
+                            0u32
+                        } else {
+                            ban.expires_at.saturating_sub(now_unix).min(u32::MAX as u64) as u32
+                        };
+                        let notice = build_server_notice(2, &ban.reason, remaining_secs);
+                        let _ = socket.send_to(&notice.to_bytes(), src_addr);
+                    }
+                }
                 if status == HandshakeStatus::Ok {
                     anticheat.register_player(assigned_id, false);
                     // Yeni oyuncu ilk paketinde meşru bir konum sıçraması yapabilir
@@ -1801,6 +1895,9 @@ fn handle_packet(
                             if db.is_admin(sender_steam) || sessions.active_count() <= 4 {
                                 let enable = matches!(arg.to_lowercase().as_str(), "1" | "on" | "ac" | "aktif" | "true");
                                 world.ai_traffic_enabled = enable;
+                                if enable && !world.has_road_graph() {
+                                    let _ = world.load_roads_auto_with_data_dir(&config.data_dir);
+                                }
                                 let ws_bytes = world.build_world_state_packet().to_bytes();
                                 for p in sessions.iter() {
                                     let _ = socket.send_to(&ws_bytes, p.addr);
@@ -2655,7 +2752,7 @@ fn write_server_status_json(
     out.push_str("{\n");
     out.push_str("  \"status\": \"online\",\n");
     out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
-    out.push_str("  \"version\": \"v0.3.13\",\n");
+    out.push_str("  \"version\": \"v0.3.14\",\n");
     out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
     out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
     out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));
@@ -2694,14 +2791,17 @@ fn write_server_status_json(
     }
     out.push_str("  ]\n}\n");
 
-    let _ = std::fs::write("server_status.json", &out);
-    if std::path::Path::new("server-deploy-vds").exists() {
+    let status_path = config.data_file_path("server_status.json");
+    let _ = std::fs::write(&status_path, &out);
+    if (config.data_dir.as_os_str().is_empty() || config.data_dir == std::path::Path::new("."))
+        && std::path::Path::new("server-deploy-vds").exists()
+    {
         let _ = std::fs::write("server-deploy-vds/server_status.json", &out);
     }
 }
 
 /// Version string advertised in `LiveDirectoryResponse (0x18)` directory snapshots.
-const LIVE_DIRECTORY_VERSION: &str = "v0.3.13";
+const LIVE_DIRECTORY_VERSION: &str = "v0.3.14";
 
 /// Builds the live server status & map snapshot for `LiveDirectoryResponse (0x18)`.
 fn build_live_directory_snapshot(
@@ -3133,12 +3233,14 @@ mod tests {
             &proof,
         );
 
+        let ban_db = BanDatabase::new(std::env::temp_dir().join("trmp_test_skew_bans.json"));
         handle_ticket_request(
             req.as_bytes(),
             &kp.signing,
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
 
         let mut buf = [0u8; 1024];
@@ -3417,6 +3519,7 @@ mod tests {
         ));
         let _ = std::fs::remove_file(&acc_path);
         let mut accounts = AccountDatabase::new(&acc_path);
+        let ban_db = BanDatabase::new(std::env::temp_dir().join("trmp_tofu_test_bans.json"));
 
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -3438,6 +3541,7 @@ mod tests {
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
         let mut rx = [0u8; 512];
         let (n, _) = client_sock.recv_from(&mut rx).unwrap();
@@ -3468,6 +3572,7 @@ mod tests {
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
         let (n, _) = client_sock.recv_from(&mut rx).unwrap();
         let tick_reply = String::from_utf8_lossy(&rx[..n]);
@@ -3486,6 +3591,7 @@ mod tests {
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
         let (n, _) = client_sock.recv_from(&mut rx).unwrap();
         let hijack_reply = String::from_utf8_lossy(&rx[..n]);
@@ -3504,6 +3610,7 @@ mod tests {
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
         let (n, _) = client_sock.recv_from(&mut rx).unwrap();
         let fh_reply = String::from_utf8_lossy(&rx[..n]);
@@ -3522,6 +3629,7 @@ mod tests {
             client_addr,
             &server_sock,
             &mut accounts,
+            &ban_db,
         );
         let (n, _) = client_sock.recv_from(&mut rx).unwrap();
         let fb_reply = String::from_utf8_lossy(&rx[..n]);
@@ -3621,7 +3729,7 @@ mod tests {
 
         let snap = build_live_directory_snapshot(&cfg, &sessions, &world, &road_events, now_ms);
         assert_eq!(snap.name, "TruckRoad Europe 1");
-        assert_eq!(snap.version, "v0.3.13");
+        assert_eq!(snap.version, "v0.3.14");
         assert_eq!(snap.players_online, 2);
         assert_eq!(snap.max_players, 128);
         assert!(snap.ai_traffic);
@@ -3639,7 +3747,7 @@ mod tests {
             .expect("valid framed 0x18 JSON");
 
         assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
-        assert!(json.contains("\"version\":\"v0.3.13\""));
+        assert!(json.contains("\"version\":\"v0.3.14\""));
         assert!(json.contains("\"players_online\":2"));
         assert!(json.contains("\"max_players\":128"));
         assert!(json.contains("\"ai_traffic\":true"));
@@ -3785,7 +3893,7 @@ mod tests {
         let json = truckroad_shared::parse_live_directory_response_packet(&rx[..n])
             .expect("received datagram must be valid 0x18 JSON");
         assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
-        assert!(json.contains("\"version\":\"v0.3.13\""));
+        assert!(json.contains("\"version\":\"v0.3.14\""));
         assert!(json.contains("\"players_online\":1"));
         assert!(json.contains("\"max_players\":128"));
         assert!(json.contains("\"speed_limit_kph\":130"));
@@ -3795,5 +3903,510 @@ mod tests {
         assert!(json.contains("\"ncz\":true"));
         assert!(json.contains("\"kind\":\"roadwork\""));
         assert!(json.contains("\"ttl\":300"));
+    }
+
+    #[test]
+    fn format_banned_ticket_reply_escapes_reason_and_computes_remaining_and_permanent() {
+        let temp_ban = BanEntry {
+            steam_id: 76561198123456789,
+            player_name: "TrollDriver".to_string(),
+            banned_by_steam_id: 76561198888313060,
+            reason: "Ters Yön & \"Ramming\" \\ Konvoy".to_string(),
+            banned_at: 1_700_000_000,
+            expires_at: 1_700_003_600,
+        };
+        let temp_json = format_banned_ticket_reply(&temp_ban, 1_700_001_000);
+        assert_eq!(
+            temp_json,
+            r#"{"success":false,"error":"BANNED","reason":"Ters Yön & \"Ramming\" \\ Konvoy","remaining_secs":2600,"permanent":false}"#
+        );
+
+        let perm_ban = BanEntry {
+            steam_id: 76561198123456789,
+            player_name: "Cheater".to_string(),
+            banned_by_steam_id: 76561198888313060,
+            reason: "Speedhack\nFlyhack".to_string(),
+            banned_at: 1_700_000_000,
+            expires_at: 0,
+        };
+        let perm_json = format_banned_ticket_reply(&perm_ban, 1_700_001_000);
+        assert_eq!(
+            perm_json,
+            r#"{"success":false,"error":"BANNED","reason":"Speedhack\nFlyhack","remaining_secs":0,"permanent":true}"#
+        );
+    }
+
+    /// Boots a live independent server instance on an ephemeral localhost UDP port
+    /// using its configured `--data-dir` and `--no-ai` / `--ai` settings.
+    fn spawn_test_server_instance(
+        config: ServerConfig,
+        running: Arc<AtomicBool>,
+    ) -> (SocketAddr, std::thread::JoinHandle<()>) {
+        config.ensure_data_dir().expect("must create data_dir");
+        let socket = UdpSocket::bind(&config.bind_address).expect("bind ephemeral UDP");
+        socket
+            .set_read_timeout(Some(Duration::from_millis(15)))
+            .expect("set_read_timeout");
+        let addr = socket.local_addr().expect("local_addr");
+
+        let handle = std::thread::spawn(move || {
+            let mut sessions = SessionManager::new();
+            let mut anticheat_cfg = anticheat::AntiCheatConfig::default();
+            anticheat_cfg.max_speed_kph = config.max_speed_kph;
+            let anticheat = anticheat::AntiCheatEngine::new(anticheat_cfg);
+            let zones = zones::ZoneRegistry::load_with_data_dir(&config.data_dir, "ncz_zones.txt");
+            let mut world = ServerWorld::new();
+            world.ai_traffic_enabled = config.ai_traffic_enabled;
+            let mut regional_weather = regional_weather::RegionalWeatherManager::new(0x5452_4D50);
+            let mut road_events = road_events::RoadEventManager::new();
+
+            let bans_path = config.data_file_path("bans_and_roles.json");
+            let mut db = BanDatabase::new(&bans_path);
+            db.load_or_init().expect("load_or_init bans_and_roles.json");
+
+            let accounts_path = config.data_file_path("accounts.json");
+            let mut accounts = AccountDatabase::new(&accounts_path);
+            accounts.load_or_init().expect("load_or_init accounts.json");
+
+            let server_key_path = config.data_file_path("trump_server.key");
+            let server_keys =
+                truckroad_shared::crypto::load_or_create_server_key(&server_key_path)
+                    .expect("load_or_create_server_key");
+            let pub_path = server_key_path.with_extension("pub");
+            let _ = std::fs::write(&pub_path, server_keys.public_key_hex());
+
+            let used_tickets: UsedTickets =
+                std::sync::Mutex::new(std::collections::HashMap::new());
+            let token_policy = SessionTokenPolicy::default();
+            let mut rate_limiter = IpRateLimiter::new(600, 20);
+            let start_time = Instant::now();
+            let mut buf = [0u8; 2048];
+
+            write_server_status_json(&config, &sessions, &accounts, &db, 0);
+
+            while running.load(Ordering::SeqCst) {
+                if let Ok((amt, src_addr)) = socket.recv_from(&mut buf) {
+                    let data = &buf[..amt];
+                    let is_trmp = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes();
+                    let is_handshake = is_trmp && data[4] == (PacketType::HandshakeRequest as u8);
+                    let has_active_session = sessions.get_id_by_addr(&src_addr).is_some();
+                    let now = Instant::now();
+
+                    let session_id = if allow_unauthenticated_packet(data, has_active_session) {
+                        None
+                    } else {
+                        match authorise_session(&src_addr, data, &mut sessions, &token_policy, now)
+                        {
+                            SessionAuth::Authorised(id) => Some(id),
+                            SessionAuth::Rejected(_) => continue,
+                        }
+                    };
+
+                    if !rate_limiter.check_packet_session(
+                        src_addr.ip(),
+                        session_id,
+                        is_handshake,
+                        now,
+                    ) {
+                        continue;
+                    }
+
+                    let now_epoch_ms = start_time.elapsed().as_millis() as u64;
+                    handle_packet(
+                        data,
+                        src_addr,
+                        &socket,
+                        &mut sessions,
+                        &config,
+                        &anticheat,
+                        &zones,
+                        &mut db,
+                        &mut accounts,
+                        &mut world,
+                        &mut regional_weather,
+                        &mut road_events,
+                        now_epoch_ms,
+                        &server_keys.signing,
+                        &server_keys.verifying,
+                        &used_tickets,
+                        session_id,
+                    );
+                }
+            }
+            write_server_status_json(
+                &config,
+                &sessions,
+                &accounts,
+                &db,
+                start_time.elapsed().as_secs(),
+            );
+        });
+
+        (addr, handle)
+    }
+
+    #[test]
+    fn two_independent_servers_simultaneous_data_dir_ai_and_ban_isolation() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "trmp_two_servers_iso_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let s1_dir = base_tmp.join("s1");
+        let s2_dir = base_tmp.join("s2");
+        let _ = std::fs::remove_dir_all(&base_tmp);
+
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let test_steam_id = 76561198555555555u64;
+        let test_username = "SerbestSofor";
+        let test_secret_hex = "444455556666777788889999aaaabbbbccccddddeeeeffff0000111122223333";
+
+        // Pre-seed a temporary ban on Server 1 (--data-dir <tmp>/s1) BEFORE booting Server 1
+        std::fs::create_dir_all(&s1_dir).unwrap();
+        {
+            let mut s1_bans = BanDatabase::new(s1_dir.join("bans_and_roles.json"));
+            s1_bans.load_or_init().unwrap();
+            s1_bans
+                .add_ban(BanEntry {
+                    steam_id: test_steam_id,
+                    player_name: test_username.to_string(),
+                    banned_by_steam_id: 76561198888313060,
+                    reason: "Ters Yon & Konvoy Sabotaji".to_string(),
+                    banned_at: now_unix,
+                    expires_at: now_unix + 3600,
+                })
+                .unwrap();
+        }
+
+        // Configure Server 1: --data-dir <tmp>/s1 --no-ai
+        let mut cfg1 = ServerConfig::default();
+        cfg1.apply_args(&[
+            "--bind",
+            "127.0.0.1:0",
+            "--data-dir",
+            s1_dir.to_str().unwrap(),
+            "--no-ai",
+            "--name",
+            "TruckRoad Server 1 (No AI)",
+        ]);
+        assert!(!cfg1.ai_traffic_enabled);
+
+        // Configure Server 2: --data-dir <tmp>/s2 (AI enabled by default, clean ban list)
+        let mut cfg2 = ServerConfig::default();
+        cfg2.apply_args(&[
+            "--bind",
+            "127.0.0.1:0",
+            "--data-dir",
+            s2_dir.to_str().unwrap(),
+            "--name",
+            "TruckRoad Server 2 (AI Traffic)",
+        ]);
+        assert!(cfg2.ai_traffic_enabled);
+
+        let running = Arc::new(AtomicBool::new(true));
+        let (s1_addr, h1) = spawn_test_server_instance(cfg1, running.clone());
+        let (s2_addr, h2) = spawn_test_server_instance(cfg2, running.clone());
+        assert_ne!(s1_addr, s2_addr);
+
+        let client_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut rx = [0u8; 16384];
+
+        // (a) Player sends 0x13 TicketRequest (both TRMP-REG-V1 and TRMP-REQ-V1) to Server 1
+        //     -> receives exact BANNED JSON contract!
+        let reg_str = truckroad_shared::crypto::create_account_register_request(
+            test_steam_id,
+            test_username,
+            now_unix,
+            test_secret_hex,
+        );
+        let mut reg_pkt = Vec::with_capacity(5 + reg_str.len());
+        reg_pkt.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        reg_pkt.push(PACKET_TYPE_TICKET_REQUEST);
+        reg_pkt.extend_from_slice(reg_str.as_bytes());
+
+        client_sock.send_to(&reg_pkt, s1_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 1 must reply to banned TRMP-REG-V1");
+        assert_eq!(from, s1_addr);
+        let s1_reg_reply = String::from_utf8_lossy(&rx[..n]).to_string();
+        assert!(
+            s1_reg_reply.starts_with(
+                "{\"success\":false,\"error\":\"BANNED\",\"reason\":\"Ters Yon & Konvoy Sabotaji\",\"remaining_secs\":"
+            ),
+            "unexpected Server 1 REG ban reply: {}",
+            s1_reg_reply
+        );
+        assert!(
+            s1_reg_reply.ends_with(",\"permanent\":false}"),
+            "unexpected Server 1 REG ban reply suffix: {}",
+            s1_reg_reply
+        );
+
+        let nonce = truckroad_shared::crypto::random_nonce();
+        let secret_bytes = truckroad_shared::crypto::hex_decode(test_secret_hex).unwrap();
+        let proof = truckroad_shared::crypto::identity_proof(
+            &secret_bytes,
+            test_steam_id,
+            test_username,
+            &nonce,
+            now_unix,
+        );
+        let req_str = truckroad_shared::crypto::create_ticket_request(
+            test_steam_id,
+            test_username,
+            now_unix,
+            &nonce,
+            &proof,
+        );
+        let mut treq_pkt = Vec::with_capacity(5 + req_str.len());
+        treq_pkt.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        treq_pkt.push(PACKET_TYPE_TICKET_REQUEST);
+        treq_pkt.extend_from_slice(req_str.as_bytes());
+
+        client_sock.send_to(&treq_pkt, s1_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 1 must reply to banned 0x13 TicketRequest");
+        assert_eq!(from, s1_addr);
+        let s1_treq_reply = String::from_utf8_lossy(&rx[..n]).to_string();
+        assert!(
+            s1_treq_reply.contains("\"success\":false,\"error\":\"BANNED\""),
+            "got {}",
+            s1_treq_reply
+        );
+        assert!(
+            s1_treq_reply.contains("\"reason\":\"Ters Yon & Konvoy Sabotaji\""),
+            "got {}",
+            s1_treq_reply
+        );
+        assert!(
+            s1_treq_reply.contains("\"permanent\":false"),
+            "got {}",
+            s1_treq_reply
+        );
+
+        // (b) Player sends 0x01 HandshakeRequest to Server 1 -> receives HandshakeStatus::Banned
+        //     AND ServerNoticePacket with ban reason & remaining duration!
+        let hs_s1 = HandshakeRequest {
+            protocol_version: PROTOCOL_VERSION,
+            player_name: test_username.to_string(),
+            steam_id: test_steam_id,
+            session_ticket: String::new(),
+        };
+        client_sock.send_to(&hs_s1.serialize(), s1_addr).unwrap();
+        let mut saw_hs_banned = false;
+        let mut saw_ban_notice = false;
+        for _ in 0..2 {
+            let (n, from) = client_sock
+                .recv_from(&mut rx)
+                .expect("Server 1 must reply to banned HandshakeRequest");
+            assert_eq!(from, s1_addr);
+            if n >= 61 && rx[4] == PacketType::HandshakeResponse as u8 {
+                let resp = HandshakeResponse::deserialize(&rx[..n])
+                    .expect("valid HandshakeResponse from Server 1");
+                assert_eq!(resp.status, HandshakeStatus::Banned);
+                saw_hs_banned = true;
+            } else if n == ServerNoticePacket::SIZE && rx[4] == PacketType::ServerNotice as u8 {
+                let notice = ServerNoticePacket::from_bytes(&rx[..n])
+                    .expect("valid ServerNoticePacket from Server 1");
+                let ntype = notice.notice_type;
+                let ndur = notice.duration_seconds;
+                assert_eq!(ntype, 2, "notice_type 2 = Ban");
+                assert!(ndur > 3500 && ndur <= 3600, "unexpected ban duration {}", ndur);
+                assert_eq!(notice.reason_str(), "Ters Yon & Konvoy Sabotaji");
+                saw_ban_notice = true;
+            }
+        }
+        assert!(saw_hs_banned, "must receive HandshakeStatus::Banned from Server 1");
+        assert!(saw_ban_notice, "must receive ServerNoticePacket with ban reason from Server 1");
+
+        // (c) Immediately afterward, the SAME player sends TOFU TRMP-REG-V1 + 0x13 TicketRequest
+        //     to Server 2 -> receives a valid Ed25519 signed ticket, sends 0x01 HandshakeRequest
+        //     to Server 2 -> receives HandshakeStatus::Ok!
+        client_sock.send_to(&reg_pkt, s2_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 2 must accept TOFU TRMP-REG-V1");
+        assert_eq!(from, s2_addr);
+        let s2_reg_reply = String::from_utf8_lossy(&rx[..n]).to_string();
+        assert!(
+            s2_reg_reply.contains("\"success\":true,\"status\":\"REGISTERED\""),
+            "expected REGISTERED on Server 2, got {}",
+            s2_reg_reply
+        );
+
+        client_sock.send_to(&treq_pkt, s2_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 2 must issue signed Ed25519 ticket");
+        assert_eq!(from, s2_addr);
+        let s2_treq_reply = String::from_utf8_lossy(&rx[..n]).to_string();
+        let marker = "\"ticket\":\"";
+        let start = s2_treq_reply
+            .find(marker)
+            .expect("Server 2 reply must contain signed ticket")
+            + marker.len();
+        let end = s2_treq_reply[start..].find('"').unwrap() + start;
+        let s2_ticket = s2_treq_reply[start..end].to_string();
+        assert!(s2_ticket.starts_with("TRMP-V4-ED25519-"));
+
+        let hs_s2 = HandshakeRequest {
+            protocol_version: PROTOCOL_VERSION,
+            player_name: test_username.to_string(),
+            steam_id: test_steam_id,
+            session_ticket: s2_ticket,
+        };
+        client_sock.send_to(&hs_s2.serialize(), s2_addr).unwrap();
+
+        let mut s2_hs_ok = false;
+        for _ in 0..6 {
+            if let Ok((n, from)) = client_sock.recv_from(&mut rx) {
+                if from == s2_addr && n >= 61 && rx[4] == PacketType::HandshakeResponse as u8 {
+                    let resp = HandshakeResponse::deserialize(&rx[..n])
+                        .expect("valid HandshakeResponse from Server 2");
+                    assert_eq!(resp.status, HandshakeStatus::Ok);
+                    assert!(resp.assigned_player_id > 0);
+                    s2_hs_ok = true;
+                    break;
+                }
+            }
+        }
+        assert!(s2_hs_ok, "Player banned on Server 1 MUST be accepted on Server 2!");
+
+        // Drain any remaining join packets (WorldStateSync, RegionalWeather, TRMS token, SpeedLimit notice)
+        client_sock
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        while client_sock.recv_from(&mut rx).is_ok() {}
+        client_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+
+        // (d) Verify 0x17 LiveDirectoryQuery -> 0x18 LiveDirectoryResponse returns
+        //     "ai_traffic":false on Server 1 and "ai_traffic":true on Server 2!
+        let dir_q = LiveDirectoryQueryPacket::new(1, 1_710_000_000_000).to_bytes();
+
+        client_sock.send_to(&dir_q, s1_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 1 0x18 LiveDirectoryResponse");
+        assert_eq!(from, s1_addr);
+        let s1_dir_json = truckroad_shared::parse_live_directory_response_packet(&rx[..n])
+            .expect("valid 0x18 JSON from Server 1");
+        assert!(
+            s1_dir_json.contains("\"ai_traffic\":false"),
+            "Server 1 (--no-ai) must report ai_traffic:false, got {}",
+            s1_dir_json
+        );
+        assert!(
+            s1_dir_json.contains("\"players_online\":0"),
+            "Server 1 must have 0 players online, got {}",
+            s1_dir_json
+        );
+        assert!(
+            s1_dir_json.contains("\"version\":\"v0.3.14\""),
+            "Server 1 must report version v0.3.14, got {}",
+            s1_dir_json
+        );
+
+        client_sock.send_to(&dir_q, s2_addr).unwrap();
+        let (n, from) = client_sock
+            .recv_from(&mut rx)
+            .expect("Server 2 0x18 LiveDirectoryResponse");
+        assert_eq!(from, s2_addr);
+        let s2_dir_json = truckroad_shared::parse_live_directory_response_packet(&rx[..n])
+            .expect("valid 0x18 JSON from Server 2");
+        assert!(
+            s2_dir_json.contains("\"ai_traffic\":true"),
+            "Server 2 must report ai_traffic:true, got {}",
+            s2_dir_json
+        );
+        assert!(
+            s2_dir_json.contains("\"players_online\":1"),
+            "Server 2 must have 1 player online, got {}",
+            s2_dir_json
+        );
+
+        // Shut down both server threads cleanly
+        running.store(false, Ordering::SeqCst);
+        let _ = h1.join();
+        let _ = h2.join();
+
+        // (e) Verify s1 and s2 each have their own distinct trump_server.key,
+        //     accounts.json, and bans_and_roles.json on disk!
+        let s1_key_path = s1_dir.join("trump_server.key");
+        let s2_key_path = s2_dir.join("trump_server.key");
+        let s1_acc_path = s1_dir.join("accounts.json");
+        let s2_acc_path = s2_dir.join("accounts.json");
+        let s1_ban_path = s1_dir.join("bans_and_roles.json");
+        let s2_ban_path = s2_dir.join("bans_and_roles.json");
+
+        assert!(s1_key_path.is_file(), "s1/trump_server.key must exist");
+        assert!(s2_key_path.is_file(), "s2/trump_server.key must exist");
+        assert!(s1_acc_path.is_file(), "s1/accounts.json must exist");
+        assert!(s2_acc_path.is_file(), "s2/accounts.json must exist");
+        assert!(s1_ban_path.is_file(), "s1/bans_and_roles.json must exist");
+        assert!(s2_ban_path.is_file(), "s2/bans_and_roles.json must exist");
+
+        let s1_key_bytes = std::fs::read(&s1_key_path).unwrap();
+        let s2_key_bytes = std::fs::read(&s2_key_path).unwrap();
+        assert_ne!(
+            s1_key_bytes, s2_key_bytes,
+            "Server 1 and Server 2 must generate distinct Ed25519 signing keys!"
+        );
+
+        let s1_acc_content = std::fs::read_to_string(&s1_acc_path).unwrap().to_ascii_lowercase();
+        let s2_acc_content = std::fs::read_to_string(&s2_acc_path).unwrap().to_ascii_lowercase();
+        assert!(
+            !s1_acc_content.contains(&test_username.to_ascii_lowercase()),
+            "Banned player must NOT be registered in s1/accounts.json"
+        );
+        assert!(
+            s2_acc_content.contains(&test_username.to_ascii_lowercase()),
+            "Player must be registered in s2/accounts.json"
+        );
+
+        let s1_ban_content = std::fs::read_to_string(&s1_ban_path).unwrap();
+        let s2_ban_content = std::fs::read_to_string(&s2_ban_path).unwrap();
+        assert!(
+            s1_ban_content.contains("Ters Yon & Konvoy Sabotaji"),
+            "s1/bans_and_roles.json must contain the Server 1 ban"
+        );
+        assert!(
+            !s2_ban_content.contains("Ters Yon & Konvoy Sabotaji"),
+            "s2/bans_and_roles.json must NOT contain Server 1's ban"
+        );
+        assert!(s1_dir.join("trump_server.pub").is_file());
+        assert!(s2_dir.join("trump_server.pub").is_file());
+        assert!(s1_dir.join("server_status.json").is_file());
+        assert!(s2_dir.join("server_status.json").is_file());
+
+        // Verify read-only shared map/world assets (ncz_zones.txt & roads.bin)
+        // resolve from data_dir first and fall back cleanly to CWD / repo bin/
+        // when data_dir only holds per-instance state files!
+        let fallback_zones = zones::ZoneRegistry::load_with_data_dir(&s1_dir, "ncz_zones.txt");
+        assert_eq!(
+            fallback_zones.len(),
+            1161,
+            "ncz_zones.txt must fall back cleanly to shared bin/ncz_zones.txt when absent in data_dir"
+        );
+        let mut fallback_world = ServerWorld::new();
+        let loaded_roads = fallback_world.load_roads_auto_with_data_dir(&s2_dir);
+        assert!(
+            loaded_roads.is_some() && fallback_world.road_segment_count() > 100_000,
+            "roads.bin must fall back cleanly to shared bin/roads.bin when absent in data_dir"
+        );
+
+        let _ = std::fs::remove_dir_all(&base_tmp);
     }
 }

@@ -1,3 +1,6 @@
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub bind_address: String,
     pub server_name: String,
@@ -10,6 +13,16 @@ pub struct ServerConfig {
     pub aoi_ring2_hz: u8,
     pub aoi_ring3_hz: u8,
     pub timeout_seconds: u64,
+    pub data_dir: PathBuf,
+    pub ai_traffic_enabled: bool,
+}
+
+pub fn parse_ai_traffic_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "0" | "false" | "no" | "off" => Some(false),
+        "1" | "true" | "yes" | "on" => Some(true),
+        _ => None,
+    }
 }
 
 impl ServerConfig {
@@ -17,51 +30,106 @@ impl ServerConfig {
         let mut cfg = Self::default();
 
         let args: Vec<String> = std::env::args().collect();
-        let mut i = 1;
+        if args.len() > 1 {
+            cfg.apply_args(&args[1..]);
+        }
+
+        cfg
+    }
+
+    pub fn apply_args<S: AsRef<str>>(&mut self, args: &[S]) {
+        let mut i = 0;
         while i < args.len() {
-            match args[i].as_str() {
+            let arg = args[i].as_ref();
+            match arg {
                 "--port" | "-p" if i + 1 < args.len() => {
-                    cfg.bind_address = format!("0.0.0.0:{}", args[i + 1]);
+                    self.bind_address = format!("0.0.0.0:{}", args[i + 1].as_ref());
                     i += 1;
                 }
                 "--bind" | "-b" if i + 1 < args.len() => {
-                    cfg.bind_address = args[i + 1].clone();
+                    self.bind_address = args[i + 1].as_ref().to_string();
                     i += 1;
                 }
                 "--name" | "-n" if i + 1 < args.len() => {
-                    cfg.server_name = args[i + 1].clone();
+                    self.server_name = args[i + 1].as_ref().to_string();
                     i += 1;
                 }
                 "--tick-rate" | "-t" if i + 1 < args.len() => {
-                    if let Ok(hz) = args[i + 1].parse::<u8>() {
+                    if let Ok(hz) = args[i + 1].as_ref().parse::<u8>() {
                         if hz >= 10 && hz <= 128 {
-                            cfg.tick_rate_hz = hz;
+                            self.tick_rate_hz = hz;
                         }
                     }
                     i += 1;
                 }
                 "--speed-limit" | "--max-speed" | "-s" if i + 1 < args.len() => {
-                    if let Ok(spd) = args[i + 1].parse::<f64>() {
+                    if let Ok(spd) = args[i + 1].as_ref().parse::<f64>() {
                         if spd >= 50.0 && spd <= 300.0 {
-                            cfg.max_speed_kph = spd;
+                            self.max_speed_kph = spd;
                         }
                     }
                     i += 1;
                 }
                 "--aoi" | "--aoi-radius" if i + 1 < args.len() => {
-                    if let Ok(r) = args[i + 1].parse::<f32>() {
+                    if let Ok(r) = args[i + 1].as_ref().parse::<f32>() {
                         if r >= 100.0 && r <= 2000.0 {
-                            cfg.aoi_radius_m = r;
+                            self.aoi_radius_m = r;
                         }
                     }
                     i += 1;
+                }
+                "--data-dir" | "-d" if i + 1 < args.len() => {
+                    let dir = args[i + 1].as_ref().trim();
+                    if !dir.is_empty() {
+                        self.data_dir = PathBuf::from(dir);
+                    }
+                    i += 1;
+                }
+                s if s.starts_with("--data-dir=") => {
+                    let dir = s["--data-dir=".len()..].trim();
+                    if !dir.is_empty() {
+                        self.data_dir = PathBuf::from(dir);
+                    }
+                }
+                "--no-ai" => {
+                    self.ai_traffic_enabled = false;
+                }
+                "--ai" => {
+                    self.ai_traffic_enabled = true;
                 }
                 _ => {}
             }
             i += 1;
         }
+    }
 
-        cfg
+    pub fn ensure_data_dir(&self) -> std::io::Result<()> {
+        if !self.data_dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(&self.data_dir)?;
+        }
+        Ok(())
+    }
+
+    pub fn data_file_path(&self, file_name: &str) -> PathBuf {
+        if self.data_dir.as_os_str().is_empty() || self.data_dir == Path::new(".") {
+            PathBuf::from(file_name)
+        } else {
+            self.data_dir.join(file_name)
+        }
+    }
+
+    pub fn server_key_path(&self) -> PathBuf {
+        if let Ok(env_key) = std::env::var("TRMP_SERVER_KEY_FILE") {
+            let trimmed = env_key.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if p.is_absolute() {
+                    return p;
+                }
+                return self.data_file_path(trimmed);
+            }
+        }
+        self.data_file_path("trump_server.key")
     }
 }
 
@@ -120,6 +188,18 @@ impl Default for ServerConfig {
             .filter(|&hz| hz >= 1 && hz <= aoi_ring2_hz)
             .unwrap_or(5);
 
+        let data_dir = std::env::var("TRMP_DATA_DIR")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        let ai_traffic_enabled = std::env::var("TRMP_AI_TRAFFIC")
+            .ok()
+            .and_then(|s| parse_ai_traffic_flag(&s))
+            .unwrap_or(true);
+
         Self {
             bind_address,
             server_name,
@@ -132,6 +212,8 @@ impl Default for ServerConfig {
             aoi_ring2_hz,
             aoi_ring3_hz,
             timeout_seconds: 60,
+            data_dir,
+            ai_traffic_enabled,
         }
     }
 }
@@ -169,5 +251,46 @@ mod tests {
         let dx_far = 501.0f64;
         let dz_far = 0.0f64;
         assert!(dx_far * dx_far + dz_far * dz_far > max_sq);
+    }
+
+    #[test]
+    fn test_data_dir_and_ai_traffic_cli_and_env_parsing() {
+        assert_eq!(parse_ai_traffic_flag("0"), Some(false));
+        assert_eq!(parse_ai_traffic_flag("false"), Some(false));
+        assert_eq!(parse_ai_traffic_flag("NO"), Some(false));
+        assert_eq!(parse_ai_traffic_flag("Off"), Some(false));
+        assert_eq!(parse_ai_traffic_flag("1"), Some(true));
+        assert_eq!(parse_ai_traffic_flag("true"), Some(true));
+        assert_eq!(parse_ai_traffic_flag("YES"), Some(true));
+        assert_eq!(parse_ai_traffic_flag("on"), Some(true));
+        assert_eq!(parse_ai_traffic_flag("invalid"), None);
+
+        let mut cfg = ServerConfig::default();
+        assert!(cfg.ai_traffic_enabled);
+        assert_eq!(cfg.data_file_path("accounts.json"), PathBuf::from("accounts.json"));
+
+        cfg.apply_args(&["--data-dir", "instances/s1", "--no-ai", "--port", "24701", "--name", "Europe 1"]);
+        assert_eq!(cfg.data_dir, PathBuf::from("instances/s1"));
+        assert!(!cfg.ai_traffic_enabled);
+        assert_eq!(cfg.bind_address, "0.0.0.0:24701");
+        assert_eq!(cfg.server_name, "Europe 1");
+        assert_eq!(
+            cfg.data_file_path("accounts.json"),
+            PathBuf::from("instances/s1").join("accounts.json")
+        );
+        assert_eq!(
+            cfg.data_file_path("bans_and_roles.json"),
+            PathBuf::from("instances/s1").join("bans_and_roles.json")
+        );
+
+        // Short flag -d and --ai override back to true
+        cfg.apply_args(&["-d", "instances/s2", "--ai"]);
+        assert_eq!(cfg.data_dir, PathBuf::from("instances/s2"));
+        assert!(cfg.ai_traffic_enabled);
+
+        // --data-dir=<path> equals syntax
+        cfg.apply_args(&["--data-dir=instances/s3", "--no-ai"]);
+        assert_eq!(cfg.data_dir, PathBuf::from("instances/s3"));
+        assert!(!cfg.ai_traffic_enabled);
     }
 }

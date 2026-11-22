@@ -219,8 +219,19 @@ impl ServerWorld {
 
     /// Discovers and loads `roads.bin` from standard server paths.
     /// Returns `Some((segment_count, source_path))` on success, or `None` when falling back.
+    #[allow(dead_code)]
     pub fn load_roads_auto(&mut self) -> Option<(usize, String)> {
         let graph = RoadGraph::discover_and_load()?;
+        let count = graph.segment_count();
+        let src = graph.source_path().unwrap_or("roads.bin").to_string();
+        self.road_graph = Some(graph);
+        Some((count, src))
+    }
+
+    /// Discovers and loads `roads.bin`, checking `data_dir` first before falling back
+    /// to standard working directory / executable directory deployment paths.
+    pub fn load_roads_auto_with_data_dir(&mut self, data_dir: &std::path::Path) -> Option<(usize, String)> {
+        let graph = RoadGraph::discover_and_load_with_data_dir(Some(data_dir))?;
         let count = graph.segment_count();
         let src = graph.source_path().unwrap_or("roads.bin").to_string();
         self.road_graph = Some(graph);

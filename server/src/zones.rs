@@ -102,28 +102,53 @@ impl ZoneRegistry {
         }
     }
 
+    #[allow(dead_code)]
     pub fn load<P: AsRef<Path>>(path: P) -> Self {
-        let p = path.as_ref();
-        // Dosyayı verilen yoldan, üst dizinlerden veya çalışan ikili dosya (current_exe) dizininden ara
-        let mut content = fs::read_to_string(p)
-            .or_else(|_| fs::read_to_string(Path::new("..").join(p)))
-            .or_else(|_| fs::read_to_string(Path::new("../..").join(p)));
+        Self::load_with_data_dir(Path::new("."), path)
+    }
 
-        if content.is_err() {
-            if let Ok(mut exe) = std::env::current_exe() {
-                exe.pop(); // exe directory
-                content = fs::read_to_string(exe.join(p))
-                    .or_else(|_| fs::read_to_string(exe.join("..").join(p)))
-                    .or_else(|_| fs::read_to_string(exe.join("../..").join(p)));
+    pub fn load_with_data_dir<D: AsRef<Path>, P: AsRef<Path>>(data_dir: D, path: P) -> Self {
+        let d = data_dir.as_ref();
+        let p = path.as_ref();
+
+        let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+        if !d.as_os_str().is_empty() && d != Path::new(".") {
+            candidates.push(d.join(p));
+        }
+        if let Ok(env_dir) = std::env::var("TRMP_DATA_DIR") {
+            let trimmed = env_dir.trim();
+            if !trimmed.is_empty() {
+                candidates.push(Path::new(trimmed).join(p));
+            }
+        }
+        candidates.push(p.to_path_buf());
+        candidates.push(Path::new("bin").join(p));
+        candidates.push(Path::new("..").join(p));
+        candidates.push(Path::new("../bin").join(p));
+        candidates.push(Path::new("../..").join(p));
+        candidates.push(Path::new("../../bin").join(p));
+        candidates.push(Path::new("server-deploy-vds").join(p));
+
+        if let Ok(mut exe) = std::env::current_exe() {
+            exe.pop(); // exe directory
+            candidates.push(exe.join(p));
+            candidates.push(exe.join("bin").join(p));
+            candidates.push(exe.join("..").join(p));
+            candidates.push(exe.join("..").join("bin").join(p));
+            candidates.push(exe.join("../..").join(p));
+            candidates.push(exe.join("../..").join("bin").join(p));
+        }
+
+        for cand in candidates {
+            if let Ok(c) = fs::read_to_string(&cand) {
+                let zones = Self::parse(&c);
+                if !zones.is_empty() {
+                    return Self::from_zones(zones, 500.0);
+                }
             }
         }
 
-        if let Ok(c) = content {
-            let zones = Self::parse(&c);
-            Self::from_zones(zones, 500.0)
-        } else {
-            Self::default()
-        }
+        Self::default()
     }
 
     pub fn from_zones(zones: Vec<NczZone>, cell_size: f64) -> Self {

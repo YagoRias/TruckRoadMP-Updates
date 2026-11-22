@@ -409,8 +409,28 @@ impl RoadGraph {
 
     /// Discovers `roads.bin` across standard server deployment & repository paths.
     /// Returns `None` cleanly (never panics) if no readable `roads.bin` is found.
+    #[allow(dead_code)]
     pub fn discover_and_load() -> Option<Self> {
+        Self::discover_and_load_with_data_dir(None)
+    }
+
+    /// Discovers `roads.bin`, checking `data_dir/roads.bin` first before falling back
+    /// to standard working directory / executable directory deployment paths.
+    pub fn discover_and_load_with_data_dir(data_dir: Option<&Path>) -> Option<Self> {
         let mut candidates: Vec<PathBuf> = Vec::new();
+
+        if let Some(dir) = data_dir {
+            if !dir.as_os_str().is_empty() && dir != Path::new(".") {
+                candidates.push(dir.join("roads.bin"));
+            }
+        }
+
+        if let Ok(env_dir) = std::env::var("TRMP_DATA_DIR") {
+            let trimmed = env_dir.trim();
+            if !trimmed.is_empty() {
+                candidates.push(PathBuf::from(trimmed).join("roads.bin"));
+            }
+        }
 
         if let Ok(env_path) = std::env::var("TRMP_ROADS_BIN") {
             let trimmed = env_path.trim();
@@ -419,21 +439,24 @@ impl RoadGraph {
             }
         }
 
+        candidates.push(PathBuf::from("roads.bin"));
+        candidates.push(PathBuf::from("bin/roads.bin"));
+        candidates.push(PathBuf::from("../bin/roads.bin"));
+
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 candidates.push(dir.join("roads.bin"));
                 if let Some(parent) = dir.parent() {
+                    candidates.push(parent.join("roads.bin"));
                     candidates.push(parent.join("bin").join("roads.bin"));
                     if let Some(grandparent) = parent.parent() {
+                        candidates.push(grandparent.join("roads.bin"));
                         candidates.push(grandparent.join("bin").join("roads.bin"));
                     }
                 }
             }
         }
 
-        candidates.push(PathBuf::from("roads.bin"));
-        candidates.push(PathBuf::from("bin/roads.bin"));
-        candidates.push(PathBuf::from("../bin/roads.bin"));
         candidates.push(PathBuf::from("server-deploy-vds/roads.bin"));
         candidates.push(PathBuf::from("/opt/truckroad/server/roads.bin"));
 
