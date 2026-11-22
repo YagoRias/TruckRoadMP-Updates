@@ -27,12 +27,21 @@
 
 - [DONE] **HAT 4 — Doğrulama, CPU Ölçümü, Paketleme & `v0.3.15` Yayını**
   - `cargo test --workspace` → **235/235** yeşil
-  - C++ test paketleri → `tools/run_cpp_tests.ps1` ile derlenip koşuluyor (`test_lobby_ui` **15/15**)
+  - C++ test paketleri → `tools/run_cpp_tests.ps1` ile derlenip koşuluyor: **22/22** yeşil
+    (resmî 18 paket + `test_engine_patterns`, `test_interpolation_and_guards`,
+    `test_proximity_and_fix`, `test_client_hotkey_telemetry` — bu dördü daha önce
+    hiç bağlanamıyordu; `test_lobby_ui` **15/15**)
   - `python tools/sync_test.py` → **SENKRON TESTİ BAŞARILI** (112.492 segmentli gerçek yol AI)
+  - `python tools/verify_ets2_map.py` → **ALL CHECKS PASSED**
   - `python tools/verify_frontend_sync.py` → **ALL CHECKS PASSED** (`src/` ↔ `launcher-gui/src/` byte-seviye senkron)
-  - Sürüm damgaları `0.3.15` (sunucu banner'ı, `0x18` dizin sürümü, updater, `version.json`, 3 crate manifesti)
-  - Windows + Linux statik musl (`x64` 1.065.632 B / `arm64` 888.264 B) ikilileri
-  - `TruckRoadMP-Client-v0.3.15.zip` + `TruckRoadMP-Patch-v0.3.15.zip`, tag `v0.3.15`, GitHub Release (her iki repo)
+  - `node tools/live_map_smoke_test.mjs` → **16/16** · `node tools/audio_smoke_test.mjs` → **20/20**
+  - Sürüm damgaları `0.3.15` (sunucu banner'ı, `0x18` dizin sürümü, updater, `version.json`, 3 crate manifesti, frontend statik rozetleri)
+  - Windows ikilileri yeniden derlendi; Linux statik musl (`x64` 1.065.632 B / `arm64` 888.264 B)
+  - Boşta CPU ölçümü: **%0.417** sistem CPU (6 çekirdek), Launcher 26,3 MB + WebView2 123,5 MB → `<1%` hedefi geçti
+  - `TruckRoadMP-Client-v0.3.15.zip` (**27,01 MB**, 98 girdi) + `TruckRoadMP-Patch-v0.3.15.zip` (**26,02 MB**, 89 girdi) — `verify_zips.ps1` PASS, 0 `UI_Refs`/gizli dosya
+  - `C:\Users\demir\Desktop\TruckRoadMP` kurulumu v0.3.15'e güncellendi; yerel sunucu **24699**'da çalışıyor
+  - `origin/master` (`1f03049`) + tag `v0.3.15` (`049b352`) push edildi
+  - GitHub Release `v0.3.15` **her iki repoda** yayınlandı (2 varlık, doğrulandı)
 
 ## Yeni Doğrulama Araçları
 
