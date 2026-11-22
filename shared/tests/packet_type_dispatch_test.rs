@@ -36,9 +36,15 @@ fn test_world_events_and_regional_weather_are_dispatchable() {
 }
 
 #[test]
+fn test_live_directory_packets_are_dispatchable() {
+    assert_eq!(PacketType::from(0x17), PacketType::LiveDirectoryQuery);
+    assert_eq!(PacketType::from(0x18), PacketType::LiveDirectoryResponse);
+}
+
+#[test]
 fn test_undefined_values_stay_unknown() {
-    // 0x13..=0x16 artık tanımlı; 0x17 ve üzeri hâlâ bilinmiyor.
-    assert_eq!(PacketType::from(0x17), PacketType::Unknown);
+    // 0x13..=0x18 artık tanımlı; 0x19 ve üzeri hâlâ bilinmiyor.
+    assert_eq!(PacketType::from(0x19), PacketType::Unknown);
     assert_eq!(PacketType::from(0x7F), PacketType::Unknown);
     assert_eq!(PacketType::from(0xFF), PacketType::Unknown);
 }
@@ -73,6 +79,8 @@ fn test_every_defined_packet_type_round_trips() {
         (0x14, PacketType::RoadEventSync),
         (0x15, PacketType::RoadEventDespawn),
         (0x16, PacketType::RegionalWeatherSync),
+        (0x17, PacketType::LiveDirectoryQuery),
+        (0x18, PacketType::LiveDirectoryResponse),
     ];
 
     let mut seen: Vec<PacketType> = Vec::new();
@@ -99,6 +107,6 @@ fn test_every_defined_packet_type_round_trips() {
         seen.push(decoded);
     }
 
-    // 22 distinct, non unknown packet types.
-    assert_eq!(seen.len(), 22);
+    // 24 distinct, non unknown packet types.
+    assert_eq!(seen.len(), 24);
 }

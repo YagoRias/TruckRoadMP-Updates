@@ -53,6 +53,10 @@ pub enum PacketType {
     RoadEventSync     = 0x14,
     RoadEventDespawn  = 0x15,
     RegionalWeatherSync = 0x16,
+    /// Unauthenticated live server directory & map snapshot query (client/launcher -> server).
+    LiveDirectoryQuery = 0x17,
+    /// Compact UTF-8 JSON live server directory & map snapshot reply (server -> client/launcher).
+    LiveDirectoryResponse = 0x18,
     Unknown           = 0xFF,
 }
 
@@ -85,6 +89,8 @@ impl From<u8> for PacketType {
             0x14 => PacketType::RoadEventSync,
             0x15 => PacketType::RoadEventDespawn,
             0x16 => PacketType::RegionalWeatherSync,
+            0x17 => PacketType::LiveDirectoryQuery,
+            0x18 => PacketType::LiveDirectoryResponse,
             _ => PacketType::Unknown,
         }
     }
@@ -1377,6 +1383,325 @@ impl RegionalWeatherSyncPacket {
     }
 }
 
+// --------------------------------------------------------------------------
+// Live Directory Query (0x17) & Response (0x18) — Live Map & Server Status
+// --------------------------------------------------------------------------
+/// Maximum wire byte length of a `LiveDirectoryResponse (0x18)` UDP datagram
+/// (5-byte TRMP header + compact UTF-8 JSON payload).
+pub const LIVE_DIRECTORY_MAX_UDP_BYTES: usize = 12_000;
+/// Fixed 5-byte TRMP packet header length (`[MAGIC_HEADER LE][packet_type]`).
+pub const LIVE_DIRECTORY_HEADER_LEN: usize = 5;
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct LiveDirectoryQueryPacket {
+    pub magic: u32,        // 0x504D5254 ("TRMP")
+    pub packet_type: u8,   // 0x17 (LiveDirectoryQuery)
+    pub sequence: u32,
+    pub timestamp_ms: u64,
+}
+
+const _: () = assert!(
+    std::mem::size_of::<LiveDirectoryQueryPacket>() == 17,
+    "LiveDirectoryQueryPacket layout must be exactly 17 bytes"
+);
+
+impl LiveDirectoryQueryPacket {
+    pub const SIZE: usize = std::mem::size_of::<Self>();
+
+    pub fn new(sequence: u32, timestamp_ms: u64) -> Self {
+        Self {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::LiveDirectoryQuery as u8,
+            sequence,
+            timestamp_ms,
+        }
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        let ptr = self as *const Self as *const u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(ptr, bytes.as_mut_ptr(), Self::SIZE);
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        if data.len() < Self::SIZE {
+            return None;
+        }
+        let mut pkt: Self = unsafe { std::mem::zeroed() };
+        let ptr = &mut pkt as *mut Self as *mut u8;
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, Self::SIZE);
+        }
+        let magic = pkt.magic;
+        let ptype = pkt.packet_type;
+        if magic != MAGIC_HEADER || ptype != (PacketType::LiveDirectoryQuery as u8) {
+            return None;
+        }
+        Some(pkt)
+    }
+}
+
+/// Maps `WorldStateSyncPacket.weather_id` (`0..=3`) to its LiveDirectory JSON label.
+pub fn weather_id_to_label(weather_id: u8) -> &'static str {
+    match weather_id {
+        0 => "clear",
+        1 => "cloudy",
+        2 => "rain",
+        3 => "storm",
+        _ => "clear",
+    }
+}
+
+/// Maps `ROAD_EVENT_CLASS_*` (`0..=4`) to its compact LiveDirectory JSON `kind` label.
+pub fn road_event_class_to_kind(event_class: u8) -> &'static str {
+    match event_class {
+        ROAD_EVENT_CLASS_ROADWORK => "roadwork",
+        ROAD_EVENT_CLASS_BREAKDOWN => "breakdown",
+        ROAD_EVENT_CLASS_POLICE_STOP => "police",
+        ROAD_EVENT_CLASS_ACCIDENT => "accident",
+        ROAD_EVENT_CLASS_FULL_DETOUR => "detour",
+        _ => "roadwork",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveDirectoryPlayer {
+    pub id: u32,
+    pub name: String,
+    pub x: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub speed: u16,
+    pub ncz: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveDirectoryEvent {
+    pub id: u64,
+    pub kind: String,
+    pub x: f64,
+    pub z: f64,
+    pub ttl: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveDirectorySnapshot {
+    pub name: String,
+    pub version: String,
+    pub players_online: usize,
+    pub max_players: usize,
+    pub ai_traffic: bool,
+    pub speed_limit_kph: u16,
+    pub game_time_minutes: u32,
+    pub weather: String,
+    pub weather_id: u8,
+    pub rain: f32,
+    pub players: Vec<LiveDirectoryPlayer>,
+    pub events: Vec<LiveDirectoryEvent>,
+}
+
+fn push_json_escaped(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[inline]
+fn clean_f64_1dec(v: f64) -> f64 {
+    if !v.is_finite() {
+        return 0.0;
+    }
+    let rounded = (v * 10.0).round() / 10.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+#[inline]
+fn clean_f32_2dec(v: f32) -> f32 {
+    if !v.is_finite() {
+        return 0.0;
+    }
+    let rounded = (v * 100.0).round() / 100.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+fn push_rain_value(out: &mut String, rain: f32) {
+    use std::fmt::Write as _;
+    let clamped = if rain.is_finite() {
+        rain.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let r = clean_f32_2dec(clamped);
+    let tenths = (r * 10.0).round();
+    if (r * 10.0 - tenths).abs() < 1e-4 {
+        let _ = write!(out, "{:.1}", tenths / 10.0);
+    } else {
+        let _ = write!(out, "{:.2}", r);
+    }
+}
+
+fn format_player_json(p: &LiveDirectoryPlayer) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::with_capacity(96);
+    let _ = write!(s, "{{\"id\":{},\"name\":", p.id);
+    push_json_escaped(&mut s, &p.name);
+    let _ = write!(
+        s,
+        ",\"x\":{:.1},\"z\":{:.1},\"yaw\":{:.2},\"speed\":{},\"ncz\":{}}}",
+        clean_f64_1dec(p.x),
+        clean_f64_1dec(p.z),
+        clean_f32_2dec(p.yaw),
+        p.speed,
+        if p.ncz { "true" } else { "false" }
+    );
+    s
+}
+
+fn format_event_json(ev: &LiveDirectoryEvent) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::with_capacity(80);
+    let _ = write!(s, "{{\"id\":{},\"kind\":", ev.id);
+    push_json_escaped(&mut s, &ev.kind);
+    let _ = write!(
+        s,
+        ",\"x\":{:.1},\"z\":{:.1},\"ttl\":{}}}",
+        clean_f64_1dec(ev.x),
+        clean_f64_1dec(ev.z),
+        ev.ttl
+    );
+    s
+}
+
+impl LiveDirectorySnapshot {
+    /// Serializes the snapshot to compact UTF-8 JSON, safely bounded to `max_bytes`.
+    ///
+    /// If the full player list would exceed `max_bytes`, the `players` array is truncated
+    /// cleanly at entry boundaries while preserving the exact `players_online` total and
+    /// producing guaranteed valid JSON.
+    pub fn to_json_bounded(&self, max_bytes: usize) -> String {
+        use std::fmt::Write as _;
+
+        let mut prefix = String::with_capacity(256);
+        prefix.push_str("{\"name\":");
+        push_json_escaped(&mut prefix, &self.name);
+        prefix.push_str(",\"version\":");
+        push_json_escaped(&mut prefix, &self.version);
+        let _ = write!(
+            prefix,
+            ",\"players_online\":{},\"max_players\":{},\"ai_traffic\":{},\"speed_limit_kph\":{},\"game_time_minutes\":{},\"weather\":",
+            self.players_online,
+            self.max_players,
+            if self.ai_traffic { "true" } else { "false" },
+            self.speed_limit_kph,
+            self.game_time_minutes
+        );
+        push_json_escaped(&mut prefix, &self.weather);
+        let _ = write!(prefix, ",\"weather_id\":{},\"rain\":", self.weather_id);
+        push_rain_value(&mut prefix, self.rain);
+        prefix.push_str(",\"players\":[");
+
+        let events_open = "],\"events\":[";
+        let events_close = "]}";
+        let fixed_len = prefix.len() + events_open.len() + events_close.len();
+
+        // Build bounded events block first (max 32 active road events -> small footprint)
+        let mut events_body = String::new();
+        let events_budget = max_bytes.saturating_sub(fixed_len);
+        for ev in &self.events {
+            let entry = format_event_json(ev);
+            let sep = usize::from(!events_body.is_empty());
+            if events_body.len() + sep + entry.len() > events_budget {
+                break;
+            }
+            if sep == 1 {
+                events_body.push(',');
+            }
+            events_body.push_str(&entry);
+        }
+
+        let player_budget = max_bytes.saturating_sub(fixed_len + events_body.len());
+        let mut out = String::with_capacity(
+            (fixed_len + events_body.len() + self.players.len().saturating_mul(88))
+                .min(max_bytes.max(fixed_len)),
+        );
+        out.push_str(&prefix);
+
+        let mut players_written_bytes = 0usize;
+        for p in &self.players {
+            let entry = format_player_json(p);
+            let sep = usize::from(players_written_bytes > 0);
+            if players_written_bytes + sep + entry.len() > player_budget {
+                break;
+            }
+            if sep == 1 {
+                out.push(',');
+            }
+            out.push_str(&entry);
+            players_written_bytes += sep + entry.len();
+        }
+
+        out.push_str(events_open);
+        out.push_str(&events_body);
+        out.push_str(events_close);
+        out
+    }
+
+    /// Serializes to a framed `LiveDirectoryResponse (0x18)` UDP datagram:
+    /// `[MAGIC_HEADER LE (4B)][0x18 (1B)][compact UTF-8 JSON]`, capped at
+    /// `LIVE_DIRECTORY_MAX_UDP_BYTES` (12,000 bytes).
+    pub fn to_packet_bytes(&self) -> Vec<u8> {
+        self.to_packet_bytes_bounded(LIVE_DIRECTORY_MAX_UDP_BYTES)
+    }
+
+    /// Serializes to a framed `LiveDirectoryResponse (0x18)` UDP datagram capped at `max_udp_bytes`.
+    pub fn to_packet_bytes_bounded(&self, max_udp_bytes: usize) -> Vec<u8> {
+        let max_json_bytes = max_udp_bytes.saturating_sub(LIVE_DIRECTORY_HEADER_LEN);
+        let json = self.to_json_bounded(max_json_bytes);
+        let mut buf = Vec::with_capacity(LIVE_DIRECTORY_HEADER_LEN + json.len());
+        buf.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        buf.push(PacketType::LiveDirectoryResponse as u8);
+        buf.extend_from_slice(json.as_bytes());
+        buf
+    }
+}
+
+/// Validates a `LiveDirectoryResponse (0x18)` UDP datagram header and returns its UTF-8 JSON payload.
+pub fn parse_live_directory_response_packet(data: &[u8]) -> Option<&str> {
+    if data.len() <= LIVE_DIRECTORY_HEADER_LEN {
+        return None;
+    }
+    let magic = u32::from_le_bytes(data[0..4].try_into().ok()?);
+    if magic != MAGIC_HEADER || data[4] != (PacketType::LiveDirectoryResponse as u8) {
+        return None;
+    }
+    let json = std::str::from_utf8(&data[LIVE_DIRECTORY_HEADER_LEN..]).ok()?;
+    let trimmed = json.trim();
+    if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        Some(json)
+    } else {
+        None
+    }
+}
+
 /// Extracts the underlying driver username by stripping any leading custom tag like "[TRMP] Driver" -> "Driver"./// If no brackets exist or the name is only a tag, returns the trimmed original string.
 pub fn extract_base_username(full_name: &str) -> &str {
     let mut curr = full_name.trim();
@@ -1875,6 +2200,238 @@ mod tests {
         let mut zero_rad = pkt;
         zero_rad.cells[0].radius_m = 0.0;
         assert!(RegionalWeatherSyncPacket::from_bytes(&zero_rad.to_bytes()).is_none());
+    }
+
+    /// Minimal structural JSON validator used in tests (no external `serde_json` dependency).
+    fn is_structurally_valid_json_object(json: &str) -> bool {
+        let bytes = json.as_bytes();
+        if bytes.first() != Some(&b'{') || bytes.last() != Some(&b'}') {
+            return false;
+        }
+        let mut stack: Vec<u8> = Vec::new();
+        let mut in_str = false;
+        let mut escape = false;
+        for &b in bytes {
+            if in_str {
+                if escape {
+                    escape = false;
+                } else if b == b'\\' {
+                    escape = true;
+                } else if b == b'"' {
+                    in_str = false;
+                } else if b < 0x20 {
+                    // Unescaped control characters are invalid in JSON strings.
+                    return false;
+                }
+                continue;
+            }
+            match b {
+                b'"' => in_str = true,
+                b'{' => stack.push(b'}'),
+                b'[' => stack.push(b']'),
+                b'}' | b']' => {
+                    if stack.pop() != Some(b) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        !in_str && !escape && stack.is_empty()
+    }
+
+    #[test]
+    fn test_live_directory_query_packet_size_and_roundtrip() {
+        assert_eq!(PacketType::LiveDirectoryQuery as u8, 0x17);
+        assert_eq!(PacketType::from(0x17), PacketType::LiveDirectoryQuery);
+        assert_eq!(PacketType::LiveDirectoryResponse as u8, 0x18);
+        assert_eq!(PacketType::from(0x18), PacketType::LiveDirectoryResponse);
+        assert_eq!(LiveDirectoryQueryPacket::SIZE, 17);
+        assert_eq!(std::mem::size_of::<LiveDirectoryQueryPacket>(), 17);
+
+        let pkt = LiveDirectoryQueryPacket::new(99, 1_710_000_000_123);
+        let bytes = pkt.to_bytes();
+        assert_eq!(bytes.len(), 17);
+        assert_eq!(&bytes[0..4], b"TRMP");
+        assert_eq!(bytes[4], 0x17);
+
+        let parsed = LiveDirectoryQueryPacket::from_bytes(&bytes)
+            .expect("valid LiveDirectoryQueryPacket must deserialize");
+        let magic = parsed.magic;
+        let ptype = parsed.packet_type;
+        let seq = parsed.sequence;
+        let ts = parsed.timestamp_ms;
+        assert_eq!(magic, MAGIC_HEADER);
+        assert_eq!(ptype, 0x17);
+        assert_eq!(seq, 99);
+        assert_eq!(ts, 1_710_000_000_123);
+
+        // Truncated rejected
+        assert!(LiveDirectoryQueryPacket::from_bytes(&bytes[..16]).is_none());
+
+        // Bad magic rejected
+        let mut bad_magic = pkt;
+        bad_magic.magic = 0xDEADBEEF;
+        assert!(LiveDirectoryQueryPacket::from_bytes(&bad_magic.to_bytes()).is_none());
+
+        // Wrong packet type rejected
+        let mut bad_type = pkt;
+        bad_type.packet_type = PacketType::WorldStateQuery as u8;
+        assert!(LiveDirectoryQueryPacket::from_bytes(&bad_type.to_bytes()).is_none());
+    }
+
+    #[test]
+    fn test_live_directory_snapshot_json_contract_and_escaping() {
+        assert_eq!(weather_id_to_label(0), "clear");
+        assert_eq!(weather_id_to_label(1), "cloudy");
+        assert_eq!(weather_id_to_label(2), "rain");
+        assert_eq!(weather_id_to_label(3), "storm");
+        assert_eq!(weather_id_to_label(99), "clear");
+
+        assert_eq!(road_event_class_to_kind(ROAD_EVENT_CLASS_ROADWORK), "roadwork");
+        assert_eq!(road_event_class_to_kind(ROAD_EVENT_CLASS_BREAKDOWN), "breakdown");
+        assert_eq!(road_event_class_to_kind(ROAD_EVENT_CLASS_POLICE_STOP), "police");
+        assert_eq!(road_event_class_to_kind(ROAD_EVENT_CLASS_ACCIDENT), "accident");
+        assert_eq!(road_event_class_to_kind(ROAD_EVENT_CLASS_FULL_DETOUR), "detour");
+
+        let snapshot = LiveDirectorySnapshot {
+            name: "TruckRoad Europe 1".to_string(),
+            version: "v0.3.13".to_string(),
+            players_online: 2,
+            max_players: 128,
+            ai_traffic: true,
+            speed_limit_kph: 130,
+            game_time_minutes: 750,
+            weather: "clear".to_string(),
+            weather_id: 0,
+            rain: 0.0,
+            players: vec![
+                LiveDirectoryPlayer {
+                    id: 1,
+                    name: "Driver1".to_string(),
+                    x: -1234.54,
+                    z: 5678.89,
+                    yaw: 1.5708,
+                    speed: 85,
+                    ncz: false,
+                },
+                LiveDirectoryPlayer {
+                    id: 2,
+                    name: "[TR] Şoför \"A\"\\B\n".to_string(),
+                    x: f64::NAN,
+                    z: -0.001,
+                    yaw: f32::INFINITY,
+                    speed: 0,
+                    ncz: true,
+                },
+            ],
+            events: vec![LiveDirectoryEvent {
+                id: 1001,
+                kind: "accident".to_string(),
+                x: 1200.04,
+                z: -3400.02,
+                ttl: 420,
+            }],
+        };
+
+        let pkt = snapshot.to_packet_bytes();
+        assert!(pkt.len() <= LIVE_DIRECTORY_MAX_UDP_BYTES);
+        assert_eq!(&pkt[0..4], b"TRMP");
+        assert_eq!(pkt[4], PacketType::LiveDirectoryResponse as u8);
+
+        let json = parse_live_directory_response_packet(&pkt)
+            .expect("valid LiveDirectoryResponse packet must parse");
+        assert!(is_structurally_valid_json_object(json), "invalid json: {}", json);
+        assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
+        assert!(json.contains("\"version\":\"v0.3.13\""));
+        assert!(json.contains("\"players_online\":2"));
+        assert!(json.contains("\"max_players\":128"));
+        assert!(json.contains("\"ai_traffic\":true"));
+        assert!(json.contains("\"speed_limit_kph\":130"));
+        assert!(json.contains("\"game_time_minutes\":750"));
+        assert!(json.contains("\"weather\":\"clear\""));
+        assert!(json.contains("\"weather_id\":0"));
+        assert!(json.contains("\"rain\":0.0"));
+        assert!(json.contains(
+            "{\"id\":1,\"name\":\"Driver1\",\"x\":-1234.5,\"z\":5678.9,\"yaw\":1.57,\"speed\":85,\"ncz\":false}"
+        ));
+        assert!(json.contains(
+            "{\"id\":2,\"name\":\"[TR] Şoför \\\"A\\\"\\\\B\\n\",\"x\":0.0,\"z\":0.0,\"yaw\":0.00,\"speed\":0,\"ncz\":true}"
+        ));
+        assert!(json.contains(
+            "{\"id\":1001,\"kind\":\"accident\",\"x\":1200.0,\"z\":-3400.0,\"ttl\":420}"
+        ));
+
+        // Corrupt header or wrong type must fail parser
+        let mut bad = pkt.clone();
+        bad[4] = 0x17;
+        assert!(parse_live_directory_response_packet(&bad).is_none());
+        assert!(parse_live_directory_response_packet(&pkt[..5]).is_none());
+    }
+
+    #[test]
+    fn test_live_directory_snapshot_udp_size_cap_truncates_gracefully() {
+        let mut players = Vec::new();
+        for i in 1..=300u32 {
+            players.push(LiveDirectoryPlayer {
+                id: i,
+                name: format!("[CONVOY] EuropeanDriver_{:03}", i),
+                x: (i as f64) * 12.34,
+                z: -(i as f64) * 45.67,
+                yaw: 1.57,
+                speed: 90,
+                ncz: i % 5 == 0,
+            });
+        }
+        let snapshot = LiveDirectorySnapshot {
+            name: "TruckRoad Europe 1".to_string(),
+            version: "v0.3.13".to_string(),
+            players_online: 300,
+            max_players: 500,
+            ai_traffic: true,
+            speed_limit_kph: 130,
+            game_time_minutes: 900,
+            weather: "rain".to_string(),
+            weather_id: 2,
+            rain: 0.65,
+            players,
+            events: vec![LiveDirectoryEvent {
+                id: 77,
+                kind: "police".to_string(),
+                x: 500.0,
+                z: -800.0,
+                ttl: 120,
+            }],
+        };
+
+        let pkt = snapshot.to_packet_bytes();
+        assert!(
+            pkt.len() <= LIVE_DIRECTORY_MAX_UDP_BYTES,
+            "packet length {} exceeded UDP cap {}",
+            pkt.len(),
+            LIVE_DIRECTORY_MAX_UDP_BYTES
+        );
+        let json = parse_live_directory_response_packet(&pkt)
+            .expect("truncated response must still be valid framed JSON");
+        assert!(
+            is_structurally_valid_json_object(json),
+            "truncated JSON must remain structurally valid"
+        );
+        // Total online count must stay accurate even though players array was truncated
+        assert!(json.contains("\"players_online\":300"));
+        assert!(json.contains("\"rain\":0.65"));
+        // First player included, last player truncated, events preserved!
+        assert!(json.contains("EuropeanDriver_001"));
+        assert!(!json.contains("EuropeanDriver_300"));
+        assert!(json.contains("\"id\":77,\"kind\":\"police\""));
+
+        // Also test a very tight cap (e.g. 512 bytes)
+        let tight = snapshot.to_packet_bytes_bounded(512);
+        assert!(tight.len() <= 512, "tight cap violated: {}", tight.len());
+        let tight_json = parse_live_directory_response_packet(&tight)
+            .expect("tight-capped response must still be valid framed JSON");
+        assert!(is_structurally_valid_json_object(tight_json));
+        assert!(tight_json.contains("\"players_online\":300"));
     }
 }
 

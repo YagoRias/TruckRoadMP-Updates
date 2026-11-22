@@ -23,7 +23,8 @@ use session::SessionManager;
 use spatial::SpatialGrid;
 use truckroad_shared::{
     AdminAction, AdminCommandPacket, AiTrafficVehicleEntry, ChatPacket, HandshakeRequest, HandshakeResponse,
-    HandshakeStatus, PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
+    HandshakeStatus, LiveDirectoryEvent, LiveDirectoryPlayer, LiveDirectoryQueryPacket, LiveDirectorySnapshot,
+    PacketType, PingPongPacket, PlayerDespawnPacket, PlayerSpawnPacket, PlayerSyncPacket,
     PlayerTuningPacket, ServerNoticePacket, VehicleCustomizationPacket, VehicleDefinitionPacket, VoicePacket,
     WorldStateQueryPacket, MAGIC_HEADER, PROTOCOL_VERSION, VEHICLE_CUSTOMIZATION_CHUNK_SIZE,
     VEHICLE_CUSTOMIZATION_MAX_CHUNKS, VEHICLE_DEFINITION_CHUNK_SIZE,
@@ -204,6 +205,7 @@ enum SessionAuth {
 /// * `HandshakeRequest` (`0x01`) — oturum açma
 /// * `TicketRequest` (`0x13`) — Ed25519 oturum bileti talebi
 /// * `WorldStateQuery` (`0x0F`) — başlatıcı öncesi saat/hava sorgusu
+/// * `LiveDirectoryQuery` (`0x17`, tam 17 bayt) — canlı harita & sunucu durumu sorgusu
 /// * `Ping` (`0x03`, tam 17 bayt) — YALNIZCA aktif oturumu olmayan kaynaklar için
 ///   (launcher sunucu tarayıcısı ping/durum kontrolü; aktif oturumu olan adreslerde
 ///   `Ping` yine `authorise_session` + token doğrulamasından geçer).
@@ -218,6 +220,9 @@ fn allow_unauthenticated_packet(data: &[u8], has_active_session: bool) -> bool {
         x if x == PacketType::HandshakeRequest as u8 => true,
         PACKET_TYPE_TICKET_REQUEST => true,
         x if x == PacketType::WorldStateQuery as u8 => true,
+        x if x == PacketType::LiveDirectoryQuery as u8 => {
+            data.len() == LiveDirectoryQueryPacket::SIZE
+        }
         x if x == PacketType::Ping as u8 => !has_active_session && data.len() == PingPongPacket::SIZE,
         _ => false,
     }
@@ -465,7 +470,9 @@ fn main() -> io::Result<()> {
         // 1. Drain incoming UDP packets with per-IP rate limiting
         while let Ok((amt, src_addr)) = socket.recv_from(&mut buf) {
             let data = &buf[..amt];
-            let is_handshake = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == (PacketType::HandshakeRequest as u8);
+            let is_trmp = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes();
+            let is_handshake = is_trmp && data[4] == (PacketType::HandshakeRequest as u8);
+            let is_live_dir_query = is_trmp && data[4] == (PacketType::LiveDirectoryQuery as u8);
             let has_active_session = sessions.get_id_by_addr(&src_addr).is_some();
             let now = Instant::now();
 
@@ -518,6 +525,10 @@ fn main() -> io::Result<()> {
             // diğerlerinin paket bütçesini tüketemez (NAT koruması).
             if !rate_limiter.check_packet_session(src_addr.ip(), session_id, is_handshake, now) {
                 // Rate-limited; drop flood packet
+                continue;
+            }
+            // LiveDirectoryQuery (0x17) bant genişliği büyütme koruması: IP başına sıkı tavan.
+            if is_live_dir_query && !rate_limiter.check_directory_query(src_addr.ip(), now) {
                 continue;
             }
 
@@ -1679,6 +1690,21 @@ fn handle_packet(
             }
         }
 
+        PacketType::LiveDirectoryQuery => {
+            // Unauthenticated live server status & map snapshot over existing UDP port 24699.
+            if LiveDirectoryQueryPacket::from_bytes(data).is_some() {
+                let snapshot = build_live_directory_snapshot(
+                    config,
+                    sessions,
+                    world,
+                    road_events,
+                    now_epoch_ms,
+                );
+                let resp_bytes = snapshot.to_packet_bytes();
+                let _ = socket.send_to(&resp_bytes, src_addr);
+            }
+        }
+
         PacketType::ChatMessage => {
             if let Some(chat) = ChatPacket::deserialize(data) {
                 if let Some(sender_id) = authorised_session {
@@ -2674,6 +2700,88 @@ fn write_server_status_json(
     }
 }
 
+/// Version string advertised in `LiveDirectoryResponse (0x18)` directory snapshots.
+const LIVE_DIRECTORY_VERSION: &str = "v0.3.13";
+
+/// Builds the live server status & map snapshot for `LiveDirectoryResponse (0x18)`.
+fn build_live_directory_snapshot(
+    config: &ServerConfig,
+    sessions: &SessionManager,
+    world: &ServerWorld,
+    road_events: &road_events::RoadEventManager,
+    now_epoch_ms: u64,
+) -> LiveDirectorySnapshot {
+    let players_online = sessions.active_count();
+    let mut players: Vec<LiveDirectoryPlayer> = sessions
+        .iter()
+        .map(|p| {
+            let (x, z, yaw, speed, ncz) = if let Some(ref s) = p.last_sync {
+                let spd = if s.speed_kph.is_finite() && s.speed_kph > 0.0 {
+                    s.speed_kph.round().clamp(0.0, u16::MAX as f32) as u16
+                } else {
+                    0
+                };
+                let yaw_rad = if s.heading.is_finite() {
+                    s.heading.to_radians()
+                } else {
+                    0.0
+                };
+                let in_ncz = p.in_zone || ((s.flags & truckroad_shared::FLAG_IN_NCZ) != 0);
+                (s.pos_x, s.pos_z, yaw_rad, spd, in_ncz)
+            } else {
+                (0.0, 0.0, 0.0, 0, p.in_zone)
+            };
+            LiveDirectoryPlayer {
+                id: p.id,
+                name: p.name.clone(),
+                x,
+                z,
+                yaw,
+                speed,
+                ncz,
+            }
+        })
+        .collect();
+    players.sort_by_key(|p| p.id);
+
+    let mut events: Vec<LiveDirectoryEvent> = road_events
+        .iter()
+        .map(|ev| {
+            let rem_s = (ev.expire_ts_ms.saturating_sub(now_epoch_ms) / 1000)
+                .min(u32::MAX as u64) as u32;
+            LiveDirectoryEvent {
+                id: ev.event_uid,
+                kind: truckroad_shared::road_event_class_to_kind(ev.event_class).to_string(),
+                x: ev.world_pos[0],
+                z: ev.world_pos[2],
+                ttl: rem_s,
+            }
+        })
+        .collect();
+    events.sort_by_key(|e| e.id);
+
+    let speed_limit_kph = if config.max_speed_kph.is_finite() && config.max_speed_kph > 0.0 {
+        config.max_speed_kph.round().clamp(0.0, u16::MAX as f64) as u16
+    } else {
+        130
+    };
+
+    LiveDirectorySnapshot {
+        name: config.server_name.clone(),
+        version: LIVE_DIRECTORY_VERSION.to_string(),
+        players_online,
+        max_players: config.max_players,
+        ai_traffic: world.ai_traffic_enabled,
+        speed_limit_kph,
+        game_time_minutes: world.game_time_minutes(),
+        weather: truckroad_shared::weather_id_to_label(world.weather_id).to_string(),
+        weather_id: world.weather_id,
+        rain: world.rain_intensity,
+        players,
+        events,
+    }
+}
+
 // ===========================================================================
 // TESTLER
 // ===========================================================================
@@ -3420,5 +3528,272 @@ mod tests {
         assert!(fb_reply.contains("\"BOUND\""), "got {}", fb_reply);
 
         let _ = std::fs::remove_file(&acc_path);
+    }
+
+    #[test]
+    fn unauthenticated_filter_allows_exact_17b_live_directory_query_and_rejects_malformed() {
+        let query = LiveDirectoryQueryPacket::new(1, 1_710_000_000_000);
+        let bytes = query.to_bytes();
+        assert_eq!(bytes.len(), 17);
+
+        // Allowed both without and with an active session
+        assert!(allow_unauthenticated_packet(&bytes, false));
+        assert!(allow_unauthenticated_packet(&bytes, true));
+
+        // Truncated (16 B) rejected
+        assert!(!allow_unauthenticated_packet(&bytes[..16], false));
+        assert!(!allow_unauthenticated_packet(&bytes[..16], true));
+
+        // Oversized (18 B or 17 + 21 B) rejected from unauthenticated bypass
+        let mut oversized = bytes.to_vec();
+        oversized.push(0x00);
+        assert!(!allow_unauthenticated_packet(&oversized, false));
+        assert!(!allow_unauthenticated_packet(&oversized, true));
+
+        // Wrong magic rejected
+        let mut bad_magic = bytes;
+        bad_magic[0] = b'X';
+        assert!(!allow_unauthenticated_packet(&bad_magic, false));
+    }
+
+    #[test]
+    fn build_live_directory_snapshot_includes_metadata_players_ncz_events_and_udp_cap() {
+        let mut cfg = ServerConfig::default();
+        cfg.server_name = "TruckRoad Europe 1".to_string();
+        cfg.max_players = 128;
+        cfg.max_speed_kph = 130.0;
+
+        let mut sessions = SessionManager::new();
+        let p1_addr: SocketAddr = "127.0.0.1:42001".parse().unwrap();
+        let p2_addr: SocketAddr = "127.0.0.1:42002".parse().unwrap();
+        let id1 = sessions.register(p1_addr, "Driver1".to_string(), "Driver1".to_string(), 1001);
+        let id2 = sessions.register(p2_addr, "[TR] Driver2".to_string(), "Driver2".to_string(), 1002);
+
+        let mut sync1: PlayerSyncPacket = unsafe { std::mem::zeroed() };
+        sync1.magic = MAGIC_HEADER;
+        sync1.packet_type = PacketType::PlayerSync as u8;
+        sync1.player_id = id1;
+        sync1.pos_x = -1234.54;
+        sync1.pos_z = 5678.89;
+        sync1.heading = 90.0; // 90 deg -> 1.57 rad
+        sync1.speed_kph = 85.4;
+        sync1.flags = 0;
+        sessions.get_by_id_mut(id1).unwrap().last_sync = Some(sync1);
+
+        let mut sync2: PlayerSyncPacket = unsafe { std::mem::zeroed() };
+        sync2.magic = MAGIC_HEADER;
+        sync2.packet_type = PacketType::PlayerSync as u8;
+        sync2.player_id = id2;
+        sync2.pos_x = 120.24;
+        sync2.pos_z = -450.76;
+        sync2.heading = 180.0; // 180 deg -> 3.14 rad
+        sync2.speed_kph = 12.2;
+        sync2.flags = truckroad_shared::FLAG_IN_NCZ;
+        sessions.get_by_id_mut(id2).unwrap().last_sync = Some(sync2);
+
+        let mut world = ServerWorld::new();
+        world.set_time_minutes(750);
+        world.set_weather(2); // rain (0.65)
+        world.ai_traffic_enabled = true;
+
+        let mut road_events = road_events::RoadEventManager::new();
+        let now_ms = 100_000u64;
+        let ev1 = road_events
+            .spawn_event(
+                now_ms,
+                [1200.0, 20.0, -3400.0],
+                0.0,
+                truckroad_shared::ROAD_EVENT_CLASS_ACCIDENT,
+                420,
+                1,
+            )
+            .unwrap();
+        let ev2 = road_events
+            .spawn_event(
+                now_ms,
+                [500.0, 15.0, 900.0],
+                0.0,
+                truckroad_shared::ROAD_EVENT_CLASS_POLICE_STOP,
+                180,
+                2,
+            )
+            .unwrap();
+
+        let snap = build_live_directory_snapshot(&cfg, &sessions, &world, &road_events, now_ms);
+        assert_eq!(snap.name, "TruckRoad Europe 1");
+        assert_eq!(snap.version, "v0.3.13");
+        assert_eq!(snap.players_online, 2);
+        assert_eq!(snap.max_players, 128);
+        assert!(snap.ai_traffic);
+        assert_eq!(snap.speed_limit_kph, 130);
+        assert_eq!(snap.game_time_minutes, 750);
+        assert_eq!(snap.weather, "rain");
+        assert_eq!(snap.weather_id, 2);
+        assert!((snap.rain - 0.65).abs() < 1e-4);
+        assert_eq!(snap.players.len(), 2);
+        assert_eq!(snap.events.len(), 2);
+
+        let bytes = snap.to_packet_bytes();
+        assert!(bytes.len() <= truckroad_shared::LIVE_DIRECTORY_MAX_UDP_BYTES);
+        let json = truckroad_shared::parse_live_directory_response_packet(&bytes)
+            .expect("valid framed 0x18 JSON");
+
+        assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
+        assert!(json.contains("\"version\":\"v0.3.13\""));
+        assert!(json.contains("\"players_online\":2"));
+        assert!(json.contains("\"max_players\":128"));
+        assert!(json.contains("\"ai_traffic\":true"));
+        assert!(json.contains("\"speed_limit_kph\":130"));
+        assert!(json.contains("\"game_time_minutes\":750"));
+        assert!(json.contains("\"weather\":\"rain\""));
+        assert!(json.contains("\"weather_id\":2"));
+        assert!(json.contains("\"rain\":0.65"));
+        assert!(json.contains(
+            "{\"id\":1,\"name\":\"Driver1\",\"x\":-1234.5,\"z\":5678.9,\"yaw\":1.57,\"speed\":85,\"ncz\":false}"
+        ));
+        assert!(json.contains(
+            "{\"id\":2,\"name\":\"[TR] Driver2\",\"x\":120.2,\"z\":-450.8,\"yaw\":3.14,\"speed\":12,\"ncz\":true}"
+        ));
+        assert!(json.contains(&format!(
+            "{{\"id\":{},\"kind\":\"accident\",\"x\":1200.0,\"z\":-3400.0,\"ttl\":420}}",
+            ev1.event_uid
+        )));
+        assert!(json.contains(&format!(
+            "{{\"id\":{},\"kind\":\"police\",\"x\":500.0,\"z\":900.0,\"ttl\":180}}",
+            ev2.event_uid
+        )));
+
+        // Stress test: 250 online players must stay <= 12000 bytes and remain valid JSON
+        let mut many_sessions = SessionManager::new();
+        for i in 1..=250u32 {
+            let addr: SocketAddr = format!("127.0.0.1:{}", 43000 + i).parse().unwrap();
+            let name = format!("LongEuropeanTruckDriver_{:03}", i);
+            let pid = many_sessions.register(addr, name.clone(), name, 76561198000000000 + i as u64);
+            let mut s: PlayerSyncPacket = unsafe { std::mem::zeroed() };
+            s.magic = MAGIC_HEADER;
+            s.packet_type = PacketType::PlayerSync as u8;
+            s.player_id = pid;
+            s.pos_x = (i as f64) * 100.5;
+            s.pos_z = -(i as f64) * 50.25;
+            s.heading = (i % 360) as f32;
+            s.speed_kph = 88.0;
+            many_sessions.get_by_id_mut(pid).unwrap().last_sync = Some(s);
+        }
+        let big_snap = build_live_directory_snapshot(&cfg, &many_sessions, &world, &road_events, now_ms);
+        let big_bytes = big_snap.to_packet_bytes();
+        assert!(big_bytes.len() <= truckroad_shared::LIVE_DIRECTORY_MAX_UDP_BYTES);
+        let big_json = truckroad_shared::parse_live_directory_response_packet(&big_bytes)
+            .expect("capped big snapshot must remain valid JSON");
+        assert!(big_json.contains("\"players_online\":250"));
+        assert!(big_json.ends_with("]}"));
+    }
+
+    #[test]
+    fn live_udp_roundtrip_live_directory_query_and_response() {
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let client_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        client_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+
+        let server_addr = server_sock.local_addr().unwrap();
+        let kp = truckroad_shared::crypto::TicketKeyPair::generate();
+        let mut sessions = SessionManager::new();
+        let mut cfg = ServerConfig::default();
+        cfg.server_name = "TruckRoad Europe 1".to_string();
+        let anticheat = anticheat::AntiCheatEngine::new(anticheat::AntiCheatConfig::default());
+        let zones = zones::ZoneRegistry::default();
+        let mut db = BanDatabase::new(std::env::temp_dir().join("trmp_live_dir_bans.json"));
+        let mut accounts = AccountDatabase::new(std::env::temp_dir().join("trmp_live_dir_accounts.json"));
+        let mut world = ServerWorld::new();
+        world.set_time_minutes(600);
+        world.set_weather(0);
+        let mut regional_weather = regional_weather::RegionalWeatherManager::new(7);
+        let mut road_events = road_events::RoadEventManager::new();
+        let now_epoch_ms = 50_000u64;
+        road_events.spawn_event(
+            now_epoch_ms,
+            [3210.5, 10.0, -9876.2],
+            0.0,
+            truckroad_shared::ROAD_EVENT_CLASS_ROADWORK,
+            300,
+            99,
+        );
+        let used_tickets: UsedTickets = std::sync::Mutex::new(std::collections::HashMap::new());
+
+        // Populate one online driver
+        let drv_addr: SocketAddr = "127.0.0.1:45001".parse().unwrap();
+        let drv_id = sessions.register(drv_addr, "TestSofor".to_string(), "TestSofor".to_string(), 777);
+        let mut sync: PlayerSyncPacket = unsafe { std::mem::zeroed() };
+        sync.magic = MAGIC_HEADER;
+        sync.packet_type = PacketType::PlayerSync as u8;
+        sync.player_id = drv_id;
+        sync.pos_x = 420.5;
+        sync.pos_z = -1337.2;
+        sync.heading = 45.0;
+        sync.speed_kph = 110.0;
+        sessions.get_by_id_mut(drv_id).unwrap().last_sync = Some(sync);
+        sessions.get_by_id_mut(drv_id).unwrap().in_zone = true;
+
+        // Client sends 17-byte LiveDirectoryQuery over real loopback UDP socket
+        let query = LiveDirectoryQueryPacket::new(42, 1_710_000_000_000);
+        client_sock
+            .send_to(&query.to_bytes(), server_addr)
+            .expect("client send_to must succeed");
+
+        let mut srv_buf = [0u8; 2048];
+        let (amt, src_addr) = server_sock
+            .recv_from(&mut srv_buf)
+            .expect("server must receive 0x17 datagram");
+        let req_slice = &srv_buf[..amt];
+        assert_eq!(amt, LiveDirectoryQueryPacket::SIZE);
+        assert!(allow_unauthenticated_packet(
+            req_slice,
+            sessions.get_id_by_addr(&src_addr).is_some()
+        ));
+
+        handle_packet(
+            req_slice,
+            src_addr,
+            &server_sock,
+            &mut sessions,
+            &cfg,
+            &anticheat,
+            &zones,
+            &mut db,
+            &mut accounts,
+            &mut world,
+            &mut regional_weather,
+            &mut road_events,
+            now_epoch_ms,
+            &kp.signing,
+            &kp.verifying,
+            &used_tickets,
+            None,
+        );
+
+        let mut rx = [0u8; 16384];
+        let (n, reply_from) = client_sock
+            .recv_from(&mut rx)
+            .expect("client must receive 0x18 LiveDirectoryResponse");
+        assert_eq!(reply_from, server_addr);
+        assert!(n <= truckroad_shared::LIVE_DIRECTORY_MAX_UDP_BYTES);
+
+        let json = truckroad_shared::parse_live_directory_response_packet(&rx[..n])
+            .expect("received datagram must be valid 0x18 JSON");
+        assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
+        assert!(json.contains("\"version\":\"v0.3.13\""));
+        assert!(json.contains("\"players_online\":1"));
+        assert!(json.contains("\"max_players\":128"));
+        assert!(json.contains("\"speed_limit_kph\":130"));
+        assert!(json.contains("\"game_time_minutes\":600"));
+        assert!(json.contains("\"weather\":\"clear\""));
+        assert!(json.contains("\"name\":\"TestSofor\""));
+        assert!(json.contains("\"ncz\":true"));
+        assert!(json.contains("\"kind\":\"roadwork\""));
+        assert!(json.contains("\"ttl\":300"));
     }
 }

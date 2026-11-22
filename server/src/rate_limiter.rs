@@ -39,10 +39,16 @@ const IDLE_EVICTION: Duration = Duration::from_secs(30);
 /// bir oyuncu diğerlerinin bütçesini tüketemez.
 const DEFAULT_MAX_PACKETS_PER_SEC_PER_SESSION: u32 = 200;
 
+/// Tek bir IP adresinden saniyede izin verilen azami `LiveDirectoryQuery (0x17)` sayısı.
+/// 17 baytlık sorgu çok daha büyük (~12 KB'a kadar) JSON yanıtı ürettiği için
+/// UDP bant genişliği büyütme (amplification) saldırılarını önler.
+const DEFAULT_MAX_DIRECTORY_QUERIES_PER_SEC: u32 = 4;
+
 #[derive(Debug)]
 struct IpTrafficRecord {
     packet_count: u32,
     handshake_count: u32,
+    directory_query_count: u32,
     window_start: Instant,
     last_seen: Instant,
 }
@@ -60,6 +66,8 @@ pub struct IpRateLimiter {
     pub max_handshakes_per_sec: u32,
     /// Oturum başına azami paket sayısı (saniyede).
     pub max_packets_per_sec_per_session: u32,
+    /// IP başına azami `LiveDirectoryQuery (0x17)` sayısı (saniyede).
+    pub max_directory_queries_per_sec: u32,
     records: HashMap<IpAddr, IpTrafficRecord>,
     sessions: HashMap<u32, SessionTrafficRecord>,
     last_cleanup: Instant,
@@ -71,6 +79,7 @@ impl IpRateLimiter {
             max_packets_per_sec,
             max_handshakes_per_sec,
             max_packets_per_sec_per_session: DEFAULT_MAX_PACKETS_PER_SEC_PER_SESSION,
+            max_directory_queries_per_sec: DEFAULT_MAX_DIRECTORY_QUERIES_PER_SEC,
             records: HashMap::with_capacity(256),
             sessions: HashMap::with_capacity(64),
             last_cleanup: Instant::now(),
@@ -147,6 +156,7 @@ impl IpRateLimiter {
         let rec = self.records.entry(ip).or_insert_with(|| IpTrafficRecord {
             packet_count: 0,
             handshake_count: 0,
+            directory_query_count: 0,
             window_start: now,
             last_seen: now,
         });
@@ -157,6 +167,7 @@ impl IpRateLimiter {
         if now.duration_since(rec.window_start) >= Duration::from_secs(1) {
             rec.packet_count = 0;
             rec.handshake_count = 0;
+            rec.directory_query_count = 0;
             rec.window_start = now;
         }
 
@@ -174,6 +185,39 @@ impl IpRateLimiter {
         }
 
         true
+    }
+
+    /// `LiveDirectoryQuery (0x17)` için IP başına sıkı hız sınırı (bant genişliği büyütme koruması).
+    pub fn check_directory_query(&mut self, ip: IpAddr, now: Instant) -> bool {
+        if self.records.len() >= MAX_TRACKED_IPS && !self.records.contains_key(&ip) {
+            if let Some(oldest) = self
+                .records
+                .iter()
+                .min_by_key(|(_, rec)| rec.last_seen)
+                .map(|(k, _)| *k)
+            {
+                self.records.remove(&oldest);
+            }
+        }
+
+        let rec = self.records.entry(ip).or_insert_with(|| IpTrafficRecord {
+            packet_count: 0,
+            handshake_count: 0,
+            directory_query_count: 0,
+            window_start: now,
+            last_seen: now,
+        });
+
+        rec.last_seen = now;
+        if now.duration_since(rec.window_start) >= Duration::from_secs(1) {
+            rec.packet_count = 0;
+            rec.handshake_count = 0;
+            rec.directory_query_count = 0;
+            rec.window_start = now;
+        }
+
+        rec.directory_query_count += 1;
+        rec.directory_query_count <= self.max_directory_queries_per_sec
     }
 
     /// Yalnızca OTURUM bütçesini uygular (IP bütçesi devre dışı).
@@ -390,5 +434,22 @@ mod tests {
             "takip edilen oturum sayısı sınırlı kalmalı, görülen: {}",
             limiter.tracked_session_count()
         );
+    }
+
+    #[test]
+    fn live_directory_query_is_rate_limited_per_ip() {
+        let mut limiter = IpRateLimiter::new(600, 5);
+        let ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 23));
+        let now = Instant::now();
+
+        for _ in 0..DEFAULT_MAX_DIRECTORY_QUERIES_PER_SEC {
+            assert!(limiter.check_directory_query(ip, now));
+        }
+        // Further unauthenticated directory queries in the same second are dropped (amplification protection)
+        assert!(!limiter.check_directory_query(ip, now));
+        assert!(!limiter.check_directory_query(ip, now));
+
+        // Resets after 1-second window
+        assert!(limiter.check_directory_query(ip, now + Duration::from_millis(1100)));
     }
 }
