@@ -234,6 +234,17 @@ static bool UiOwnsMouse() {
     return lobby::ComputeUiOwnsMouse(in);
 }
 
+static bool UiOwnsKeyboard() {
+    lobby::MouseOwnershipInput in{};
+    in.in_game = g_telemetry_data.in_game;
+    in.lobby_open = g_gui.is_lobby_open(g_telemetry_data.in_game);
+    in.connection_panel_open = g_gui.is_connection_panel_open();
+    in.cursor_mode = g_gui.is_cursor_mode();
+    in.chat_open = g_gui.is_chat_open();
+    in.want_text_input = ImGui::GetCurrentContext() ? ImGui::GetIO().WantTextInput : false;
+    return lobby::ComputeUiOwnsKeyboard(in);
+}
+
 // Puts the ImGui cursor exactly on the system cursor.
 //
 // The game registers the mouse as RAW INPUT (RIDEV_NOLEGACY), so the legacy
@@ -545,8 +556,24 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
             USHORT vkey = raw->data.keyboard.VKey;
             USHORT scan = raw->data.keyboard.MakeCode;
             bool is_key_down = !(raw->data.keyboard.Flags & RI_KEY_BREAK);
-            // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
-            if (vkey == VK_F9 || scan == 0x43) {
+
+            if (g_initialized && UiOwnsKeyboard()) {
+                // Lobby, chat, or ImGui text input owns ALL keyboard events:
+                // never fire in-game hotkeys (TAB/T/Y/F3/F9/F10/F12) and swallow
+                // raw packets so typing/pasting never leaks to ETS 2 menus.
+                if (!is_key_down) {
+                    ReleaseHotkey(ResolveHotkeySlot(vkey, scan));
+                } else if (vkey == VK_ESCAPE || scan == 0x01) {
+                    const bool want_text = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+                    if (!want_text && PressHotkey(HK_ESCAPE)) {
+                        TriggerEscapeClose();
+                    }
+                }
+                raw->data.keyboard.VKey = 0;
+                raw->data.keyboard.MakeCode = 0;
+                raw->data.keyboard.Flags |= RI_KEY_BREAK;
+            } else if (vkey == VK_F9 || scan == 0x43) {
+                // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
                 const bool ctrl_held =
                     (GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
                     (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
@@ -613,11 +640,6 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 } else {
                     ReleaseHotkey(HK_ESCAPE);
                 }
-            } else if (g_initialized && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
-                // Swallow raw keystrokes while lobby or chat owns keyboard focus
-                raw->data.keyboard.VKey = 0;
-                raw->data.keyboard.MakeCode = 0;
-                raw->data.keyboard.Flags |= RI_KEY_BREAK;
             }
         } else if (raw->header.dwType == RIM_TYPEMOUSE) {
             bool rmb_used_for_toggle = false;
@@ -752,7 +774,19 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                 USHORT vkey = pri->data.keyboard.VKey;
                 USHORT scan = pri->data.keyboard.MakeCode;
                 bool is_key_down = !(pri->data.keyboard.Flags & RI_KEY_BREAK);
-                if (vkey == VK_TAB || scan == 0x0F) {
+
+                if (g_initialized && UiOwnsKeyboard()) {
+                    if (!is_key_down) {
+                        ReleaseHotkey(ResolveHotkeySlot(vkey, scan));
+                    } else if (vkey == VK_ESCAPE || scan == 0x01) {
+                        if (!io.WantTextInput && PressHotkey(HK_ESCAPE)) {
+                            TriggerEscapeClose();
+                        }
+                    }
+                    pri->data.keyboard.VKey = 0;
+                    pri->data.keyboard.MakeCode = 0;
+                    pri->data.keyboard.Flags |= RI_KEY_BREAK;
+                } else if (vkey == VK_TAB || scan == 0x0F) {
                     if (is_key_down) {
                         if (PressHotkey(HK_TAB)) {
                             TriggerTabToggle();
@@ -786,10 +820,6 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     } else {
                         ReleaseHotkey(HK_ESCAPE);
                     }
-                } else if (g_initialized && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_chat_open() || io.WantTextInput)) {
-                    pri->data.keyboard.VKey = 0;
-                    pri->data.keyboard.MakeCode = 0;
-                    pri->data.keyboard.Flags |= RI_KEY_BREAK;
                 }
             }
             pri = NEXTRAWINPUTBLOCK(pri);
@@ -824,158 +854,191 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             }
         }
 
-        // Serbest kamera ışınlanması (Ctrl+F9 / Sağ Ctrl+F9): tuş oyuna ulaşmadan yutulur.
-        if (uMsg == WM_INPUT) {
-            if ((GetAsyncKeyState(VK_F9) & 0x8000) &&
-                ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
-                 (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
-                 (GetAsyncKeyState(VK_RCONTROL) & 0x8000))) {
-                return DefWindowProc(hWnd, uMsg, wParam, lParam);
-            }
-        }
-        if ((uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) &&
-            wParam == VK_F9 && (GetKeyState(VK_CONTROL) & 0x8000)) {
-            return 0;
-        }
+        ImGuiIO& io = ImGui::GetIO();
+        const bool ui_owns_kb = UiOwnsKeyboard();
 
-        // Requirement R2: F11 must open NO window, widget, or dialog under any condition;
-        // all settings and controls are strictly accessible via the TAB menu.
-        if (wParam == VK_F11 && (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP)) {
-            return true;
-        }
-
-        // Right-Click (RMB): When TAB is open, toggle cursor mode (TruckersMP style)
-        if (uMsg == WM_RBUTTONDOWN) {
-            if (g_gui.is_tab_open()) {
-                static auto s_last_rmb_wnd = std::chrono::steady_clock::now();
-                auto now_rmb = std::chrono::steady_clock::now();
-                if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_wnd).count() >= 250) {
-                    s_last_rmb_wnd = now_rmb;
-                    g_gui.toggle_cursor_mode();
-                    ImGuiIO& io = ImGui::GetIO();
-                    if (UiOwnsMouse()) {
-                        ReleaseCapture();
-                        ClipCursor(nullptr);
-                        while (ShowCursor(TRUE) < 0);
-                        io.MouseDrawCursor = true;
-                        SyncCursorToSystem();
-                    } else {
-                        while (ShowCursor(FALSE) >= 0);
-                        io.MouseDrawCursor = false;
-                        ClipCursor(nullptr);
-                    }
-                }
-                return true;
-            }
-        } else if (uMsg == WM_RBUTTONUP) {
-            if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
-                return true;
-            }
-        }
-
-        // Middle Mouse Button: resets camera look offset
-        if (uMsg == WM_MBUTTONDOWN) {
-            g_gui.reset_mouse_look();
-        }
-
-        // Right mouse button inside the TAB menu toggles the mouse release to the UI
-        // (TruckersMP style). The click is swallowed so the game does not recenter the
-        // camera while the player is working in the menu.
-        if (uMsg == WM_RBUTTONDOWN && g_gui.is_tab_open() && !g_gui.is_mouse_input_active()) {
-            ToggleTabMouseInput(ImGui::GetIO());
-            return true;
-        }
-
-        if (uMsg == WM_KEYDOWN) {
-            // Only the FIRST press of a hotkey may trigger an action. Windows delivers WM_KEYDOWN
-            // repeatedly while a key is held (autorepeat), and the same physical press also
-            // arrives through the RawInput channel - the shared latch filters both out.
-            int slot = ResolveHotkeySlot((USHORT)wParam, 0);
-            bool first_press = (slot >= 0) && PressHotkey(slot);
-            if (wParam == VK_TAB) {
-                if (first_press) {
-                    TriggerTabToggle();
-                }
-                return true;
-            } else if (wParam == 'T' || wParam == 't') {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    if (first_press) {
-                        TriggerChatOpen(0);
-                    }
-                }
-                return true;
-            } else if (wParam == 'Y' || wParam == 'y') {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    if (first_press) {
-                        TriggerChatOpen(1);
-                    }
-                }
-                return true;
-            } else if (wParam == VK_ESCAPE) {
-                // ESC closes the in-game world map as well - the remote blips must
-                // disappear together with the map.
-                g_gui.set_world_map_open(false);
-                if (first_press && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
+        if (ui_owns_kb) {
+            // Lobby, chat, or ImGui text input owns ALL keyboard events!
+            // NEVER intercept T, Y, M, TAB, F3, F9, F10, F11, F12 before ImGui so typing,
+            // Ctrl+V paste, Ctrl+A, Ctrl+C, Backspace, Delete, arrows, and Enter work 100%.
+            if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
+                ReleaseHotkey(ResolveHotkeySlot((USHORT)wParam, 0));
+            } else if (uMsg == WM_KEYDOWN && wParam == VK_ESCAPE && !io.WantTextInput) {
+                if (PressHotkey(HK_ESCAPE)) {
                     TriggerEscapeClose();
-                    return true;
                 }
-            } else if (wParam == VK_F9 && !(GetKeyState(VK_CONTROL) & 0x8000) && !g_telemetry_data.in_game) {
-                if (first_press) {
-                    TriggerLobbyReopen();
+                return 0;
+            } else if (uMsg == WM_CHAR && g_gui.is_chat_open()) {
+                auto now = std::chrono::steady_clock::now();
+                if (now < s_swallow_chat_char_until) {
+                    s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
+                    if (wParam == 't' || wParam == 'T' || wParam == 'y' || wParam == 'Y') {
+                        return 0;
+                    }
                 }
-                return true;
-            } else if (wParam == VK_F12) {
-                if (first_press) {
-                    TriggerStreamerToggle();
-                    return true;
+            } else if (uMsg == WM_UNICHAR) {
+                if (wParam == UNICODE_NOCHAR) {
+                    return TRUE;
                 }
-            } else if (wParam == VK_F10) {
-                if (first_press) {
-                    TriggerCinemaToggle();
-                    return true;
+                if (wParam > 0) {
+                    io.AddInputCharacter(static_cast<unsigned int>(wParam));
                 }
-            } else if (wParam == VK_F3) {
-                if (first_press) {
-                    TriggerF3Cycle();
-                    return true;
+                return 0;
+            }
+        } else {
+            // Serbest kamera ışınlanması (Ctrl+F9 / Sağ Ctrl+F9): tuş oyuna ulaşmadan yutulur.
+            if (uMsg == WM_INPUT) {
+                if ((GetAsyncKeyState(VK_F9) & 0x8000) &&
+                    ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+                     (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
+                     (GetAsyncKeyState(VK_RCONTROL) & 0x8000))) {
+                    return DefWindowProc(hWnd, uMsg, wParam, lParam);
                 }
-            } else if (wParam == 'M' || wParam == 'm') {
-                // The full screen world map (M) is opened by the game itself - the key is
-                // NOT swallowed. The mod only tracks the state so the remote player blips
-                // can be drawn on the map.
-                if (first_press) {
-                    g_gui.set_world_map_open(true);
-                }
-            } else if (wParam == VK_F11) {
-                // Requirement R2: F11 must open NO window/widget under any condition;
-                // all settings and controls are strictly accessible via the TAB menu.
+            }
+            if ((uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) &&
+                wParam == VK_F9 && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                return 0;
+            }
+
+            // Requirement R2: F11 must open NO window, widget, or dialog under any condition;
+            // all settings and controls are strictly accessible via the TAB menu.
+            if (wParam == VK_F11 && (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP)) {
                 return true;
             }
-        } else if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
-            ReleaseHotkey(ResolveHotkeySlot((USHORT)wParam, 0));
-            if (wParam == VK_F11) {
-                return true;
-            }
-            if (wParam == VK_TAB) {
-                return true;
-            }
-        } else if (uMsg == WM_CHAR) {
-            auto now = std::chrono::steady_clock::now();
-            if (now < s_swallow_chat_char_until) {
-                s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
-                if (wParam == 't' || wParam == 'T' || wParam == 'y' || wParam == 'Y') {
+
+            // Right-Click (RMB): When TAB is open, toggle cursor mode (TruckersMP style)
+            if (uMsg == WM_RBUTTONDOWN) {
+                if (g_gui.is_tab_open()) {
+                    static auto s_last_rmb_wnd = std::chrono::steady_clock::now();
+                    auto now_rmb = std::chrono::steady_clock::now();
+                    if (std::chrono::duration_cast<std::chrono::milliseconds>(now_rmb - s_last_rmb_wnd).count() >= 250) {
+                        s_last_rmb_wnd = now_rmb;
+                        g_gui.toggle_cursor_mode();
+                        if (UiOwnsMouse()) {
+                            ReleaseCapture();
+                            ClipCursor(nullptr);
+                            while (ShowCursor(TRUE) < 0);
+                            io.MouseDrawCursor = true;
+                            SyncCursorToSystem();
+                        } else {
+                            while (ShowCursor(FALSE) >= 0);
+                            io.MouseDrawCursor = false;
+                            ClipCursor(nullptr);
+                        }
+                    }
                     return true;
+                }
+            } else if (uMsg == WM_RBUTTONUP) {
+                if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
+                    return true;
+                }
+            }
+
+            // Middle Mouse Button: resets camera look offset
+            if (uMsg == WM_MBUTTONDOWN) {
+                g_gui.reset_mouse_look();
+            }
+
+            // Right mouse button inside the TAB menu toggles the mouse release to the UI
+            // (TruckersMP style). The click is swallowed so the game does not recenter the
+            // camera while the player is working in the menu.
+            if (uMsg == WM_RBUTTONDOWN && g_gui.is_tab_open() && !g_gui.is_mouse_input_active()) {
+                ToggleTabMouseInput(io);
+                return true;
+            }
+
+            if (uMsg == WM_KEYDOWN) {
+                // Only the FIRST press of a hotkey may trigger an action. Windows delivers WM_KEYDOWN
+                // repeatedly while a key is held (autorepeat), and the same physical press also
+                // arrives through the RawInput channel - the shared latch filters both out.
+                int slot = ResolveHotkeySlot((USHORT)wParam, 0);
+                bool first_press = (slot >= 0) && PressHotkey(slot);
+                if (wParam == VK_TAB) {
+                    if (first_press) {
+                        TriggerTabToggle();
+                    }
+                    return true;
+                } else if (wParam == 'T' || wParam == 't') {
+                    if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        if (first_press) {
+                            TriggerChatOpen(0);
+                        }
+                    }
+                    return true;
+                } else if (wParam == 'Y' || wParam == 'y') {
+                    if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        if (first_press) {
+                            TriggerChatOpen(1);
+                        }
+                    }
+                    return true;
+                } else if (wParam == VK_ESCAPE) {
+                    // ESC closes the in-game world map as well - the remote blips must
+                    // disappear together with the map.
+                    g_gui.set_world_map_open(false);
+                    if (first_press && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
+                        TriggerEscapeClose();
+                        return true;
+                    }
+                } else if (wParam == VK_F9 && !(GetKeyState(VK_CONTROL) & 0x8000) && !g_telemetry_data.in_game) {
+                    if (first_press) {
+                        TriggerLobbyReopen();
+                    }
+                    return true;
+                } else if (wParam == VK_F12) {
+                    if (first_press) {
+                        TriggerStreamerToggle();
+                        return true;
+                    }
+                } else if (wParam == VK_F10) {
+                    if (first_press) {
+                        TriggerCinemaToggle();
+                        return true;
+                    }
+                } else if (wParam == VK_F3) {
+                    if (first_press) {
+                        TriggerF3Cycle();
+                        return true;
+                    }
+                } else if (wParam == 'M' || wParam == 'm') {
+                    // The full screen world map (M) is opened by the game itself - the key is
+                    // NOT swallowed. The mod only tracks the state so the remote player blips
+                    // can be drawn on the map.
+                    if (first_press) {
+                        g_gui.set_world_map_open(true);
+                    }
+                } else if (wParam == VK_F11) {
+                    // Requirement R2: F11 must open NO window/widget under any condition;
+                    // all settings and controls are strictly accessible via the TAB menu.
+                    return true;
+                }
+            } else if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
+                ReleaseHotkey(ResolveHotkeySlot((USHORT)wParam, 0));
+                if (wParam == VK_F11) {
+                    return true;
+                }
+                if (wParam == VK_TAB) {
+                    return true;
+                }
+            } else if (uMsg == WM_CHAR) {
+                auto now = std::chrono::steady_clock::now();
+                if (now < s_swallow_chat_char_until) {
+                    s_swallow_chat_char_until = std::chrono::steady_clock::time_point{};
+                    if (wParam == 't' || wParam == 'T' || wParam == 'y' || wParam == 'Y') {
+                        return true;
+                    }
                 }
             }
         }
 
-        // Pass message to Dear ImGui handler first
+        // Pass message to Dear ImGui handler (receives WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+        // WM_SYSKEYDOWN, WM_SYSKEYUP, WM_IME_*, and all mouse messages directly!)
         if (ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam)) {
             return true;
         }
 
-        ImGuiIO& io = ImGui::GetIO();
         bool in_cursor_mode = UiOwnsMouse();
+        bool block_keyboard_to_game = ui_owns_kb || UiOwnsKeyboard();
 
         if (in_cursor_mode) {
             // Free Windows cursor from any game-window constraint
@@ -990,21 +1053,28 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 
             // Block all mouse events from reaching ETS2 while interacting with ImGui
             if (uMsg == WM_MOUSEMOVE || uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP ||
-                uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP || uMsg == WM_MBUTTONDOWN ||
-                uMsg == WM_MBUTTONUP || uMsg == WM_MOUSEWHEEL || uMsg == WM_MOUSEHWHEEL) {
+                uMsg == WM_LBUTTONDBLCLK || uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP ||
+                uMsg == WM_RBUTTONDBLCLK || uMsg == WM_MBUTTONDOWN || uMsg == WM_MBUTTONUP ||
+                uMsg == WM_MBUTTONDBLCLK || uMsg == WM_MOUSEWHEEL || uMsg == WM_MOUSEHWHEEL) {
                 return true;
-            }
-
-            // If chat is open or text input is focused in ImGui, block ALL keyboard events from ETS2
-            // so typing words does NOT trigger truck throttle, braking, engine shutoff, or lights!
-            if (g_gui.is_chat_open() || io.WantTextInput) {
-                if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_CHAR ||
-                    uMsg == WM_DEADCHAR || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
-                    return true;
-                }
             }
         } else {
             io.MouseDrawCursor = false;
+        }
+
+        // While Lobby, Chat, or any ImGui text input owns keyboard focus, swallow ALL
+        // keyboard/IME messages from reaching ETS 2 so typing/pasting never leaks to the game!
+        if (block_keyboard_to_game) {
+            if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_CHAR ||
+                uMsg == WM_UNICHAR || uMsg == WM_DEADCHAR ||
+                uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP || uMsg == WM_IME_CHAR) {
+                return 0;
+            }
+            if (uMsg == WM_IME_STARTCOMPOSITION || uMsg == WM_IME_COMPOSITION ||
+                uMsg == WM_IME_ENDCOMPOSITION || uMsg == WM_IME_NOTIFY ||
+                uMsg == WM_IME_SETCONTEXT) {
+                return DefWindowProc(hWnd, uMsg, wParam, lParam);
+            }
         }
     }
 
@@ -1748,83 +1818,104 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             bool f12_down = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
             bool f10_down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
             bool f3_down = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
-
-            // 1. TAB Menu Toggle: Only the first press of the key may toggle the menu.
-            if (tab_down) {
-                if (PressHotkey(HK_TAB)) {
-                    TriggerTabToggle();
-                }
-            } else {
-                ReleaseHotkey(HK_TAB);
-            }
-
-            // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
-            if (t_down) {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    if (PressHotkey(HK_CHAT_LOCAL)) {
-                        TriggerChatOpen(0);
-                    }
-                }
-            } else {
-                ReleaseHotkey(HK_CHAT_LOCAL);
-            }
-            if (y_down) {
-                if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
-                    if (PressHotkey(HK_CHAT_GLOBAL)) {
-                        TriggerChatOpen(1);
-                    }
-                }
-            } else {
-                ReleaseHotkey(HK_CHAT_GLOBAL);
-            }
-
-            // 3. ESC: Closes TAB or Chat or any Modal
-            if (esc_down) {
-                if (PressHotkey(HK_ESCAPE)) {
-                    TriggerEscapeClose();
-                }
-            } else {
-                ReleaseHotkey(HK_ESCAPE);
-            }
-
-            // 4. F12 Streamer Mode
-            if (f12_down) {
-                if (PressHotkey(HK_F12)) {
-                    TriggerStreamerToggle();
-                }
-            } else {
-                ReleaseHotkey(HK_F12);
-            }
-
-            // 5. F10 Cinema Mode
-            if (f10_down) {
-                if (PressHotkey(HK_F10)) {
-                    TriggerCinemaToggle();
-                }
-            } else {
-                ReleaseHotkey(HK_F10);
-            }
-
-            // 6. F3 GPS Mini-map State
-            if (f3_down) {
-                if (PressHotkey(HK_F3)) {
-                    TriggerF3Cycle();
-                }
-            } else {
-                ReleaseHotkey(HK_F3);
-            }
-
-            // 7. F9 (without Ctrl): Reopen Lobby in Main Menu
             const bool f9_down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
             const bool ctrl_down = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) ||
                                    ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0) ||
                                    ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0);
-            if (f9_down && !ctrl_down && !g_telemetry_data.in_game) {
-                if (PressHotkey(HK_F9)) {
-                    TriggerLobbyReopen();
+
+            if (UiOwnsKeyboard()) {
+                // While Lobby, Chat, or ImGui text input owns the keyboard, NEVER trigger
+                // in-game hotkeys (TAB, T, Y, F3, F9, F10, F12). Only allow ESC when no
+                // text box is focused so ESC can clear focus inside InputText first.
+                if (!tab_down) ReleaseHotkey(HK_TAB);
+                if (!t_down)   ReleaseHotkey(HK_CHAT_LOCAL);
+                if (!y_down)   ReleaseHotkey(HK_CHAT_GLOBAL);
+                if (!f12_down) ReleaseHotkey(HK_F12);
+                if (!f10_down) ReleaseHotkey(HK_F10);
+                if (!f3_down)  ReleaseHotkey(HK_F3);
+                if (!f9_down)  ReleaseHotkey(HK_F9);
+
+                if (esc_down) {
+                    if (!io.WantTextInput && PressHotkey(HK_ESCAPE)) {
+                        TriggerEscapeClose();
+                    }
+                } else {
+                    ReleaseHotkey(HK_ESCAPE);
                 }
-            } else if (!f9_down) {
-                ReleaseHotkey(HK_F9);
+            } else {
+                // 1. TAB Menu Toggle: Only the first press of the key may toggle the menu.
+                if (tab_down) {
+                    if (PressHotkey(HK_TAB)) {
+                        TriggerTabToggle();
+                    }
+                } else {
+                    ReleaseHotkey(HK_TAB);
+                }
+
+                // 2. Chat Toggle ('T' = Local CB Radio ch 0, 'Y' = Global ch 1)
+                if (t_down) {
+                    if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        if (PressHotkey(HK_CHAT_LOCAL)) {
+                            TriggerChatOpen(0);
+                        }
+                    }
+                } else {
+                    ReleaseHotkey(HK_CHAT_LOCAL);
+                }
+                if (y_down) {
+                    if (!g_gui.is_chat_open() && !g_gui.is_tab_open() && !g_gui.is_modal_open()) {
+                        if (PressHotkey(HK_CHAT_GLOBAL)) {
+                            TriggerChatOpen(1);
+                        }
+                    }
+                } else {
+                    ReleaseHotkey(HK_CHAT_GLOBAL);
+                }
+
+                // 3. ESC: Closes TAB or Chat or any Modal
+                if (esc_down) {
+                    if (PressHotkey(HK_ESCAPE)) {
+                        TriggerEscapeClose();
+                    }
+                } else {
+                    ReleaseHotkey(HK_ESCAPE);
+                }
+
+                // 4. F12 Streamer Mode
+                if (f12_down) {
+                    if (PressHotkey(HK_F12)) {
+                        TriggerStreamerToggle();
+                    }
+                } else {
+                    ReleaseHotkey(HK_F12);
+                }
+
+                // 5. F10 Cinema Mode
+                if (f10_down) {
+                    if (PressHotkey(HK_F10)) {
+                        TriggerCinemaToggle();
+                    }
+                } else {
+                    ReleaseHotkey(HK_F10);
+                }
+
+                // 6. F3 GPS Mini-map State
+                if (f3_down) {
+                    if (PressHotkey(HK_F3)) {
+                        TriggerF3Cycle();
+                    }
+                } else {
+                    ReleaseHotkey(HK_F3);
+                }
+
+                // 7. F9 (without Ctrl): Reopen Lobby in Main Menu
+                if (f9_down && !ctrl_down && !g_telemetry_data.in_game) {
+                    if (PressHotkey(HK_F9)) {
+                        TriggerLobbyReopen();
+                    }
+                } else if (!f9_down) {
+                    ReleaseHotkey(HK_F9);
+                }
             }
         }
 
@@ -1832,10 +1923,12 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        // While the mod owns the mouse, ImGui has to capture it - otherwise the mouse
-        // buttons would only reach the game and the player could not click on the
-        // buttons of the TAB menu, of the modals or of the connection panel.
+        // While the mod owns the mouse or keyboard (including fullscreen Lobby), ImGui
+        // MUST capture them so clicks, typing, Ctrl+V paste, and Enter work reliably.
         ImGui::GetIO().WantCaptureMouse = UiOwnsMouse();
+        if (UiOwnsKeyboard()) {
+            ImGui::GetIO().WantCaptureKeyboard = true;
+        }
 
         g_gui.render(g_net_client, g_telemetry_data);
 

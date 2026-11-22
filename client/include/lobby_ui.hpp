@@ -39,7 +39,9 @@ constexpr uint32_t kProtocolMagic = 0x504D5254u; // "TRMP" LE
 constexpr uint8_t  kPacketLiveDirectoryQuery = 0x17u;
 constexpr uint8_t  kPacketLiveDirectoryResponse = 0x18u;
 constexpr size_t   kLiveDirectoryQuerySize = 17u;
-constexpr const char* kLobbyVersionString = "v0.3.14";
+constexpr uint16_t kDefaultServerPort = 24699u;
+constexpr uint16_t kLegacyLocalServerPort = 7777u;
+constexpr const char* kLobbyVersionString = "v0.3.15";
 
 // ============================================================================
 // 1. Lobby State Machine & Mouse Ownership Rules
@@ -108,6 +110,8 @@ struct MouseOwnershipInput {
     bool lobby_open = false;
     bool connection_panel_open = false;
     bool cursor_mode = false;
+    bool chat_open = false;
+    bool want_text_input = false;
 };
 
 inline bool ComputeUiOwnsMouse(const MouseOwnershipInput& in) {
@@ -118,6 +122,23 @@ inline bool ComputeUiOwnsMouse(const MouseOwnershipInput& in) {
         return true;
     }
     if (in.in_game && in.cursor_mode) {
+        return true;
+    }
+    return false;
+}
+
+/// Pure, unit-testable mirror of hook.cpp's UiOwnsKeyboard() decision rule.
+/// - While in main menu (!in_game) and lobby is open (Welcome / ServerSelect),
+///   ImGui MUST own 100% of keyboard events so typing, paste (Ctrl+V), Enter,
+///   Backspace, and arrows work cleanly and NEVER leak to ETS 2 or fire in-game hotkeys.
+/// - While chat or any ImGui text input is active, ImGui owns keyboard events.
+/// - Once lobby is Dismissed (and no chat/text input is active), returns false so
+///   ETS 2 / ATS receives full keyboard input.
+inline bool ComputeUiOwnsKeyboard(const MouseOwnershipInput& in) {
+    if (!in.in_game && in.lobby_open) {
+        return true;
+    }
+    if (in.chat_open || in.want_text_input) {
         return true;
     }
     return false;
@@ -510,12 +531,54 @@ inline bool ParseHostPort(const std::string& input,
     return true;
 }
 
+/// Returns true if the input string is empty or contains only ASCII whitespace.
+inline bool IsBlankHostPort(const std::string& input) {
+    for (char c : input) {
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Formats the server card AI traffic badge label ("AI Açık" / "AI Kapalı").
 inline const char* FormatAiTrafficBadge(bool ai_traffic, bool is_english = false) {
     if (ai_traffic) {
         return is_english ? "AI On" : "AI Açık";
     }
     return is_english ? "AI Off" : "AI Kapalı";
+}
+
+/// Formats the big right-side driver counter text of a server card:
+/// "42 / 128 sürücü çevrimiçi" (ETS 2 / English: "42 / 128 drivers online").
+inline std::string FormatDriverCounterLabel(uint32_t players_online,
+                                            uint32_t max_players,
+                                            bool is_english = false) {
+    std::string out = std::to_string(players_online) + " / " + std::to_string(max_players);
+    out += is_english ? " drivers online" : " sürücü çevrimiçi";
+    return out;
+}
+
+/// Filled fraction (0..1) of the server card driver-capacity bar.
+inline float DriverCapacityRatio(uint32_t players_online, uint32_t max_players) {
+    if (max_players == 0) return 0.0f;
+    const float ratio = static_cast<float>(players_online) / static_cast<float>(max_players);
+    if (ratio < 0.0f) return 0.0f;
+    if (ratio > 1.0f) return 1.0f;
+    return ratio;
+}
+
+/// Capacity bar gradient tier: emerald -> amber -> orange -> coral.
+enum class DriverCapacityTier : uint8_t {
+    Low    = 0,  // emerald -> amber  (0% .. 50%)
+    Medium = 1,  // amber  -> orange (50% .. 85%)
+    High   = 2   // orange -> coral  (85% .. 100%)
+};
+
+inline DriverCapacityTier DriverCapacityTierFor(float ratio) {
+    if (ratio >= 0.85f) return DriverCapacityTier::High;
+    if (ratio >= 0.50f) return DriverCapacityTier::Medium;
+    return DriverCapacityTier::Low;
 }
 
 struct LobbyServerEntry {
@@ -526,7 +589,7 @@ struct LobbyServerEntry {
     std::string desc_tr;
     std::string desc_en;
     std::string host;
-    uint16_t    port = 24699;
+    uint16_t    port = kDefaultServerPort;
     bool        queryable = true;
     bool        selectable = true;
     bool        online = false;
@@ -541,6 +604,105 @@ struct LobbyServerEntry {
     bool        banned_in_session = false;
     std::string ban_notice;
 };
+
+struct LocalProbeCandidate {
+    uint16_t port = 0;
+    bool responded = false;
+    LiveDirectorySnapshot snapshot{};
+};
+
+/// Returns visible server indices sorted ONLINE-FIRST so live servers
+/// (e.g. live Local Server or Europe 2) ALWAYS appear at the very top of the list,
+/// while OFFLINE cards appear cleanly dimmed/secondary below.
+/// Tier 1: Confirmed live-responding online (or currently connected) servers.
+/// Tier 2: Optimistic / pending-probe online servers.
+/// Tier 3: Offline / unselectable servers.
+/// Preserves relative order within each tier.
+inline std::vector<size_t> BuildSortedServerOrder(
+    const std::vector<LobbyServerEntry>& servers,
+    const std::vector<size_t>& visible_indices,
+    size_t active_connected_idx = static_cast<size_t>(-1)) {
+    std::vector<size_t> confirmed_online;
+    std::vector<size_t> optimistic_online;
+    std::vector<size_t> offline_cards;
+    confirmed_online.reserve(visible_indices.size());
+    optimistic_online.reserve(visible_indices.size());
+    offline_cards.reserve(visible_indices.size());
+
+    for (size_t idx : visible_indices) {
+        if (idx >= servers.size()) continue;
+        const auto& s = servers[idx];
+        const bool is_connected = (idx == active_connected_idx);
+        if (is_connected || (s.selectable && s.online && s.has_live_response)) {
+            confirmed_online.push_back(idx);
+        } else if (s.selectable && s.online) {
+            optimistic_online.push_back(idx);
+        } else {
+            offline_cards.push_back(idx);
+        }
+    }
+
+    std::vector<size_t> ordered;
+    ordered.reserve(visible_indices.size());
+    ordered.insert(ordered.end(), confirmed_online.begin(), confirmed_online.end());
+    ordered.insert(ordered.end(), optimistic_online.begin(), optimistic_online.end());
+    ordered.insert(ordered.end(), offline_cards.begin(), offline_cards.end());
+    return ordered;
+}
+
+/// Pure, unit-testable game-specific default wallpaper selector.
+/// - For ETS 2 (is_ats == false): ALWAYS prefers European trucks (`ets2_sunset` first,
+///   then `ets2_convoy_night` / any `ets2_*`), NEVER defaulting to `ats_*` if an ETS 2
+///   wallpaper is available.
+/// - For ATS (is_ats == true): prefers `ats_highway_dusk`, then any `ats_*`.
+inline size_t SelectDefaultBackgroundIndex(bool is_ats, const std::vector<std::string>& names) {
+    if (names.empty()) {
+        return 0;
+    }
+
+    std::vector<std::string> lowered;
+    lowered.reserve(names.size());
+    for (const auto& n : names) {
+        std::string low = n;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        lowered.push_back(std::move(low));
+    }
+
+    auto find_containing = [&](const char* needle) -> size_t {
+        for (size_t i = 0; i < lowered.size(); ++i) {
+            if (lowered[i].find(needle) != std::string::npos) {
+                return i;
+            }
+        }
+        return lowered.size();
+    };
+
+    if (is_ats) {
+        size_t idx = find_containing("ats_highway_dusk");
+        if (idx < lowered.size()) return idx;
+        idx = find_containing("ats_");
+        if (idx < lowered.size()) return idx;
+        idx = find_containing("ats");
+        if (idx < lowered.size()) return idx;
+        return 0;
+    }
+
+    // ETS 2: European trucks first (ets2_sunset -> ets2_convoy -> any ets2 -> any non-ats)
+    size_t idx = find_containing("ets2_sunset");
+    if (idx < lowered.size()) return idx;
+    idx = find_containing("ets2_convoy");
+    if (idx < lowered.size()) return idx;
+    idx = find_containing("ets2");
+    if (idx < lowered.size()) return idx;
+    for (size_t i = 0; i < lowered.size(); ++i) {
+        if (lowered[i].find("ats") == std::string::npos) {
+            return i;
+        }
+    }
+    return 0;
+}
 
 struct BackgroundOption {
     std::string id;        // filename or "theme:sunset" / "theme:midnight" / "theme:twilight"
@@ -645,18 +807,18 @@ public:
         events.max_players = 128;
         m_servers.push_back(events);
 
-        // 4. Yerel Test (127.0.0.1:24699) — ALWAYS probed by background 0x17 poller
-        // even with NO TRMP_LOCAL_SERVER / TRMP_DEV_MODE env vars!
-        // Automatically appears online & clickable whenever 127.0.0.1:24699 responds.
+        // 4. Yerel Sunucu (127.0.0.1:24699 / 127.0.0.1:7777) — ALWAYS probed on BOTH ports
+        // by background 0x17 poller with NO env vars needed!
+        // Automatically appears online & clickable with its exact responding port.
         LobbyServerEntry local{};
         local.id = "local";
         local.region_tag_tr = "YEREL · GELİŞTİRİCİ";
         local.region_tag_en = "LOCAL · DEVELOPER";
-        local.display_name = "Yerel Test";
+        local.display_name = "Yerel Sunucu";
         local.desc_tr = "Yerel geliştirme ve test sunucusu (127.0.0.1:24699).";
         local.desc_en = "Local development and test server (127.0.0.1:24699).";
         local.host = "127.0.0.1";
-        local.port = 24699;
+        local.port = kDefaultServerPort;
         local.queryable = true;
         local.selectable = true;
         local.is_local_auto = true;
@@ -836,6 +998,54 @@ public:
         s.ping_ms = 0;
     }
 
+    /// Evaluates dual local-port probes (127.0.0.1:24699 + 127.0.0.1:7777).
+    /// Prefers kDefaultServerPort (24699) when both respond; otherwise adopts whichever
+    /// local port responded (e.g. 7777), updating the "Yerel Sunucu" card with its exact
+    /// responding port, live server name, AI badge, and player count.
+    bool apply_dual_local_probe(const std::vector<LocalProbeCandidate>& candidates,
+                                bool connected_via_session = false,
+                                uint16_t connected_port = 0) {
+        const int loc_idx = find_server_index("local");
+        if (loc_idx < 0) {
+            return false;
+        }
+        const size_t idx = static_cast<size_t>(loc_idx);
+
+        const LocalProbeCandidate* winner = nullptr;
+        for (const auto& c : candidates) {
+            if (c.responded && c.snapshot.valid && c.snapshot.online && c.port == kDefaultServerPort) {
+                winner = &c;
+                break;
+            }
+        }
+        if (!winner) {
+            for (const auto& c : candidates) {
+                if (c.responded && c.snapshot.valid && c.snapshot.online && c.port != 0) {
+                    winner = &c;
+                    break;
+                }
+            }
+        }
+
+        auto& s = m_servers[idx];
+        if (winner) {
+            s.host = "127.0.0.1";
+            s.port = winner->port;
+            s.desc_tr = "Yerel geliştirme ve test sunucusu (127.0.0.1:" + std::to_string(winner->port) + ").";
+            s.desc_en = "Local development and test server (127.0.0.1:" + std::to_string(winner->port) + ").";
+            return apply_live_snapshot(idx, winner->snapshot);
+        }
+
+        if (connected_via_session && connected_port != 0) {
+            s.host = "127.0.0.1";
+            s.port = connected_port;
+            s.desc_tr = "Yerel geliştirme ve test sunucusu (127.0.0.1:" + std::to_string(connected_port) + ").";
+            s.desc_en = "Local development and test server (127.0.0.1:" + std::to_string(connected_port) + ").";
+        }
+        mark_server_probe_offline(idx, connected_via_session);
+        return false;
+    }
+
     // ---- SharedMem v3 On-Click Ticket Auth, Ban Isolation & [F9] Switching ----
 
     void attach_shared_session(TruckRoadSharedSession* shm, HANDLE req_event = nullptr) {
@@ -859,14 +1069,20 @@ public:
     }
 
     /// Initiates non-blocking SharedMem v3 ticket request + UDP handshake for custom `IP:Port`.
+    /// If `raw_host_port` is blank/whitespace-only, does NOT show a red error banner — instead
+    /// sets the custom input focus request flag so the cursor jumps directly into the input box.
     bool begin_connect_custom(const std::string& raw_host_port, bool in_game,
                               uint64_t now_ms = 0, bool is_english = false) {
         if (in_game) {
             return false;
         }
+        if (IsBlankHostPort(raw_host_port)) {
+            m_custom_input_focus_requested = true;
+            return false;
+        }
         std::string host;
         uint16_t port = 0;
-        if (!ParseHostPort(raw_host_port, host, port, 24699)) {
+        if (!ParseHostPort(raw_host_port, host, port, kDefaultServerPort)) {
             m_banner_kind = LobbyBannerKind::Error;
             m_banner_text = is_english
                 ? "Invalid server address or port (example: 127.0.0.1:24699)."
@@ -875,6 +1091,13 @@ public:
         }
         return start_ticket_request(host, port, kCustomServerIndex, true, now_ms, is_english);
     }
+
+    bool consume_custom_input_focus_request() {
+        const bool req = m_custom_input_focus_requested;
+        m_custom_input_focus_requested = false;
+        return req;
+    }
+    bool is_custom_input_focus_requested() const { return m_custom_input_focus_requested; }
 
     void cancel_connect_flow() {
         if (m_connect_flow_state == ConnectFlowState::Handshaking && m_on_disconnect) {
@@ -1075,6 +1298,14 @@ public:
 
     // ---- Backgrounds & Preferences Persistence ----
 
+    void set_is_ats(bool is_ats) {
+        m_is_ats = is_ats;
+        if (!m_backgrounds.empty() && m_saved_bg_id.empty()) {
+            apply_default_background_selection();
+        }
+    }
+    bool is_ats() const { return m_is_ats; }
+
     void set_backgrounds(std::vector<BackgroundOption> image_backgrounds) {
         m_backgrounds = std::move(image_backgrounds);
 
@@ -1090,7 +1321,7 @@ public:
             "theme:twilight", "Alacakaranlık Konvoy", "Twilight Convoy", "", 2, false
         });
 
-        m_active_bg_idx = 0;
+        apply_default_background_selection();
         apply_saved_background_selection();
     }
 
@@ -1164,9 +1395,10 @@ public:
         std::ofstream ofs(target, std::ios::trunc);
         if (!ofs.is_open()) return false;
 
-        const std::string bg_id = (!m_backgrounds.empty() && m_active_bg_idx < m_backgrounds.size())
-            ? m_backgrounds[m_active_bg_idx].id
-            : m_saved_bg_id;
+        // Only persist an explicit background preference once the user has chosen one
+        // (via "Arka Planı Değiştir") or loaded one from prefs — otherwise leave empty so
+        // ETS 2 / ATS automatically selects its game-specific default wallpaper!
+        const std::string bg_id = m_saved_bg_id;
         const std::string srv_id = (!m_saved_server_id.empty() && m_saved_server_id == "custom")
             ? std::string("custom")
             : ((!m_servers.empty() && m_selected_server_idx < m_servers.size())
@@ -1307,6 +1539,23 @@ private:
         return true;
     }
 
+    void apply_default_background_selection() {
+        std::vector<std::string> image_names;
+        for (const auto& bg : m_backgrounds) {
+            if (bg.is_image) {
+                image_names.push_back(bg.id);
+            }
+        }
+        if (!image_names.empty()) {
+            m_active_bg_idx = SelectDefaultBackgroundIndex(m_is_ats, image_names);
+            if (m_active_bg_idx >= m_backgrounds.size()) {
+                m_active_bg_idx = 0;
+            }
+        } else {
+            m_active_bg_idx = 0;
+        }
+    }
+
     void apply_saved_background_selection() {
         if (m_saved_bg_id.empty()) return;
         for (size_t i = 0; i < m_backgrounds.size(); ++i) {
@@ -1344,7 +1593,9 @@ private:
     std::string m_player_name = "Trucker_01";
     uint64_t m_steam_id = 0;
     bool m_dev_mode = false;
+    bool m_is_ats = false;
     bool m_exit_confirm_open = false;
+    bool m_custom_input_focus_requested = false;
 
     // SharedMem v3 broker & non-blocking connect flow state
     TruckRoadSharedSession* m_attached_shm = nullptr;
@@ -1416,6 +1667,10 @@ public:
     /// Reopens lobby in main menu (e.g. via F9 or clicking the reopen pill).
     bool reopen_lobby(bool in_game, LobbyState target = LobbyState::Welcome);
 
+    /// Immediately wakes the background 0x17 UDP poller to probe all servers
+    /// (including dual local ports 24699 + 7777) without waiting for the 4s interval.
+    void ForceRefreshNow();
+
     /// Returns true if the given client-space point hits the compact main-menu reopen pill.
     bool hit_test_reopen_pill(float x, float y) const;
 
@@ -1427,12 +1682,15 @@ private:
         size_t index = 0;
         std::string host;
         uint16_t port = 0;
+        bool is_local_dual = false;
     };
 
     struct PollResult {
         size_t index = 0;
+        bool is_local_dual = false;
         bool responded = false;
         LiveDirectorySnapshot snapshot{};
+        std::vector<LocalProbeCandidate> local_candidates;
     };
 
     void release_textures();
@@ -1440,6 +1698,10 @@ private:
     bool load_dx11_texture_from_file(ID3D11Device* device, const std::string& path,
                                      LoadedBackgroundTexture& out_tex);
     const LoadedBackgroundTexture* find_loaded_texture(const std::string& path) const;
+    const LoadedBackgroundTexture* find_loaded_texture_containing(const char* needle) const;
+    const LoadedBackgroundTexture* pick_card_texture(const LobbyServerEntry& srv,
+                                                     size_t visual_idx,
+                                                     float& out_band_center_v) const;
 
     void start_poller();
     void stop_poller();
@@ -1462,6 +1724,9 @@ private:
     NetworkClient* m_active_net = nullptr;
     std::vector<LoadedBackgroundTexture> m_textures;
     char m_custom_addr_buf[128] = {0};
+    bool m_is_ats = false;
+    bool m_focus_custom_input = false;
+    uint64_t m_last_refresh_click_tick = 0;
 
     // Background toast when cycling wallpapers
     std::string m_bg_toast_text;

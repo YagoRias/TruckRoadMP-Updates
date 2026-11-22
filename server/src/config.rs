@@ -133,14 +133,34 @@ impl ServerConfig {
     }
 }
 
+pub const DEFAULT_SERVER_PORT: &str = "24699";
+
+pub fn resolve_bind_address(
+    server_port: Option<&str>,
+    port: Option<&str>,
+    bind_address: Option<&str>,
+) -> String {
+    if let Some(addr) = bind_address.map(str::trim).filter(|s| !s.is_empty()) {
+        return addr.to_string();
+    }
+    let chosen_port = server_port
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| port.map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or(DEFAULT_SERVER_PORT);
+    format!("0.0.0.0:{}", chosen_port)
+}
+
 impl Default for ServerConfig {
     fn default() -> Self {
-        let port = std::env::var("SERVER_PORT")
-            .or_else(|_| std::env::var("PORT"))
-            .unwrap_or_else(|_| "7777".to_string());
-
-        let bind_address = std::env::var("BIND_ADDRESS")
-            .unwrap_or_else(|_| format!("0.0.0.0:{}", port));
+        let env_server_port = std::env::var("SERVER_PORT").ok();
+        let env_port = std::env::var("PORT").ok();
+        let env_bind_address = std::env::var("BIND_ADDRESS").ok();
+        let bind_address = resolve_bind_address(
+            env_server_port.as_deref(),
+            env_port.as_deref(),
+            env_bind_address.as_deref(),
+        );
 
         let server_name = std::env::var("SERVER_NAME")
             .unwrap_or_else(|_| "TruckRoadMP Dedicated Server #1".to_string());
@@ -292,5 +312,38 @@ mod tests {
         cfg.apply_args(&["--data-dir=instances/s3", "--no-ai"]);
         assert_eq!(cfg.data_dir, PathBuf::from("instances/s3"));
         assert!(!cfg.ai_traffic_enabled);
+    }
+
+    #[test]
+    fn test_default_bind_address_is_24699_and_overrides_work() {
+        // Pure env/default resolution checks (immune to parallel test env races)
+        assert_eq!(resolve_bind_address(None, None, None), "0.0.0.0:24699");
+        assert_eq!(resolve_bind_address(Some(""), Some("  "), None), "0.0.0.0:24699");
+        assert_eq!(resolve_bind_address(Some("7777"), None, None), "0.0.0.0:7777");
+        assert_eq!(resolve_bind_address(None, Some("24700"), None), "0.0.0.0:24700");
+        assert_eq!(resolve_bind_address(Some("24701"), Some("7777"), None), "0.0.0.0:24701");
+        assert_eq!(
+            resolve_bind_address(Some("24701"), Some("7777"), Some("127.0.0.1:24800")),
+            "127.0.0.1:24800"
+        );
+
+        // Default config binds 0.0.0.0:24699 when no env override is active
+        let mut cfg = ServerConfig::default();
+        if std::env::var("SERVER_PORT").is_err()
+            && std::env::var("PORT").is_err()
+            && std::env::var("BIND_ADDRESS").is_err()
+        {
+            assert_eq!(cfg.bind_address, "0.0.0.0:24699");
+        }
+
+        // CLI --port / -p / --bind overrides still work cleanly
+        cfg.apply_args(&["--port", "7777"]);
+        assert_eq!(cfg.bind_address, "0.0.0.0:7777");
+
+        cfg.apply_args(&["-p", "24705"]);
+        assert_eq!(cfg.bind_address, "0.0.0.0:24705");
+
+        cfg.apply_args(&["--bind", "127.0.0.1:24699"]);
+        assert_eq!(cfg.bind_address, "127.0.0.1:24699");
     }
 }

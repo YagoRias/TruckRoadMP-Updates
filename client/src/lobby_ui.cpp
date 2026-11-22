@@ -6,6 +6,7 @@
 #include <ws2tcpip.h>
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
 #include <unordered_set>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -99,6 +100,32 @@ bool IsDevLocalServerEnabled() {
     return false;
 }
 
+bool IsAmericanTruckSimulatorExe() {
+    char exe_path[MAX_PATH] = {0};
+    if (GetModuleFileNameA(nullptr, exe_path, MAX_PATH) > 0) {
+        const std::string low = ToLowerAscii(exe_path);
+        if (low.find("amtrucks.exe") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int BackgroundSortPriority(bool is_ats, const std::string& lower_id) {
+    if (is_ats) {
+        if (lower_id.find("ats_highway_dusk") != std::string::npos) return 0;
+        if (lower_id.find("ats_") != std::string::npos || lower_id.find("ats") != std::string::npos) return 1;
+        if (lower_id.find("ets2") != std::string::npos) return 3;
+        return 2;
+    }
+    // ETS 2: European trucks first (ets2_sunset -> ets2_convoy_night -> other ets2 -> other -> ats)
+    if (lower_id.find("ets2_sunset") != std::string::npos) return 0;
+    if (lower_id.find("ets2_convoy") != std::string::npos) return 1;
+    if (lower_id.find("ets2") != std::string::npos) return 2;
+    if (lower_id.find("ats") != std::string::npos) return 4;
+    return 3;
+}
+
 uint64_t EpochNowMs() {
     using namespace std::chrono;
     return static_cast<uint64_t>(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
@@ -110,6 +137,88 @@ void PushOptionalFont(ImFont* font) {
 
 void PopOptionalFont(ImFont* font) {
     if (font) ImGui::PopFont();
+}
+
+/// Draws the right-side driver counter block of a server card:
+/// a LARGE "X / 128" value (hero font in bright amber when the server is live —
+/// muted grey when the card is secondary/offline), a small dim caption line
+/// ("sürücü çevrimiçi" + ping, or "Çevrimdışı") and an emerald -> amber -> coral
+/// capacity bar directly underneath the counter.
+void DrawDriverCounterBlock(ImDrawList* draw,
+                            const LobbyFonts& fonts,
+                            uint32_t players_online,
+                            uint32_t max_players,
+                            uint32_t ping_ms,
+                            bool live,
+                            bool is_english,
+                            float right_x,
+                            float card_top) {
+    char num_buf[24];
+    char cap_buf[24];
+    snprintf(num_buf, sizeof(num_buf), "%u", players_online);
+    snprintf(cap_buf, sizeof(cap_buf), " / %u", max_players);
+
+    ImFont* cap_font  = fonts.bold ? fonts.bold : fonts.regular;
+    ImFont* hero_font = fonts.hero ? fonts.hero : (fonts.heading ? fonts.heading : fonts.bold);
+    ImFont* dim_font  = fonts.heading ? fonts.heading : (fonts.bold ? fonts.bold : fonts.regular);
+
+    PushOptionalFont(cap_font);
+    const ImVec2 cap_sz = ImGui::CalcTextSize(cap_buf);
+    PopOptionalFont(cap_font);
+
+    // Live cards get the big hero number, secondary/offline cards a smaller muted one.
+    ImFont* num_font = live ? hero_font : dim_font;
+    PushOptionalFont(num_font);
+    const ImVec2 num_sz = ImGui::CalcTextSize(num_buf);
+    const float num_y = card_top + (live ? 8.0f : 18.0f);
+    const float num_x = right_x - cap_sz.x - num_sz.x;
+    const ImU32 num_col = live ? kColAmberLight : IM_COL32(104, 116, 134, 255);
+    draw->AddText(ImVec2(num_x + 1.5f, num_y + 1.5f), IM_COL32(0, 0, 0, live ? 175 : 70), num_buf);
+    draw->AddText(ImVec2(num_x, num_y), num_col, num_buf);
+    PopOptionalFont(num_font);
+
+    // "/ 128" capacity suffix sitting on the counter baseline.
+    PushOptionalFont(cap_font);
+    draw->AddText(ImVec2(right_x - cap_sz.x, num_y + num_sz.y - cap_sz.y),
+                  live ? kColTextSecondary : IM_COL32(92, 104, 120, 255), cap_buf);
+    PopOptionalFont(cap_font);
+
+    // Small, dim caption line kept separate from the big number.
+    char cap_line[64];
+    if (!live) {
+        snprintf(cap_line, sizeof(cap_line), "%s", is_english ? "Offline" : "Çevrimdışı");
+    } else if (ping_ms > 0) {
+        snprintf(cap_line, sizeof(cap_line), "%s  ·  %u ms",
+                 is_english ? "drivers online" : "sürücü çevrimiçi", ping_ms);
+    } else {
+        snprintf(cap_line, sizeof(cap_line), "%s",
+                 is_english ? "drivers online" : "sürücü çevrimiçi");
+    }
+    PushOptionalFont(fonts.regular);
+    const ImVec2 cap_line_sz = ImGui::CalcTextSize(cap_line);
+    const float cap_line_y = num_y + num_sz.y + 3.0f;
+    draw->AddText(ImVec2(right_x - cap_line_sz.x, cap_line_y), kColTextMuted, cap_line);
+    PopOptionalFont(fonts.regular);
+
+    // Capacity bar right under the counter: emerald -> amber -> orange -> coral.
+    const float bar_w = 168.0f;
+    const float bar_x = right_x - bar_w;
+    const float bar_y = cap_line_y + cap_line_sz.y + 6.0f;
+    const float bar_h = 6.0f;
+    draw->AddRectFilled(ImVec2(bar_x, bar_y), ImVec2(right_x, bar_y + bar_h),
+                        live ? IM_COL32(255, 255, 255, 30) : IM_COL32(255, 255, 255, 14), 3.0f);
+
+    float ratio = DriverCapacityRatio(players_online, max_players);
+    if (ratio < 0.05f) ratio = 0.05f;
+    const DriverCapacityTier tier = DriverCapacityTierFor(ratio);
+    const ImU32 fill_l = (tier == DriverCapacityTier::Low)    ? kColEmerald
+                        : (tier == DriverCapacityTier::Medium) ? kColAmber
+                                                              : kColOrange;
+    const ImU32 fill_r = (tier == DriverCapacityTier::Low)    ? kColAmber
+                        : (tier == DriverCapacityTier::Medium) ? kColOrange
+                                                              : kColCoral;
+    draw->AddRectFilledMultiColor(ImVec2(bar_x, bar_y), ImVec2(bar_x + bar_w * ratio, bar_y + bar_h),
+                                  fill_l, fill_r, fill_r, fill_l);
 }
 
 /// Draws a rounded horizontal gradient button using ImDrawList + ImGui::InvisibleButton.
@@ -197,6 +306,9 @@ LobbyUiRuntime::~LobbyUiRuntime() {
 void LobbyUiRuntime::initialize(const LobbyFonts& fonts) {
     m_fonts = fonts;
 
+    m_is_ats = IsAmericanTruckSimulatorExe();
+    m_ctrl.set_is_ats(m_is_ats);
+
     const bool dev_mode = IsDevLocalServerEnabled();
     m_ctrl.init_servers(dev_mode);
 
@@ -223,14 +335,16 @@ void LobbyUiRuntime::initialize(const LobbyFonts& fonts) {
             }
         });
 
-    // Build poll target list (includes 127.0.0.1:24699 local server unconditionally!)
+    // Build poll target list (includes dual local 127.0.0.1:24699 + 127.0.0.1:7777 unconditionally!)
     {
         std::lock_guard<std::mutex> lock(m_poll_data_mutex);
         m_poll_targets.clear();
         const auto& servers = m_ctrl.servers();
         for (size_t i = 0; i < servers.size(); ++i) {
             if (servers[i].queryable && !servers[i].host.empty() && servers[i].port != 0) {
-                m_poll_targets.push_back(PollTarget{i, servers[i].host, servers[i].port});
+                m_poll_targets.push_back(PollTarget{
+                    i, servers[i].host, servers[i].port, servers[i].is_local_auto
+                });
             }
         }
     }
@@ -419,6 +533,17 @@ void LobbyUiRuntime::scan_and_load_backgrounds(ID3D11Device* device) {
         FindClose(hFind);
     }
 
+    // Sort scanned image options so ETS 2 prefers European truck wallpapers first
+    // (ets2_sunset.jpg at index 0, then ets2_convoy_night.jpg), and ATS prefers
+    // ats_highway_dusk.jpg at index 0!
+    std::stable_sort(image_options.begin(), image_options.end(),
+                     [this](const BackgroundOption& a, const BackgroundOption& b) {
+                         const int pa = BackgroundSortPriority(m_is_ats, a.id);
+                         const int pb = BackgroundSortPriority(m_is_ats, b.id);
+                         if (pa != pb) return pa < pb;
+                         return a.id < b.id;
+                     });
+
     m_ctrl.set_backgrounds(std::move(image_options));
 }
 
@@ -430,6 +555,53 @@ const LoadedBackgroundTexture* LobbyUiRuntime::find_loaded_texture(const std::st
         }
     }
     return nullptr;
+}
+
+const LoadedBackgroundTexture* LobbyUiRuntime::find_loaded_texture_containing(const char* needle) const {
+    if (!needle || needle[0] == '\0') return nullptr;
+    const std::string low_needle = ToLowerAscii(needle);
+    for (const auto& t : m_textures) {
+        if (t.srv != nullptr && ToLowerAscii(t.path).find(low_needle) != std::string::npos) {
+            return &t;
+        }
+    }
+    return nullptr;
+}
+
+const LoadedBackgroundTexture* LobbyUiRuntime::pick_card_texture(const LobbyServerEntry& srv,
+                                                                 size_t visual_idx,
+                                                                 float& out_band_center_v) const {
+    out_band_center_v = 0.56f;
+    if (m_textures.empty()) {
+        return nullptr;
+    }
+
+    const LoadedBackgroundTexture* tex = nullptr;
+    if (srv.id == "eu1") {
+        // Server 2 — Traffic (roads.bin AI): convoy night trucks
+        tex = find_loaded_texture_containing("ets2_convoy_night");
+        out_band_center_v = 0.56f;
+    } else if (srv.id == "local") {
+        // Local Server: crisp golden highway showcase
+        tex = m_is_ats ? find_loaded_texture_containing("ats_highway_dusk")
+                       : find_loaded_texture_containing("ets2_sunset");
+        out_band_center_v = 0.54f;
+    } else if (srv.id == "server1") {
+        // Server 1 — Europe (No AI): European sunset highway (distinct vertical band)
+        tex = find_loaded_texture_containing("ets2_sunset");
+        out_band_center_v = 0.64f;
+    } else if (srv.id == "events") {
+        // Server 3 — Events: dusk / dimmed night strip
+        tex = find_loaded_texture_containing("ats_highway_dusk");
+        if (!tex) tex = find_loaded_texture_containing("ets2_convoy_night");
+        out_band_center_v = 0.60f;
+    }
+
+    if (!tex) {
+        tex = &m_textures[visual_idx % m_textures.size()];
+        out_band_center_v = 0.48f + 0.08f * static_cast<float>(visual_idx % 3);
+    }
+    return (tex && tex->srv && tex->width > 0 && tex->height > 0) ? tex : nullptr;
 }
 
 // ============================================================================
@@ -454,9 +626,13 @@ void LobbyUiRuntime::stop_poller() {
     }
 }
 
-void LobbyUiRuntime::trigger_immediate_poll() {
+void LobbyUiRuntime::ForceRefreshNow() {
     m_poll_force_now.store(true);
     m_poll_cv.notify_all();
+}
+
+void LobbyUiRuntime::trigger_immediate_poll() {
+    ForceRefreshNow();
 }
 
 void LobbyUiRuntime::poller_thread_func() {
@@ -473,14 +649,44 @@ void LobbyUiRuntime::poller_thread_func() {
     }
 
     std::vector<uint8_t> rx_buf(16384);
+    std::unordered_map<std::string, in_addr> dns_cache;
     uint32_t sequence = 1;
+
+    auto drain_socket = [&]() {
+        if (sock == INVALID_SOCKET) return;
+        sockaddr_in dummy{};
+        int dummy_len = sizeof(dummy);
+        while (recvfrom(sock, reinterpret_cast<char*>(rx_buf.data()),
+                        static_cast<int>(rx_buf.size()), 0,
+                        reinterpret_cast<sockaddr*>(&dummy), &dummy_len) > 0) {
+        }
+    };
+
+    auto publish_results = [&](std::vector<PollResult>&& batch) {
+        if (batch.empty()) return;
+        std::lock_guard<std::mutex> lk(m_poll_data_mutex);
+        for (auto& item : batch) {
+            bool replaced = false;
+            for (auto& existing : m_poll_results) {
+                if (existing.index == item.index && existing.is_local_dual == item.is_local_dual) {
+                    existing = std::move(item);
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                m_poll_results.push_back(std::move(item));
+            }
+        }
+        m_poll_results_dirty = true;
+    };
 
     while (m_poll_running.load()) {
         // Sleep completely when lobby is hidden (0 CPU, 0 UDP packets during driving!)
         if (!m_poll_active.load()) {
             std::unique_lock<std::mutex> lk(m_poll_cv_mutex);
-            m_poll_cv.wait_for(lk, std::chrono::milliseconds(300), [this]() {
-                return !m_poll_running.load() || m_poll_active.load();
+            m_poll_cv.wait_for(lk, std::chrono::milliseconds(200), [this]() {
+                return !m_poll_running.load() || m_poll_active.load() || m_poll_force_now.load();
             });
             continue;
         }
@@ -493,77 +699,83 @@ void LobbyUiRuntime::poller_thread_func() {
             targets = m_poll_targets;
         }
 
-        std::vector<PollResult> round_results;
-        round_results.reserve(targets.size());
-
+        // --------------------------------------------------------------------
+        // Phase 1: Instant Dual Local Port Probe (127.0.0.1:24699 + 127.0.0.1:7777)
+        // Zero DNS latency -> detects running local server in <20ms!
+        // --------------------------------------------------------------------
         for (const auto& t : targets) {
-            if (!m_poll_running.load() || !m_poll_active.load()) break;
+            if (!t.is_local_dual || !m_poll_running.load() || !m_poll_active.load()) continue;
 
-            PollResult res{};
-            res.index = t.index;
-            res.responded = false;
+            PollResult local_res{};
+            local_res.index = t.index;
+            local_res.is_local_dual = true;
+
+            const std::array<uint16_t, 2> local_ports = { kDefaultServerPort, kLegacyLocalServerPort };
+            local_res.local_candidates.resize(local_ports.size());
+            for (size_t k = 0; k < local_ports.size(); ++k) {
+                local_res.local_candidates[k].port = local_ports[k];
+                local_res.local_candidates[k].responded = false;
+            }
 
             if (sock != INVALID_SOCKET) {
-                sockaddr_in addr{};
-                addr.sin_family = AF_INET;
-                addr.sin_port = htons(t.port);
-                bool resolved = (inet_pton(AF_INET, t.host.c_str(), &addr.sin_addr) == 1);
-                if (!resolved) {
-                    struct addrinfo hints{}, *ai = nullptr;
-                    hints.ai_family = AF_INET;
-                    hints.ai_socktype = SOCK_DGRAM;
-                    if (getaddrinfo(t.host.c_str(), nullptr, &hints, &ai) == 0 && ai) {
-                        addr.sin_addr = reinterpret_cast<sockaddr_in*>(ai->ai_addr)->sin_addr;
-                        freeaddrinfo(ai);
-                        resolved = true;
-                    }
-                }
-
-                if (resolved) {
-                    // Drain stale packets
-                    sockaddr_in dummy{};
-                    int dummy_len = sizeof(dummy);
-                    while (recvfrom(sock, reinterpret_cast<char*>(rx_buf.data()),
-                                    static_cast<int>(rx_buf.size()), 0,
-                                    reinterpret_cast<sockaddr*>(&dummy), &dummy_len) > 0) {
-                    }
-
+                drain_socket();
+                const auto t_start = std::chrono::steady_clock::now();
+                for (uint16_t p : local_ports) {
+                    sockaddr_in addr{};
+                    addr.sin_family = AF_INET;
+                    addr.sin_port = htons(p);
+                    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
                     const auto pkt = BuildLiveDirectoryQueryBytes(sequence++, EpochNowMs());
-                    const auto t_start = std::chrono::steady_clock::now();
                     sendto(sock, reinterpret_cast<const char*>(pkt.data()),
                            static_cast<int>(pkt.size()), 0,
                            reinterpret_cast<const sockaddr*>(&addr), sizeof(addr));
+                }
 
-                    // Wait up to 450 ms for 0x18 response
-                    const auto deadline = t_start + std::chrono::milliseconds(450);
-                    while (m_poll_running.load() && m_poll_active.load()) {
-                        auto now = std::chrono::steady_clock::now();
-                        if (now >= deadline) break;
-                        auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+                // Loopback responds in <5ms; wait up to 90ms (or 25ms after first reply)
+                auto deadline = t_start + std::chrono::milliseconds(90);
+                size_t replies_seen = 0;
+                while (m_poll_running.load() && m_poll_active.load() && replies_seen < local_ports.size()) {
+                    auto now = std::chrono::steady_clock::now();
+                    if (now >= deadline) break;
+                    auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
 
-                        fd_set readfds;
-                        FD_ZERO(&readfds);
-                        FD_SET(sock, &readfds);
-                        timeval tv{};
-                        tv.tv_sec = 0;
-                        tv.tv_usec = static_cast<long>((std::min<long long>)(rem_ms, 100) * 1000);
+                    fd_set readfds;
+                    FD_ZERO(&readfds);
+                    FD_SET(sock, &readfds);
+                    timeval tv{};
+                    tv.tv_sec = 0;
+                    tv.tv_usec = static_cast<long>((std::min<long long>)(rem_ms, 25) * 1000);
 
-                        int ready = select(0, &readfds, nullptr, nullptr, &tv);
-                        if (ready <= 0) continue;
+                    int ready = select(0, &readfds, nullptr, nullptr, &tv);
+                    if (ready <= 0) continue;
 
+                    while (true) {
                         sockaddr_in from{};
                         int from_len = sizeof(from);
                         int got = recvfrom(sock, reinterpret_cast<char*>(rx_buf.data()),
                                            static_cast<int>(rx_buf.size()), 0,
                                            reinterpret_cast<sockaddr*>(&from), &from_len);
-                        if (got >= 7) {
-                            const uint32_t ping_ms = static_cast<uint32_t>(
-                                std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now() - t_start).count());
-                            LiveDirectorySnapshot snap{};
-                            if (ParseLiveDirectoryPacket(rx_buf.data(), static_cast<size_t>(got), ping_ms, snap)) {
-                                res.responded = true;
-                                res.snapshot = std::move(snap);
+                        if (got <= 0) break;
+                        if (got < 7) continue;
+
+                        const uint16_t from_port = ntohs(from.sin_port);
+                        const uint32_t ping_ms = static_cast<uint32_t>(
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t_start).count());
+                        LiveDirectorySnapshot snap{};
+                        if (!ParseLiveDirectoryPacket(rx_buf.data(), static_cast<size_t>(got), ping_ms, snap)) {
+                            continue;
+                        }
+                        for (auto& cand : local_res.local_candidates) {
+                            if (cand.port == from_port && !cand.responded) {
+                                cand.responded = true;
+                                cand.snapshot = std::move(snap);
+                                ++replies_seen;
+                                // Shorten deadline after first reply so we don't stall waiting on an unused port
+                                auto fast_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+                                if (fast_deadline < deadline) {
+                                    deadline = fast_deadline;
+                                }
                                 break;
                             }
                         }
@@ -571,16 +783,139 @@ void LobbyUiRuntime::poller_thread_func() {
                 }
             }
 
-            round_results.push_back(std::move(res));
+            std::vector<PollResult> local_batch;
+            local_batch.push_back(std::move(local_res));
+            publish_results(std::move(local_batch));
         }
 
-        if (!round_results.empty()) {
-            std::lock_guard<std::mutex> lk(m_poll_data_mutex);
-            m_poll_results = std::move(round_results);
-            m_poll_results_dirty = true;
+        // --------------------------------------------------------------------
+        // Phase 2: Parallel Remote Server Probes (single non-blocking round)
+        // --------------------------------------------------------------------
+        struct PendingRemote {
+            size_t index = 0;
+            uint32_t ip_nbo = 0;
+            uint16_t port = 0;
+            bool resolved = false;
+            bool responded = false;
+            LiveDirectorySnapshot snapshot{};
+        };
+
+        std::vector<PendingRemote> remotes;
+        for (const auto& t : targets) {
+            if (t.is_local_dual) continue;
+            if (!m_poll_running.load() || !m_poll_active.load()) break;
+
+            PendingRemote pr{};
+            pr.index = t.index;
+            pr.port = t.port;
+
+            in_addr resolved_addr{};
+            if (inet_pton(AF_INET, t.host.c_str(), &resolved_addr) == 1) {
+                pr.ip_nbo = resolved_addr.s_addr;
+                pr.resolved = true;
+            } else {
+                auto it = dns_cache.find(t.host);
+                if (it != dns_cache.end()) {
+                    pr.ip_nbo = it->second.s_addr;
+                    pr.resolved = true;
+                } else {
+                    struct addrinfo hints{}, *ai = nullptr;
+                    hints.ai_family = AF_INET;
+                    hints.ai_socktype = SOCK_DGRAM;
+                    if (getaddrinfo(t.host.c_str(), nullptr, &hints, &ai) == 0 && ai) {
+                        resolved_addr = reinterpret_cast<sockaddr_in*>(ai->ai_addr)->sin_addr;
+                        freeaddrinfo(ai);
+                        dns_cache[t.host] = resolved_addr;
+                        pr.ip_nbo = resolved_addr.s_addr;
+                        pr.resolved = true;
+                    }
+                }
+            }
+            remotes.push_back(std::move(pr));
         }
 
-        // Throttle to once every 4 seconds while lobby is open
+        if (!remotes.empty() && sock != INVALID_SOCKET && m_poll_running.load() && m_poll_active.load()) {
+            drain_socket();
+            size_t expected_replies = 0;
+            const auto t_start = std::chrono::steady_clock::now();
+            for (const auto& pr : remotes) {
+                if (!pr.resolved) continue;
+                sockaddr_in addr{};
+                addr.sin_family = AF_INET;
+                addr.sin_port = htons(pr.port);
+                addr.sin_addr.s_addr = pr.ip_nbo;
+                const auto pkt = BuildLiveDirectoryQueryBytes(sequence++, EpochNowMs());
+                sendto(sock, reinterpret_cast<const char*>(pkt.data()),
+                       static_cast<int>(pkt.size()), 0,
+                       reinterpret_cast<const sockaddr*>(&addr), sizeof(addr));
+                ++expected_replies;
+            }
+
+            if (expected_replies > 0) {
+                const auto deadline = t_start + std::chrono::milliseconds(400);
+                size_t got_replies = 0;
+                while (m_poll_running.load() && m_poll_active.load() && got_replies < expected_replies) {
+                    auto now = std::chrono::steady_clock::now();
+                    if (now >= deadline) break;
+                    auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+
+                    fd_set readfds;
+                    FD_ZERO(&readfds);
+                    FD_SET(sock, &readfds);
+                    timeval tv{};
+                    tv.tv_sec = 0;
+                    tv.tv_usec = static_cast<long>((std::min<long long>)(rem_ms, 50) * 1000);
+
+                    int ready = select(0, &readfds, nullptr, nullptr, &tv);
+                    if (ready <= 0) continue;
+
+                    while (true) {
+                        sockaddr_in from{};
+                        int from_len = sizeof(from);
+                        int got = recvfrom(sock, reinterpret_cast<char*>(rx_buf.data()),
+                                           static_cast<int>(rx_buf.size()), 0,
+                                           reinterpret_cast<sockaddr*>(&from), &from_len);
+                        if (got <= 0) break;
+                        if (got < 7) continue;
+
+                        const uint32_t from_ip = from.sin_addr.s_addr;
+                        const uint16_t from_port = ntohs(from.sin_port);
+                        const uint32_t ping_ms = static_cast<uint32_t>(
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t_start).count());
+                        LiveDirectorySnapshot snap{};
+                        if (!ParseLiveDirectoryPacket(rx_buf.data(), static_cast<size_t>(got), ping_ms, snap)) {
+                            continue;
+                        }
+                        for (auto& pr : remotes) {
+                            if (pr.resolved && !pr.responded &&
+                                pr.ip_nbo == from_ip && pr.port == from_port) {
+                                pr.responded = true;
+                                pr.snapshot = std::move(snap);
+                                ++got_replies;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!remotes.empty()) {
+            std::vector<PollResult> remote_batch;
+            remote_batch.reserve(remotes.size());
+            for (auto& pr : remotes) {
+                PollResult res{};
+                res.index = pr.index;
+                res.is_local_dual = false;
+                res.responded = pr.responded;
+                res.snapshot = std::move(pr.snapshot);
+                remote_batch.push_back(std::move(res));
+            }
+            publish_results(std::move(remote_batch));
+        }
+
+        // Throttle to once every 4 seconds while lobby is open (wakes immediately on ForceRefreshNow)
         std::unique_lock<std::mutex> lk(m_poll_cv_mutex);
         m_poll_cv.wait_for(lk, std::chrono::seconds(4), [this]() {
             return !m_poll_running.load() || !m_poll_active.load() || m_poll_force_now.load();
@@ -606,7 +941,10 @@ void LobbyUiRuntime::drain_poll_results(const NetworkClient& net) {
     const bool net_connected = net.is_connected();
 
     for (const auto& r : pending) {
-        if (r.responded && r.snapshot.valid) {
+        if (r.is_local_dual) {
+            const bool connected_local = net_connected && active_host == "127.0.0.1";
+            m_ctrl.apply_dual_local_probe(r.local_candidates, connected_local, active_port);
+        } else if (r.responded && r.snapshot.valid) {
             m_ctrl.apply_live_snapshot(r.index, r.snapshot);
         } else if (r.index < m_ctrl.servers().size()) {
             const auto& srv = m_ctrl.servers()[r.index];
@@ -830,7 +1168,8 @@ void LobbyUiRuntime::draw_brand_header(ImDrawList* draw, float x, float y, bool 
     PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
 
     PushOptionalFont(m_fonts.regular);
-    draw->AddText(ImVec2(x + badge + 13.0f, y + 24.0f), kColTextMuted, "EURO TRUCK SIMULATOR 2");
+    draw->AddText(ImVec2(x + badge + 13.0f, y + 24.0f), kColTextMuted,
+                  m_is_ats ? "AMERICAN TRUCK SIMULATOR" : "EURO TRUCK SIMULATOR 2");
     PopOptionalFont(m_fonts.regular);
 
     if (show_back_button) {
@@ -924,9 +1263,11 @@ void LobbyUiRuntime::render_welcome_screen(NetworkClient& net, float w, float h,
     PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
 
     PushOptionalFont(m_fonts.regular);
-    const char* sub_msg = is_english
-        ? "Continue to ETS 2, then load your career to drive on your selected server."
-        : "ETS 2'ye geç, ardından seçili sunucuda sürmek için kariyerini yükle.";
+    const char* sub_msg = m_is_ats
+        ? (is_english ? "Continue to ATS, then load your career to drive on your selected server."
+                      : "ATS'ye geç, ardından seçili sunucuda sürmek için kariyerini yükle.")
+        : (is_english ? "Continue to ETS 2, then load your career to drive on your selected server."
+                      : "ETS 2'ye geç, ardından seçili sunucuda sürmek için kariyerini yükle.");
     draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(panel_x + pad, cur_y),
                   kColTextSecondary, sub_msg, nullptr, inner_w);
     cur_y += ImGui::GetTextLineHeight() * 2.4f + 12.0f;
@@ -1053,7 +1394,9 @@ void LobbyUiRuntime::render_welcome_screen(NetworkClient& net, float w, float h,
         ? (flow_st == ConnectFlowState::RequestingTicket
             ? (is_english ? "Requesting server authorization..." : "Sunucudan onay alınıyor...")
             : (is_english ? "Connecting to server..." : "Sunucuya bağlanılıyor..."))
-        : (is_english ? "Continue to ETS 2" : "ETS 2'ye Geç");
+        : (m_is_ats
+            ? (is_english ? "Continue to ATS" : "ATS'ye Geç")
+            : (is_english ? "Continue to ETS 2" : "ETS 2'ye Geç"));
 
     if (GradientActionButton("##lobby_enter_ets2", play_label, ImVec2(inner_w, 46.0f),
                              kColAmber, kColOrange,
@@ -1157,34 +1500,44 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         return;
     }
 
-    // Collect visible server indices (hides 127.0.0.1:24699 when offline unless TRMP_DEV_MODE=1;
-    // automatically shows 127.0.0.1:24699 whenever 0x17/0x18 replies online!)
+    // Collect visible server indices (hides local server when offline unless TRMP_DEV_MODE=1;
+    // automatically shows local server whenever 127.0.0.1:24699 or 127.0.0.1:7777 replies!)
     const auto& servers = m_ctrl.servers();
-    std::vector<size_t> visible_indices;
-    visible_indices.reserve(servers.size());
+    std::vector<size_t> raw_visible;
+    raw_visible.reserve(servers.size());
+    size_t active_connected_idx = static_cast<size_t>(-1);
     for (size_t i = 0; i < servers.size(); ++i) {
+        if (net.is_connected() && !servers[i].host.empty() &&
+            servers[i].host == net.get_host() && servers[i].port == net.get_port()) {
+            active_connected_idx = i;
+        }
         if (m_ctrl.is_server_visible(i)) {
-            visible_indices.push_back(i);
+            raw_visible.push_back(i);
         }
     }
+
+    // Online-first ordering: live ONLINE cards ALWAYS float to the very top!
+    const std::vector<size_t> visible_indices =
+        BuildSortedServerOrder(servers, raw_visible, active_connected_idx);
 
     const LobbyBannerKind b_kind = m_ctrl.banner_kind();
     const bool has_banner = (b_kind != LobbyBannerKind::None && !m_ctrl.banner_text().empty());
 
-    // Centered stack geometry
-    const float list_w = (std::min)(900.0f, w * 0.76f);
+    // Centered stack geometry (~104-112px illustrated horizontal server cards)
+    const float list_w = (std::min)(920.0f, w * 0.78f);
     const float list_x = (w - list_w) * 0.5f;
-    const float card_h = (visible_indices.size() >= 4) ? 98.0f : 112.0f;
+    const float card_h = (visible_indices.size() >= 4) ? 104.0f : 112.0f;
     const float card_gap = 12.0f;
-    const float header_h = 74.0f;
+    const float header_h = 76.0f;
     const float banner_h = has_banner ? 60.0f : 0.0f;
     const float custom_row_h = 70.0f;
     const float cards_total_h = visible_indices.size() * card_h +
                                 (visible_indices.size() > 1 ? (visible_indices.size() - 1) * card_gap : 0.0f);
     const float total_h = header_h + banner_h + cards_total_h + custom_row_h;
-    float cur_y = (std::max)(92.0f, (h - total_h) * 0.44f);
+    float cur_y = (std::max)(88.0f, (h - total_h) * 0.44f);
 
-    // Header title + subtitle
+    // Header title + subtitle + compact top-right "Yenile" / "Refresh" button
+    const float header_top_y = cur_y;
     PushOptionalFont(m_fonts.hero ? m_fonts.hero : m_fonts.heading);
     const char* title = is_english ? "Select a server" : "Bir sunucu seç";
     draw->AddText(ImVec2(list_x, cur_y), kColTextPrimary, title);
@@ -1196,8 +1549,30 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         ? "Pick where you want to drive this session or connect to a custom IP:Port below."
         : "Bu oturumda nerede sürmek istediğini seç veya aşağıdan özel IP:Port ile bağlan.";
     draw->AddText(ImVec2(list_x, cur_y), kColTextSecondary, subtitle);
-    cur_y += 32.0f;
     PopOptionalFont(m_fonts.regular);
+
+    // Sleek compact "Yenile" / "Refresh" button in top-right header
+    {
+        const uint64_t now_tick = GetTickCount64();
+        const bool recently_refreshed = (m_last_refresh_click_tick != 0) &&
+                                        (now_tick - m_last_refresh_click_tick < 650ULL);
+        const char* refresh_lbl = recently_refreshed
+            ? (is_english ? "Scanning..." : "Taranıyor...")
+            : (is_english ? "Refresh" : "Yenile");
+        const float refresh_w = recently_refreshed ? 122.0f : 104.0f;
+        const float refresh_h = 34.0f;
+        ImGui::SetCursorScreenPos(ImVec2(list_x + list_w - refresh_w, header_top_y + 10.0f));
+        if (GlassOutlineButton("##lobby_refresh_servers", refresh_lbl, ImVec2(refresh_w, refresh_h),
+                               recently_refreshed ? kColAmber : IM_COL32(245, 158, 11, 120),
+                               kColAmber,
+                               recently_refreshed ? kColAmberLight : kColTextPrimary,
+                               m_fonts.bold, 7.0f)) {
+            m_last_refresh_click_tick = now_tick;
+            ForceRefreshNow();
+        }
+    }
+
+    cur_y += 32.0f;
 
     // Top Status / Ban / Error Banner (Non-blocking, never locks other server cards!)
     if (has_banner) {
@@ -1255,13 +1630,7 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         cur_y += bh + 12.0f;
     }
 
-    const LoadedBackgroundTexture* banner_tex = nullptr;
-    const auto& active_bg = m_ctrl.active_background();
-    if (active_bg.is_image) {
-        banner_tex = find_loaded_texture(active_bg.path);
-    }
-
-    // Render each visible server card
+    // Render each illustrated horizontal server card (online cards first!)
     for (size_t vi = 0; vi < visible_indices.size(); ++vi) {
         const size_t i = visible_indices[vi];
         const auto& srv = servers[i];
@@ -1280,58 +1649,96 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         const bool clicked = ImGui::InvisibleButton(btn_id, ImVec2(list_w, card_h));
         const bool hovered = can_click && ImGui::IsItemHovered();
 
-        // Card clipped banner background
-        draw->PushClipRect(c0, c1, true);
-        if (banner_tex && banner_tex->srv) {
-            const float slice_v0 = 0.25f + 0.14f * static_cast<float>(vi % 3);
-            const float slice_v1 = (std::min)(1.0f, slice_v0 + 0.26f);
-            draw->AddImage(reinterpret_cast<ImTextureID>(banner_tex->srv), c0, c1,
-                           ImVec2(0.0f, slice_v0), ImVec2(1.0f, slice_v1),
-                           can_click ? IM_COL32(255, 255, 255, hovered ? 165 : 120)
-                                     : IM_COL32(150, 155, 165, 65));
-        } else {
-            const ImU32 strip_l = can_click ? IM_COL32(20, 25, 36, 240) : IM_COL32(16, 19, 26, 225);
-            const ImU32 strip_r = can_click ? IM_COL32(42, 30, 22, 220) : IM_COL32(20, 22, 28, 225);
-            draw->AddRectFilledMultiColor(c0, c1, strip_l, strip_r, strip_r, strip_l);
-            if (can_click) {
-                draw->AddLine(ImVec2(c0.x + list_w * 0.45f, c1.y),
-                              ImVec2(c0.x + list_w * 0.72f, c0.y),
-                              IM_COL32(245, 158, 11, hovered ? 52 : 28), 3.0f);
-                draw->AddLine(ImVec2(c0.x + list_w * 0.50f, c1.y),
-                              ImVec2(c0.x + list_w * 0.77f, c0.y),
-                              IM_COL32(234, 88, 12, hovered ? 38 : 18), 2.0f);
-            }
+        // Subtle warm outer glow on hover for online cards
+        if (hovered) {
+            draw->AddRectFilled(ImVec2(c0.x - 2.0f, c0.y - 2.0f), ImVec2(c1.x + 2.0f, c1.y + 2.0f),
+                                IM_COL32(245, 158, 11, 34), 12.0f);
         }
 
-        // Dark readability scrim across card
-        draw->AddRectFilledMultiColor(
-            c0, c1,
-            IM_COL32(11, 13, 17, can_click ? (hovered ? 195 : 215) : 225),
-            IM_COL32(11, 13, 17, can_click ? (hovered ? 155 : 185) : 215),
-            IM_COL32(11, 13, 17, can_click ? (hovered ? 165 : 195) : 220),
-            IM_COL32(11, 13, 17, can_click ? (hovered ? 205 : 225) : 230));
+        // Base dark carbon rounded card surface
+        draw->AddRectFilled(c0, c1, IM_COL32(14, 17, 23, 245), 10.0f);
 
-        // Left accent bar (coral if banned in session, amber if selected/hovered)
+        // Distinct illustrated horizontal truck/highway banner strip with aspect-preserving UV crop
+        float band_center_v = 0.56f;
+        const LoadedBackgroundTexture* card_tex = pick_card_texture(srv, vi, band_center_v);
+
+        if (card_tex && card_tex->srv && card_tex->width > 0 && card_tex->height > 0) {
+            const float card_ar = list_w / (card_h > 1.0f ? card_h : 1.0f);
+            const float tex_ar = static_cast<float>(card_tex->width) / static_cast<float>(card_tex->height);
+            ImVec2 uv0(0.0f, 0.0f);
+            ImVec2 uv1(1.0f, 1.0f);
+            if (card_ar > tex_ar) {
+                const float visible_h = (std::min)(1.0f, tex_ar / card_ar);
+                const float clamped_center = (std::clamp)(band_center_v, visible_h * 0.5f, 1.0f - visible_h * 0.5f);
+                uv0.y = clamped_center - visible_h * 0.5f;
+                uv1.y = clamped_center + visible_h * 0.5f;
+            } else {
+                const float visible_w = (std::min)(1.0f, card_ar / tex_ar);
+                uv0.x = (1.0f - visible_w) * 0.5f;
+                uv1.x = 1.0f - uv0.x;
+            }
+            const ImU32 img_tint = can_click
+                ? (hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(236, 240, 248, 224))
+                : IM_COL32(140, 148, 160, 120);
+            draw->AddImageRounded(reinterpret_cast<ImTextureID>(card_tex->srv), c0, c1, uv0, uv1, img_tint, 10.0f);
+        } else {
+            // Graceful procedural amber highway ribbon fallback when no disk textures are present
+            draw->PushClipRect(c0, c1, true);
+            const ImU32 strip_l = can_click ? IM_COL32(18, 22, 32, 245) : IM_COL32(14, 17, 23, 235);
+            const ImU32 strip_c = can_click ? IM_COL32(46, 32, 20, 235) : IM_COL32(22, 24, 30, 230);
+            const ImU32 strip_r = can_click ? IM_COL32(22, 26, 36, 245) : IM_COL32(16, 18, 24, 235);
+            const float mid_x = c0.x + list_w * 0.52f;
+            draw->AddRectFilledMultiColor(c0, ImVec2(mid_x, c1.y), strip_l, strip_c, strip_c, strip_l);
+            draw->AddRectFilledMultiColor(ImVec2(mid_x, c0.y), c1, strip_c, strip_r, strip_r, strip_c);
+            if (can_click) {
+                draw->AddLine(ImVec2(c0.x + list_w * 0.36f, c1.y),
+                              ImVec2(c0.x + list_w * 0.68f, c0.y),
+                              IM_COL32(245, 158, 11, hovered ? 75 : 44), 3.0f);
+                draw->AddLine(ImVec2(c0.x + list_w * 0.42f, c1.y),
+                              ImVec2(c0.x + list_w * 0.74f, c0.y),
+                              IM_COL32(234, 88, 12, hovered ? 52 : 28), 2.0f);
+            }
+            draw->PopClipRect();
+        }
+
+        // Smooth left-to-right dark carbon gradient scrim:
+        // rgba(11,13,17,0.92) left -> rgba(11,13,17,0.52) center -> rgba(11,13,17,0.88) right
+        // (lifts subtly in center on hover so the illustrated truck photo shines through!)
+        draw->PushClipRect(c0, c1, true);
+        const float mid_x = c0.x + list_w * 0.52f;
+        const int a_left   = can_click ? (hovered ? 222 : 235) : 238;
+        const int a_center = can_click ? (hovered ? 108 : 133) : 198;
+        const int a_right  = can_click ? (hovered ? 210 : 224) : 235;
+        const ImU32 scrim_l = IM_COL32(11, 13, 17, a_left);
+        const ImU32 scrim_c = IM_COL32(11, 13, 17, a_center);
+        const ImU32 scrim_r = IM_COL32(11, 13, 17, a_right);
+        draw->AddRectFilledMultiColor(c0, ImVec2(mid_x, c1.y), scrim_l, scrim_c, scrim_c, scrim_l);
+        draw->AddRectFilledMultiColor(ImVec2(mid_x, c0.y), c1, scrim_c, scrim_r, scrim_r, scrim_c);
+
+        // Left accent bar (coral if banned in session, emerald/amber on live online cards)
         if (srv.banned_in_session) {
             draw->AddRectFilled(c0, ImVec2(c0.x + 4.0f, c1.y), kColCoral);
-        } else if (can_click && (is_selected || hovered)) {
-            draw->AddRectFilled(c0, ImVec2(c0.x + 4.0f, c1.y), kColAmber);
+        } else if (can_click && (is_selected || hovered || show_online)) {
+            draw->AddRectFilled(c0, ImVec2(c0.x + 4.0f, c1.y),
+                                (hovered || is_selected) ? kColAmber : IM_COL32(245, 158, 11, 175));
         }
         draw->PopClipRect();
 
-        // Card border
-        const ImU32 border = srv.banned_in_session ? IM_COL32(239, 68, 68, 165)
-                           : !can_click            ? IM_COL32(255, 255, 255, 14)
+        // Crisp card border (#F59E0B on hover, warm amber accent on online/selected, muted on offline)
+        const ImU32 border = srv.banned_in_session ? IM_COL32(239, 68, 68, 175)
+                           : !can_click            ? IM_COL32(255, 255, 255, 18)
                            : hovered               ? kColAmber
-                           : is_selected           ? IM_COL32(245, 158, 11, 135)
+                           : is_selected           ? IM_COL32(245, 158, 11, 175)
+                           : show_online           ? IM_COL32(245, 158, 11, 110)
                                                    : kColBorderSubtle;
-        draw->AddRect(c0, c1, border, 11.0f, 0, hovered ? 1.8f : 1.0f);
+        draw->AddRect(c0, c1, border, 10.0f, 0, hovered ? 2.0f : (show_online ? 1.25f : 1.0f));
 
-        // Left column: Title + AI badge + selected/banned badge + description
+        // Left column: Title + AI badge + local port pill + selected/banned badge + description
         const float lx = c0.x + 26.0f;
-        const float title_y = c0.y + 18.0f;
+        const float title_y = c0.y + 20.0f;
         PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
         const ImU32 name_col = can_click ? kColTextPrimary : kColTextMuted;
+        draw->AddText(ImVec2(lx + 1.0f, title_y + 1.0f), IM_COL32(0, 0, 0, 150), srv.display_name.c_str());
         draw->AddText(ImVec2(lx, title_y), name_col, srv.display_name.c_str());
         ImVec2 name_sz = ImGui::CalcTextSize(srv.display_name.c_str());
         PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
@@ -1339,21 +1746,72 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         float badge_x = lx + name_sz.x + 12.0f;
         const float badge_y = title_y + 4.0f;
 
+        // Keep the badge row clear of the big driver counter on the right side of the card.
+        const float rx_right = c1.x - 26.0f;
+        const float badge_limit = rx_right - 130.0f;
+
+        // Prominent "ÇEVRİMİÇİ" / "ONLINE" badge with a pulsing emerald status dot
+        // on live cards so the responsive servers are instantly recognizable.
+        if (show_online) {
+            const char* on_lbl = is_english ? "ONLINE" : "ÇEVRİMİÇİ";
+            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+            const ImVec2 on_sz = ImGui::CalcTextSize(on_lbl);
+            const float dot_r = 3.5f;
+            const float pad = 8.0f;
+            const float bw = (dot_r * 2.0f + 5.0f) + on_sz.x + (pad * 2.0f);
+            const float bh = on_sz.y + 5.0f;
+            if (badge_x + bw <= badge_limit) {
+                draw->AddRectFilled(ImVec2(badge_x, badge_y), ImVec2(badge_x + bw, badge_y + bh),
+                                    IM_COL32(16, 185, 129, 52), 5.0f);
+                draw->AddRect(ImVec2(badge_x, badge_y), ImVec2(badge_x + bw, badge_y + bh),
+                              IM_COL32(16, 185, 129, 190), 5.0f, 0, 1.0f);
+                const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f);
+                const ImVec2 dot_c(badge_x + pad + dot_r, badge_y + bh * 0.5f);
+                draw->AddCircleFilled(dot_c, dot_r + 2.5f, IM_COL32(16, 185, 129, 45), 16);
+                draw->AddCircleFilled(dot_c, dot_r, IM_COL32(52, 211, 153, static_cast<int>(195 + 60 * pulse)), 16);
+                draw->AddText(ImVec2(badge_x + pad + dot_r * 2.0f + 5.0f, badge_y + 2.5f),
+                              IM_COL32(110, 231, 183, 255), on_lbl);
+                badge_x += bw + 9.0f;
+            }
+            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        }
+
         // AI Açık / AI Kapalı badge on queryable servers
         if (srv.queryable) {
             const char* ai_lbl = FormatAiTrafficBadge(srv.ai_traffic, is_english);
             PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
             ImVec2 ai_sz = ImGui::CalcTextSize(ai_lbl);
-            const ImU32 ai_bg = srv.ai_traffic ? IM_COL32(16, 185, 129, 36) : IM_COL32(148, 163, 184, 26);
-            const ImU32 ai_bd = srv.ai_traffic ? IM_COL32(16, 185, 129, 135) : IM_COL32(148, 163, 184, 95);
+            const ImU32 ai_bg = srv.ai_traffic ? IM_COL32(16, 185, 129, 44) : IM_COL32(148, 163, 184, 30);
+            const ImU32 ai_bd = srv.ai_traffic ? IM_COL32(16, 185, 129, 155) : IM_COL32(148, 163, 184, 105);
             const ImU32 ai_fg = srv.ai_traffic ? kColEmerald : kColTextSecondary;
-            draw->AddRectFilled(ImVec2(badge_x, badge_y),
-                                ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bg, 5.0f);
-            draw->AddRect(ImVec2(badge_x, badge_y),
-                          ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bd, 5.0f, 0, 1.0f);
-            draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), ai_fg, ai_lbl);
-            badge_x += ai_sz.x + 22.0f;
+            if (badge_x + ai_sz.x + 14.0f <= badge_limit) {
+                draw->AddRectFilled(ImVec2(badge_x, badge_y),
+                                    ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bg, 5.0f);
+                draw->AddRect(ImVec2(badge_x, badge_y),
+                              ImVec2(badge_x + ai_sz.x + 14.0f, badge_y + ai_sz.y + 4.0f), ai_bd, 5.0f, 0, 1.0f);
+                draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), ai_fg, ai_lbl);
+                badge_x += ai_sz.x + 22.0f;
+            }
             PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
+        }
+
+        // Exact responding host:port pill on auto-detected Local Server card (24699 or 7777)
+        if (srv.is_local_auto && show_online) {
+            char ep_buf[48];
+            snprintf(ep_buf, sizeof(ep_buf), "%s:%u", srv.host.c_str(), static_cast<unsigned>(srv.port));
+            PushOptionalFont(m_fonts.regular);
+            ImVec2 ep_sz = ImGui::CalcTextSize(ep_buf);
+            if (badge_x + ep_sz.x + 14.0f <= badge_limit) {
+                draw->AddRectFilled(ImVec2(badge_x, badge_y),
+                                    ImVec2(badge_x + ep_sz.x + 14.0f, badge_y + ep_sz.y + 4.0f),
+                                    IM_COL32(16, 185, 129, 32), 5.0f);
+                draw->AddRect(ImVec2(badge_x, badge_y),
+                              ImVec2(badge_x + ep_sz.x + 14.0f, badge_y + ep_sz.y + 4.0f),
+                              IM_COL32(16, 185, 129, 125), 5.0f, 0, 1.0f);
+                draw->AddText(ImVec2(badge_x + 7.0f, badge_y + 2.0f), IM_COL32(110, 231, 183, 255), ep_buf);
+                badge_x += ep_sz.x + 22.0f;
+            }
+            PopOptionalFont(m_fonts.regular);
         }
 
         if (srv.banned_in_session) {
@@ -1375,7 +1833,7 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             ImVec2 st_sz = ImGui::CalcTextSize(sel_tag);
             draw->AddRectFilled(ImVec2(badge_x, badge_y),
                                 ImVec2(badge_x + st_sz.x + 14.0f, badge_y + st_sz.y + 4.0f),
-                                IM_COL32(245, 158, 11, 42), 5.0f);
+                                IM_COL32(245, 158, 11, 46), 5.0f);
             draw->AddRect(ImVec2(badge_x, badge_y),
                           ImVec2(badge_x + st_sz.x + 14.0f, badge_y + st_sz.y + 4.0f),
                           kColBorderAmber, 5.0f, 0, 1.0f);
@@ -1391,71 +1849,22 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             ? IM_COL32(252, 165, 165, 255)
             : (can_click ? kColTextSecondary : kColTextMuted);
         draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-                      ImVec2(lx, c0.y + 54.0f),
-                      desc_col, desc, nullptr, list_w * 0.64f);
+                      ImVec2(lx, c0.y + 58.0f),
+                      desc_col, desc, nullptr, list_w * 0.62f);
         PopOptionalFont(m_fonts.regular);
 
-        // Right column: Live online players + progress bar OR Offline tag
-        const float rx_right = c1.x - 26.0f;
-        if (!srv.selectable || (!show_online && srv.has_live_response)) {
-            const char* off_lbl = is_english ? "Offline" : "Çevrimdışı";
-            PushOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
-            ImVec2 osz = ImGui::CalcTextSize(off_lbl);
-            const float ox = rx_right - osz.x - 22.0f;
-            const float oy = c0.y + (card_h - (osz.y + 12.0f)) * 0.5f;
-            draw->AddRectFilled(ImVec2(ox, oy), ImVec2(rx_right, oy + osz.y + 12.0f),
-                                IM_COL32(239, 68, 68, 30), 6.0f);
-            draw->AddRect(ImVec2(ox, oy), ImVec2(rx_right, oy + osz.y + 12.0f),
-                          IM_COL32(239, 68, 68, 120), 6.0f, 0, 1.0f);
-            draw->AddText(ImVec2(ox + 11.0f, oy + 6.0f), kColCoral, off_lbl);
-            PopOptionalFont(m_fonts.bold ? m_fonts.bold : m_fonts.regular);
-        } else {
-            char num_buf[24];
-            char cap_buf[24];
-            snprintf(num_buf, sizeof(num_buf), "%u", srv.players_online);
-            snprintf(cap_buf, sizeof(cap_buf), " / %u", srv.max_players);
-
-            PushOptionalFont(m_fonts.regular);
-            ImVec2 cap_sz = ImGui::CalcTextSize(cap_buf);
-            PopOptionalFont(m_fonts.regular);
-
-            PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
-            ImVec2 num_sz = ImGui::CalcTextSize(num_buf);
-            const float num_x = rx_right - cap_sz.x - num_sz.x;
-            draw->AddText(ImVec2(num_x, c0.y + 16.0f), kColTextPrimary, num_buf);
-            PopOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);
-
-            PushOptionalFont(m_fonts.regular);
-            draw->AddText(ImVec2(rx_right - cap_sz.x, c0.y + 25.0f), kColTextMuted, cap_buf);
-
-            char sub_buf[64];
-            if (srv.has_live_response && srv.ping_ms > 0) {
-                snprintf(sub_buf, sizeof(sub_buf), "%s  ·  %u ms",
-                         is_english ? "drivers online" : "sürücü çevrimiçi",
-                         srv.ping_ms);
-            } else {
-                snprintf(sub_buf, sizeof(sub_buf), "%s",
-                         is_english ? "drivers online" : "sürücü çevrimiçi");
-            }
-            ImVec2 sub_sz = ImGui::CalcTextSize(sub_buf);
-            draw->AddText(ImVec2(rx_right - sub_sz.x, c0.y + 50.0f), kColTextSecondary, sub_buf);
-            PopOptionalFont(m_fonts.regular);
-
-            // Amber/Emerald fill bar
-            const float bar_w = 156.0f;
-            const float bx0 = rx_right - bar_w;
-            const float by0 = c0.y + card_h - 20.0f;
-            const float by1 = by0 + 5.0f;
-            draw->AddRectFilled(ImVec2(bx0, by0), ImVec2(rx_right, by1), IM_COL32(255, 255, 255, 22), 3.0f);
-            float ratio = (srv.max_players > 0)
-                ? (std::min)(1.0f, static_cast<float>(srv.players_online) / static_cast<float>(srv.max_players))
-                : 0.0f;
-            if (ratio < 0.05f) ratio = 0.05f;
-            const ImU32 fill_l = (ratio > 0.75f) ? kColAmber : kColEmerald;
-            const ImU32 fill_r = (ratio > 0.75f) ? kColOrange : kColAmber;
-            draw->AddRectFilledMultiColor(ImVec2(bx0, by0), ImVec2(bx0 + bar_w * ratio, by1),
-                                          fill_l, fill_r, fill_r, fill_l);
-        }
+        // Right column: LARGE, high-contrast driver counter ("X / 128 sürücü çevrimiçi")
+        // with its emerald -> amber -> coral capacity bar right underneath.
+        // Live cards get the hero number in bright amber; offline/secondary cards stay muted grey.
+        const bool card_live = show_online;
+        DrawDriverCounterBlock(draw, m_fonts,
+                               srv.players_online,
+                               srv.max_players,
+                               srv.ping_ms,
+                               card_live,
+                               is_english,
+                               rx_right,
+                               c0.y);
 
         // Handle click ONLY for clickable online cards via SharedMem v3 Ticket Broker
         if (clicked && can_click) {
@@ -1492,7 +1901,13 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.055f, 0.071f, 0.098f, 0.95f));
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.961f, 0.620f, 0.043f, 0.45f));
         PushOptionalFont(m_fonts.regular);
-        const char* hint_txt = is_english ? "127.0.0.1:24699 or example.com:24699" : "127.0.0.1:24699 veya sunucu.com:24699";
+        if (m_focus_custom_input || m_ctrl.consume_custom_input_focus_request()) {
+            ImGui::SetKeyboardFocusHere();
+            m_focus_custom_input = false;
+        }
+        const char* hint_txt = is_english
+            ? "127.0.0.1:24699, 127.0.0.1:7777 or 127.0.0.1"
+            : "127.0.0.1:24699, 127.0.0.1:7777 veya 127.0.0.1";
         bool enter_pressed = ImGui::InputTextWithHint(
             "##lobby_custom_ip_port", hint_txt, m_custom_addr_buf, sizeof(m_custom_addr_buf),
             ImGuiInputTextFlags_EnterReturnsTrue);
@@ -1510,7 +1925,10 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
             IM_COL32(15, 18, 24, 255), m_fonts.bold, 7.0f);
 
         if (enter_pressed || btn_pressed) {
-            if (m_ctrl.begin_connect_custom(m_custom_addr_buf, false, GetTickCount64(), is_english)) {
+            if (IsBlankHostPort(m_custom_addr_buf)) {
+                // Empty box: focus input cleanly without showing a red error banner
+                m_focus_custom_input = true;
+            } else if (m_ctrl.begin_connect_custom(m_custom_addr_buf, false, GetTickCount64(), is_english)) {
                 const std::string normalized =
                     m_ctrl.pending_host() + ":" + std::to_string(m_ctrl.pending_port());
                 std::strncpy(m_custom_addr_buf, normalized.c_str(), sizeof(m_custom_addr_buf) - 1);
@@ -1521,9 +1939,10 @@ void LobbyUiRuntime::render_server_select_screen(NetworkClient& net, float w, fl
 
     // Bottom footer hints
     PushOptionalFont(m_fonts.regular);
-    draw->AddText(ImVec2(44.0f, h - 38.0f), kColTextMuted,
-                  is_english ? "TruckRoadMP  ·  Multiplayer  ·  v0.3.14"
-                             : "TruckRoadMP  ·  Çok Oyunculu  ·  v0.3.14");
+    const std::string footer_left = is_english
+        ? (std::string("TruckRoadMP  ·  Multiplayer  ·  ") + kLobbyVersionString)
+        : (std::string("TruckRoadMP  ·  Çok Oyunculu  ·  ") + kLobbyVersionString);
+    draw->AddText(ImVec2(44.0f, h - 38.0f), kColTextMuted, footer_left.c_str());
     const char* hint = is_english
         ? "ESC: Back to Welcome  ·  F9: Reopen Lobby in Menu"
         : "ESC: Geri Dön  ·  F9: Menüde Lobiyi Yeniden Aç";

@@ -19,8 +19,17 @@ namespace TruckRoad {
     void LogTelemetry(const char* level, const char* format, ...);
     void LogTelemetry(const std::string& msg, bool is_error);
 
-    // Stub for the clock reporting hook telemetry.cpp calls (real impl lives in sii_injector.cpp)
+    // Stubs for the SII injector entry points telemetry.cpp / hook.cpp call.
+    // The real implementations live in client/src/sii_injector.cpp, which this
+    // harness does not link in (it would duplicate the clock-reporting symbol
+    // below and pull in the whole SCS archive stack). The harness only needs
+    // the telemetry/hook behaviour, never the actual savegame injection.
     void SiiInjector::report_local_clock(uint32_t, uint32_t) {}
+    void SiiInjector::report_local_time_scale(float) {}
+    void SiiInjector::on_enter_drive_session() {}
+    void SiiInjector::sync_world_environment(uint32_t, float, uint8_t, float, float, int8_t, bool) {}
+    bool SiiInjector::inject_job(const JobContract&, std::string&) { return false; }
+    bool SiiInjector::get_active_job(JobContract&) { return false; }
 }
 
 // ---------------------------------------------------------------------------

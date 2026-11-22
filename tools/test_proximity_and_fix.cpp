@@ -3,6 +3,8 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <chrono>
+#include <thread>
 #include "../client/include/protocol.hpp"
 #include "../client/include/telemetry.hpp"
 #include "../client/include/vehicle_manager.hpp"
@@ -163,6 +165,22 @@ void test_remote_vehicle_lifecycle() {
     assert(st.actor_slot_id == original_slot);
 
     // Update sync
+    //
+    // The client renders 80 ms IN THE PAST (interp::kInterpolationDelayMs), so a
+    // sync packet is not visible in the very next frame. This test used to assert
+    // the newest sync value immediately, which contradicts the documented
+    // interpolation contract (it had never been executed because the package did
+    // not even link). The assertions below describe the real, deterministic
+    // behaviour instead:
+    //   * right after the sync the render time is still before the newest sample,
+    //     so the renderer clamps to the OLDEST sample (no backward extrapolation),
+    //   * once the interpolation delay has elapsed the newest sample drives the
+    //     rendered state.
+    // The 5 ms gap between the spawn and the sync sample keeps the finite-difference
+    // velocity above the 55 m/s teleport-spike guard, so the bounded dead-reckoning
+    // branch stays rejected and the result is deterministic.
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
     PlayerSyncPacket sync{};
     sync.player_id = 42;
     sync.pos_x = 1250.0;
@@ -173,7 +191,17 @@ void test_remote_vehicle_lifecycle() {
 
     found = vm.get_vehicle(42, st);
     assert(found == true);
+    // Still the 80 ms-delayed spawn sample - the sync has not reached the renderer yet.
+    assert(st.pos_x == 1200.0);
+    assert(st.actor_slot_id == original_slot);   // no slot churn from the sync either
+
+    // Let the interpolation delay elapse so the render time passes the sync sample.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    found = vm.get_vehicle(42, st);
+    assert(found == true);
     assert(st.pos_x == 1250.0);
+    assert(st.pos_z == 3450.0);
     assert(st.speed_kph == 92.5f);
 
     // Despawn on leaving 500m AOI bubble

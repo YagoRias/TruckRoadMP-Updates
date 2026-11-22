@@ -28,8 +28,8 @@ static void test_lobby_state_machine() {
     std::cout << "[Test 1] Lobby state machine transitions & driving auto-dismiss..." << std::endl;
     LobbyController ctrl;
 
-    // Initial state on ETS 2 launch (main menu) + version v0.3.14
-    CHECK(std::string(kLobbyVersionString) == "v0.3.14");
+    // Initial state on ETS 2 launch (main menu) + version v0.3.15
+    CHECK(std::string(kLobbyVersionString) == "v0.3.15");
     CHECK(ctrl.state() == LobbyState::Welcome);
     CHECK(ctrl.is_open(false) == true);
     CHECK(ctrl.is_open(true) == false);
@@ -667,8 +667,372 @@ static void test_dynamic_broker_state_machine_and_ban_isolation() {
     ++g_tests_passed;
 }
 
+// ---------------------------------------------------------------------------
+// v0.3.15 — HAT 3 new unit suites (dual local port, keyboard ownership,
+//           ETS2/ATS wallpaper selection, online-first ordering, port autocompletion)
+// ---------------------------------------------------------------------------
+
+static LocalProbeCandidate MakeProbeCandidate(uint16_t port, bool responded, uint32_t players) {
+    LocalProbeCandidate c{};
+    c.port = port;
+    c.responded = responded;
+    c.snapshot.valid = responded;
+    c.snapshot.online = responded;
+    c.snapshot.name = "TruckRoad Local";
+    c.snapshot.version = kLobbyVersionString;
+    c.snapshot.players_online = players;
+    c.snapshot.max_players = 128;
+    c.snapshot.ping_ms = responded ? 2u : 0u;
+    return c;
+}
+
+static void test_dual_local_port_probe_24699_and_7777() {
+    std::cout << "[Test 9] Dual local port probe: 24699 wins over legacy 7777..." << std::endl;
+
+    // (a) ONLY the legacy 7777 answers -> the "Yerel Sunucu" card adopts port 7777
+    {
+        LobbyController ctrl;
+        ctrl.init_servers(false);
+        const int loc = ctrl.find_server_index("local");
+        CHECK(loc >= 0);
+
+        std::vector<LocalProbeCandidate> cands = {
+            MakeProbeCandidate(kDefaultServerPort, false, 0),      // 24699 silent
+            MakeProbeCandidate(kLegacyLocalServerPort, true, 7),    // 7777 answers
+        };
+        ctrl.apply_dual_local_probe(cands, false, 0);
+
+        CHECK(ctrl.servers()[loc].host == "127.0.0.1");
+        CHECK(ctrl.servers()[loc].port == 7777);
+        CHECK(ctrl.servers()[loc].port == kLegacyLocalServerPort);
+        CHECK(ctrl.servers()[loc].online == true);
+        CHECK(ctrl.servers()[loc].players_online == 7);
+        CHECK(ctrl.can_select_server(loc) == true);
+    }
+
+    // (b) ONLY 24699 answers -> the card stays on the default 24699
+    {
+        LobbyController ctrl;
+        ctrl.init_servers(false);
+        const int loc = ctrl.find_server_index("local");
+        CHECK(loc >= 0);
+
+        std::vector<LocalProbeCandidate> cands = {
+            MakeProbeCandidate(kDefaultServerPort, true, 3),       // 24699 answers
+            MakeProbeCandidate(kLegacyLocalServerPort, false, 0),  // 7777 silent
+        };
+        ctrl.apply_dual_local_probe(cands, false, 0);
+
+        CHECK(ctrl.servers()[loc].port == 24699);
+        CHECK(ctrl.servers()[loc].port == kDefaultServerPort);
+        CHECK(ctrl.servers()[loc].online == true);
+        CHECK(ctrl.servers()[loc].players_online == 3);
+    }
+
+    // (c) BOTH answer -> 24699 has priority (even when 7777 is listed FIRST in the list!)
+    {
+        LobbyController ctrl;
+        ctrl.init_servers(false);
+        const int loc = ctrl.find_server_index("local");
+        CHECK(loc >= 0);
+
+        std::vector<LocalProbeCandidate> cands = {
+            MakeProbeCandidate(kLegacyLocalServerPort, true, 9),    // 7777 answers first in list
+            MakeProbeCandidate(kDefaultServerPort, true, 2),        // 24699 answers too -> wins
+        };
+        ctrl.apply_dual_local_probe(cands, false, 0);
+
+        CHECK(ctrl.servers()[loc].port == 24699);
+        CHECK(ctrl.servers()[loc].players_online == 2);            // 24699 snapshot wins, not 7777
+    }
+
+    // (d) NEITHER answers -> the card keeps the default 24699 and stays offline/unclickable
+    {
+        LobbyController ctrl;
+        ctrl.init_servers(false);
+        const int loc = ctrl.find_server_index("local");
+        CHECK(loc >= 0);
+
+        std::vector<LocalProbeCandidate> cands = {
+            MakeProbeCandidate(kDefaultServerPort, false, 0),      // 24699 silent
+            MakeProbeCandidate(kLegacyLocalServerPort, false, 0),  // 7777 silent
+        };
+        ctrl.apply_dual_local_probe(cands, false, 0);
+
+        CHECK(ctrl.servers()[loc].port == 24699);
+        CHECK(ctrl.servers()[loc].online == false);
+        CHECK(ctrl.servers()[loc].players_online == 0);
+        CHECK(ctrl.can_select_server(loc) == false);
+    }
+
+    std::cout << "  -> Dual probe: 24699 priority, 7777 fallback, default 24699 when silent [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_default_server_port_is_24699() {
+    std::cout << "[Test 10] Default server port 24699 / legacy local port 7777..." << std::endl;
+
+    CHECK(kDefaultServerPort == 24699u);
+    CHECK(kLegacyLocalServerPort == 7777u);
+    CHECK(kDefaultServerPort != kLegacyLocalServerPort);
+
+    // A default-constructed lobby entry uses the modern default port.
+    LobbyServerEntry entry{};
+    CHECK(entry.port == 24699u);
+
+    LobbyController ctrl;
+    ctrl.init_servers(false);
+
+    const int loc = ctrl.find_server_index("local");
+    CHECK(loc >= 0);
+    CHECK(ctrl.servers()[loc].port == kDefaultServerPort);      // 24699 out of the box
+    CHECK(ctrl.servers()[loc].host == "127.0.0.1");
+
+    std::cout << "  -> kDefaultServerPort=24699, kLegacyLocalServerPort=7777, entry default 24699 [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_compute_ui_owns_keyboard_rules() {
+    std::cout << "[Test 11] ComputeUiOwnsKeyboard: lobby/chat/text-input own the keyboard..." << std::endl;
+
+    // Lobby open in the main menu (!in_game) -> ImGui owns the keyboard (no ETS 2 leak)
+    {
+        MouseOwnershipInput in{};
+        in.in_game = false;
+        in.lobby_open = true;
+        CHECK(ComputeUiOwnsKeyboard(in) == true);
+    }
+
+    // Lobby dismissed in the main menu -> ETS 2 owns the keyboard again
+    {
+        MouseOwnershipInput in{};
+        in.in_game = false;
+        in.lobby_open = false;
+        CHECK(ComputeUiOwnsKeyboard(in) == false);
+    }
+
+    // Driving (in_game) -> the lobby can never steal the keyboard from the game
+    {\
+        MouseOwnershipInput in{};
+        in.in_game = true;
+        in.lobby_open = false;
+        CHECK(ComputeUiOwnsKeyboard(in) == false);
+    }
+
+    // Even if a stale lobby_open flag survives while driving, the game keeps the keys
+    {
+        MouseOwnershipInput in{};
+        in.in_game = true;
+        in.lobby_open = true;
+        CHECK(ComputeUiOwnsKeyboard(in) == false);
+    }
+
+    // Chat open -> owned
+    {
+        MouseOwnershipInput in{};
+        in.in_game = true;
+        in.chat_open = true;
+        CHECK(ComputeUiOwnsKeyboard(in) == true);
+    }
+
+    // ImGui text input (custom IP:Port box) -> owned
+    {
+        MouseOwnershipInput in{};
+        in.in_game = true;
+        in.want_text_input = true;
+        CHECK(ComputeUiOwnsKeyboard(in) == true);
+    }
+
+    // Nothing active -> the game owns the keyboard
+    {
+        MouseOwnershipInput in{};
+        CHECK(ComputeUiOwnsKeyboard(in) == false);
+    }
+
+    std::cout << "  -> Lobby/chat/text-input keyboard ownership rules verified [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_select_default_background_ets2_vs_ats() {
+    std::cout << "[Test 12] SelectDefaultBackgroundIndex: ETS 2 never falls back to an ATS wallpaper..." << std::endl;
+
+    // Real shipped wallpapers (assets/backgrounds)
+    const std::vector<std::string> names = {
+        "ats_highway_dusk.jpg", "ets2_convoy_night.jpg", "ets2_sunset.jpg"
+    };
+
+    // ETS 2 -> ets2_sunset (NEVER an ats_* entry, even though one is present!)
+    const size_t ets_idx = SelectDefaultBackgroundIndex(false, names);
+    CHECK(ets_idx < names.size());
+    CHECK(names[ets_idx].find("ets2_sunset") != std::string::npos);
+    CHECK(names[ets_idx].find("ats") == std::string::npos);
+
+    // ATS -> ats_highway_dusk
+    const size_t ats_idx = SelectDefaultBackgroundIndex(true, names);
+    CHECK(ats_idx < names.size());
+    CHECK(names[ats_idx].find("ats_highway_dusk") != std::string::npos);
+
+    // ETS 2 with ets2_convoy_night as its only ETS 2 wallpaper -> convoy wins over ats_*
+    const std::vector<std::string> convoy = { "ats_highway_dusk.jpg", "ets2_convoy_night.jpg" };
+    const size_t convoy_idx = SelectDefaultBackgroundIndex(false, convoy);
+    CHECK(convoy[convoy_idx].find("ets2_convoy") != std::string::npos);
+
+    // ETS 2 with ONLY an ATS wallpaper available must NOT pick it -> falls back to index 0
+    const std::vector<std::string> only_ats = { "ats_highway_dusk.jpg" };
+    CHECK(SelectDefaultBackgroundIndex(false, only_ats) == 0);
+
+    // ATS with ONLY ETS 2 wallpapers -> index 0 (no ats entry available, never a crash)
+    const std::vector<std::string> only_ets = { "ets2_sunset.jpg", "ets2_convoy_night.jpg" };
+    CHECK(SelectDefaultBackgroundIndex(true, only_ets) == 0);
+
+    // Empty list -> index 0 for both games
+    CHECK(SelectDefaultBackgroundIndex(false, {}) == 0);
+    CHECK(SelectDefaultBackgroundIndex(true, {}) == 0);
+
+    // A mixed deployment still resolves per game without cross-contamination
+    const std::vector<std::string> mixed = { "ats_highway_dusk.jpg", "ets2_sunset.jpg" };
+    CHECK(mixed[SelectDefaultBackgroundIndex(false, mixed)].find("ets2") != std::string::npos);
+    CHECK(mixed[SelectDefaultBackgroundIndex(true, mixed)].find("ats") != std::string::npos);
+
+    std::cout << "  -> ETS2 prefers ets2_sunset/convoy, ATS prefers ats_highway_dusk, no cross-fallback [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_online_first_server_ordering() {
+    std::cout << "[Test 13] BuildSortedServerOrder: live servers always float to the top..." << std::endl;
+
+    std::vector<LobbyServerEntry> servers(5);
+    servers[0].id = "off1"; servers[0].selectable = true; servers[0].online = false; servers[0].has_live_response = true;
+    servers[1].id = "on1";  servers[1].selectable = true; servers[1].online = true;  servers[1].has_live_response = true;
+    servers[2].id = "off2"; servers[2].selectable = true; servers[2].online = false; servers[2].has_live_response = true;
+    servers[3].id = "on2";  servers[3].selectable = true; servers[3].online = true;  servers[3].has_live_response = false; // optimistic
+    servers[4].id = "off3"; servers[4].selectable = true; servers[4].online = false; servers[4].has_live_response = true;
+
+    const std::vector<size_t> visible = { 0, 1, 2, 3, 4 };
+    const std::vector<size_t> order = BuildSortedServerOrder(servers, visible);
+
+    CHECK(order.size() == 5u);
+    CHECK(order[0] == 1u);   // confirmed live first
+    CHECK(order[1] == 3u);   // then optimistic online
+    CHECK(order[2] == 0u);   // then offline, original relative order kept
+    CHECK(order[3] == 2u);
+    CHECK(order[4] == 4u);
+
+    // The currently connected card always belongs to the confirmed (top) tier.
+    const std::vector<size_t> order_connected = BuildSortedServerOrder(servers, visible, 4u);
+    CHECK(order_connected.size() == 5u);
+    CHECK(order_connected[0] == 1u);
+    CHECK(order_connected[1] == 4u);   // connected card promoted into the top tier
+    CHECK(order_connected[2] == 3u);
+
+    // Not-selectable cards can never reach the online tier.
+    std::vector<LobbyServerEntry> tiered(6);
+    tiered[0].online = false; tiered[0].has_live_response = true;  tiered[0].selectable = true;
+    tiered[1].online = true;  tiered[1].has_live_response = true;  tiered[1].selectable = true;
+    tiered[2].online = false; tiered[2].has_live_response = true;  tiered[2].selectable = true;
+    tiered[3].online = true;  tiered[3].has_live_response = true;  tiered[3].selectable = true;
+    tiered[4].online = true;  tiered[4].has_live_response = true;  tiered[4].selectable = false; // not selectable -> offline tier
+    tiered[5].online = true;  tiered[5].has_live_response = false; tiered[5].selectable = true;  // optimistic
+
+    const std::vector<size_t> vis2 = { 0, 1, 2, 3, 4, 5 };
+    const std::vector<size_t> o2 = BuildSortedServerOrder(tiered, vis2);
+    CHECK(o2.size() == 6u);
+    CHECK(o2[0] == 1u);
+    CHECK(o2[1] == 3u);
+    CHECK(o2[2] == 5u);   // optimistic online above every offline card
+    CHECK(o2[3] == 0u);
+    CHECK(o2[4] == 2u);
+    CHECK(o2[5] == 4u);   // not selectable -> bottom
+
+    std::cout << "  -> Confirmed online -> optimistic online -> offline, relative order preserved [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_blank_host_port_and_port_autocomplete() {
+    std::cout << "[Test 14] IsBlankHostPort + automatic :24699 port completion..." << std::endl;
+
+    // Blank / whitespace-only detection (no red banner, only focus the input box)
+    CHECK(IsBlankHostPort("") == true);
+    CHECK(IsBlankHostPort("   ") == true);
+    CHECK(IsBlankHostPort("\t\r\n ") == true);
+    CHECK(IsBlankHostPort("127.0.0.1") == false);
+    CHECK(IsBlankHostPort(" 127.0.0.1 ") == false);
+
+    // A bare host automatically completes to the default port 24699.
+    std::string host;
+    uint16_t port = 0;
+    CHECK(ParseHostPort("127.0.0.1", host, port) == true);
+    CHECK(host == "127.0.0.1");
+    CHECK(port == 24699u);
+    CHECK(port == kDefaultServerPort);
+
+    // An explicit legacy port is preserved untouched.
+    CHECK(ParseHostPort("127.0.0.1:7777", host, port) == true);
+    CHECK(host == "127.0.0.1");
+    CHECK(port == 7777u);
+
+    // The controller must apply the very same completion when connecting.
+    {
+        TruckRoadSharedSession shm{};
+        std::memset(&shm, 0, sizeof(shm));
+        shm.magic = TRMP_MAGIC;
+        shm.version = TRMP_SESSION_VERSION;
+
+        LobbyController ctrl;
+        ctrl.init_servers(false);
+        ctrl.attach_shared_session(&shm);
+
+        // Bare host -> auto-completed to :24699
+        CHECK(ctrl.begin_connect_custom("127.0.0.1", false, 1000, false) == true);
+        CHECK(ctrl.pending_host() == "127.0.0.1");
+        CHECK(ctrl.pending_port() == 24699u);
+
+        // Explicit legacy port -> kept as-is
+        CHECK(ctrl.begin_connect_custom("127.0.0.1:7777", false, 2000, false) == true);
+        CHECK(ctrl.pending_host() == "127.0.0.1");
+        CHECK(ctrl.pending_port() == 7777u);
+
+        // Blank box -> focus request, NO red error banner, no connect attempt.
+        CHECK(ctrl.begin_connect_custom("   ", false, 3000, false) == false);
+        CHECK(ctrl.is_custom_input_focus_requested() == true);
+        CHECK(ctrl.banner_kind() != LobbyBannerKind::Error);
+        CHECK(ctrl.consume_custom_input_focus_request() == true);
+        CHECK(ctrl.consume_custom_input_focus_request() == false); // one-shot flag
+    }
+
+    std::cout << "  -> Blank detection + automatic :24699 completion, explicit :7777 preserved [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
+static void test_driver_counter_label_and_capacity_tier() {
+    std::cout << "[Test 15] Big driver counter label + capacity bar tiers..." << std::endl;
+
+    // Counter label rendered on the right side of the card.
+    CHECK(FormatDriverCounterLabel(42, 128, false) == "42 / 128 sürücü çevrimiçi");
+    CHECK(FormatDriverCounterLabel(42, 128, true) == "42 / 128 drivers online");
+    CHECK(FormatDriverCounterLabel(0, 128, false) == "0 / 128 sürücü çevrimiçi");
+
+    // Capacity ratio stays inside 0..1 and never divides by zero.
+    CHECK(DriverCapacityRatio(0, 128) == 0.0f);
+    CHECK(DriverCapacityRatio(64, 128) == 0.5f);
+    CHECK(DriverCapacityRatio(128, 128) == 1.0f);
+    CHECK(DriverCapacityRatio(999, 128) == 1.0f);   // clamped, never > 1.0f (bar overflow guard)
+    CHECK(DriverCapacityRatio(10, 0) == 0.0f);      // zero max players -> no division by zero
+
+    // Gradient tier progression: emerald -> amber -> coral.
+    CHECK(DriverCapacityTierFor(0.10f) == DriverCapacityTier::Low);
+    CHECK(DriverCapacityTierFor(0.49f) == DriverCapacityTier::Low);
+    CHECK(DriverCapacityTierFor(0.50f) == DriverCapacityTier::Medium);
+    CHECK(DriverCapacityTierFor(0.84f) == DriverCapacityTier::Medium);
+    CHECK(DriverCapacityTierFor(0.85f) == DriverCapacityTier::High);
+    CHECK(DriverCapacityTierFor(1.00f) == DriverCapacityTier::High);
+
+    std::cout << "  -> Counter label text + clamped capacity ratio + gradient tiers [OK]" << std::endl;
+    ++g_tests_passed;
+}
+
 int main() {
-    std::cout << "=== TruckRoadMP In-Game Fullscreen Lobby UI Unit Tests (v0.3.14) ===" << std::endl;
+    std::cout << "=== TruckRoadMP In-Game Fullscreen Lobby UI Unit Tests (v0.3.15) ===" << std::endl;
     test_lobby_state_machine();
     test_ui_owns_mouse_rules();
     test_background_cycling_and_persistence();
@@ -677,6 +1041,13 @@ int main() {
     test_multi_server_cards_and_auto_local_detection();
     test_parse_host_port_and_custom_persistence();
     test_dynamic_broker_state_machine_and_ban_isolation();
-    std::cout << "=== ALL " << g_tests_passed << "/8 LOBBY UI TEST SUITES PASSED ===" << std::endl;
+    test_dual_local_port_probe_24699_and_7777();
+    test_default_server_port_is_24699();
+    test_compute_ui_owns_keyboard_rules();
+    test_select_default_background_ets2_vs_ats();
+    test_online_first_server_ordering();
+    test_blank_host_port_and_port_autocomplete();
+    test_driver_counter_label_and_capacity_tier();
+    std::cout << "=== ALL " << g_tests_passed << "/15 LOBBY UI TEST SUITES PASSED ===" << std::endl;
     return 0;
 }
