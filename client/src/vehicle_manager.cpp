@@ -296,52 +296,67 @@ void RemoteVehicleManager::apply_vehicle_configuration(uint32_t player_id, const
 }
 
 void RemoteVehicleManager::update_ai_traffic_batch(const AiTrafficSyncPacket& pkt) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto now = std::chrono::steady_clock::now();
-    uint8_t n = (std::min)(pkt.count, static_cast<uint8_t>(MAX_AI_TRAFFIC_PER_PACKET));
+    std::vector<uint32_t> removed_ai_ids;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto now = std::chrono::steady_clock::now();
+        uint8_t n = (std::min)(pkt.count, static_cast<uint8_t>(MAX_AI_TRAFFIC_PER_PACKET));
 
-    std::unordered_set<uint32_t> active_ai_ids;
-    active_ai_ids.reserve(n);
+        std::unordered_set<uint32_t> active_ai_ids;
+        active_ai_ids.reserve(n);
 
-    for (uint8_t i = 0; i < n; ++i) {
-        const auto& e = pkt.vehicles[i];
-        active_ai_ids.insert(e.ai_id);
+        for (uint8_t i = 0; i < n; ++i) {
+            const auto& e = pkt.vehicles[i];
+            if (e.ai_id == 0) continue;
+            active_ai_ids.insert(e.ai_id);
 
-        auto& v = m_vehicles[e.ai_id];
-        if (!v.spawned) {
-            v.player_id = e.ai_id;
-            v.is_ai_traffic = true;
-            v.ai_vehicle_type = e.vehicle_type;
-            switch (e.vehicle_type) {
-                case 1: v.player_name = "AI TÄ±r"; v.truck_model = "ai.truck.euro6"; break;
-                case 2: v.player_name = "AI OtobÃ¼s"; v.truck_model = "ai.bus.coach"; break;
-                case 3: v.player_name = "AI Panelvan"; v.truck_model = "ai.van.transit"; break;
-                default: v.player_name = "AI Otomobil"; v.truck_model = "ai.car.sedan"; break;
+            auto& v = m_vehicles[e.ai_id];
+            if (!v.spawned) {
+                v.player_id = e.ai_id;
+                v.is_ai_traffic = true;
+                v.ai_vehicle_type = e.vehicle_type;
+                switch (e.vehicle_type) {
+                    case 1: v.player_name = "AI Tır"; v.truck_model = "ai.truck.euro6"; break;
+                    case 2: v.player_name = "AI Otobüs"; v.truck_model = "ai.bus.coach"; break;
+                    case 3: v.player_name = "AI Panelvan"; v.truck_model = "ai.van.transit"; break;
+                    default: v.player_name = "AI Otomobil"; v.truck_model = "ai.car.sedan"; break;
+                }
+                v.spawned = true;
+                v.spawn_time = now;
+                v.actor_slot_id = m_next_slot_id++;
             }
-            v.spawned = true;
-            v.actor_slot_id = m_next_slot_id++;
+            v.pos_x = e.pos_x;
+            v.pos_y = e.pos_y;
+            v.pos_z = e.pos_z;
+            v.heading = e.heading;
+            v.orientation = interp::euler_deg_to_quat(e.heading, 0.0f, 0.0f);
+            v.speed_kph = e.speed_kph;
+            uint32_t flg = 0;
+            uint32_t lstate = LSTATE_ENGINE_ON;
+            if (e.flags & 0x01) { flg |= FLAG_LIGHTS_BEAM_LOW; lstate |= LSTATE_HEADLIGHT_LOW; }
+            if (e.flags & 0x02) { flg |= FLAG_LIGHTS_BRAKE;    lstate |= LSTATE_BRAKE_LIGHT; }
+            if (e.flags & 0x04) { flg |= FLAG_BLINKER_LEFT;    lstate |= LSTATE_BLINKER_LEFT_TRL; }
+            if (e.flags & 0x08) { flg |= FLAG_BLINKER_RIGHT;   lstate |= LSTATE_BLINKER_RIGHT_TRL; }
+            v.flags = flg;
+            v.light_state = lstate;
+            v.last_sync_time = now;
         }
-        v.pos_x = e.pos_x;
-        v.pos_y = e.pos_y;
-        v.pos_z = e.pos_z;
-        v.heading = e.heading;
-        v.speed_kph = e.speed_kph;
-        uint32_t flg = 0;
-        if (e.flags & 0x01) flg |= FLAG_LIGHTS_BEAM_LOW;
-        if (e.flags & 0x02) flg |= FLAG_LIGHTS_BRAKE;
-        if (e.flags & 0x04) flg |= FLAG_BLINKER_LEFT;
-        if (e.flags & 0x08) flg |= FLAG_BLINKER_RIGHT;
-        v.flags = flg;
-        v.last_sync_time = now;
+
+        // Remove AI traffic vehicles that left the player's AOI
+        for (auto it = m_vehicles.begin(); it != m_vehicles.end();) {
+            if (it->second.is_ai_traffic && active_ai_ids.find(it->first) == active_ai_ids.end()) {
+                removed_ai_ids.push_back(it->first);
+                it = m_vehicles.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
-    // Remove AI traffic vehicles that left the player's AOI
-    for (auto it = m_vehicles.begin(); it != m_vehicles.end();) {
-        if (it->second.is_ai_traffic && active_ai_ids.find(it->first) == active_ai_ids.end()) {
-            it = m_vehicles.erase(it);
-        } else {
-            ++it;
-        }
+    // Feed 0x0D AI traffic into the 60 Hz engine-native 3D AI pool and clean up departed AI IDs.
+    NativeActorRuntime::get().on_ai_traffic_batch(pkt);
+    for (uint32_t removed_id : removed_ai_ids) {
+        NativeActorRuntime::get().queue_despawn(removed_id);
     }
 }
 

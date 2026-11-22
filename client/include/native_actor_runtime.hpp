@@ -35,11 +35,13 @@
 
 #include "actor_probe.hpp"
 #include "interp_math.hpp"
+#include "native_ai_templates.hpp"
 
 namespace TruckRoad {
 
 struct VehicleTelemetryData;
 struct RemoteVehicleState;
+struct AiTrafficSyncPacket;
 
 /// Default state when neither `TRMP_NATIVE_SPAWN` nor `native_spawn.cfg` sets
 /// an explicit preference. Enabled by default because all 35/35 ETS2 & ATS
@@ -68,6 +70,28 @@ public:
     /// Toggles native 3D spawning at runtime (also persists to native_spawn.cfg).
     /// Turning OFF queues safe teardown of all active native actors on next tick.
     void set_enabled(bool enabled, bool persist = true);
+
+    /// Evaluates env var / config / runtime override for native 3D AI traffic.
+    /// Controllable via `TRMP_NATIVE_AI=1|0`, `%APPDATA%\truckroad-launcher\native_ai.cfg`,
+    /// or `/nativeai on|off|status` (default ON).
+    bool is_ai_enabled() const { return m_ai_enabled.load(std::memory_order_relaxed); }
+
+    /// Toggles native 3D AI traffic spawning at runtime (persists to native_ai.cfg).
+    /// Turning OFF queues leak-free teardown of all active native AI actors on next tick.
+    void set_ai_enabled(bool enabled, bool persist = true);
+
+    /// Diagnostic summary string for `/nativeai status` / logs.
+    std::string get_ai_status_summary() const;
+
+    /// Thread-safe: ingests a server `0x0D AiTrafficSync` batch into the per-AI
+    /// 60 Hz Hermite/SLERP interpolation tracks.
+    void on_ai_traffic_batch(const AiTrafficSyncPacket& pkt);
+
+    /// Number of currently mounted native 3D AI traffic actors.
+    size_t active_native_ai_count() const;
+
+    /// Configured nearest-N cap for simultaneous native 3D AI traffic actors (16..20).
+    size_t max_native_ai_actors() const { return m_ai_max_actors.load(std::memory_order_relaxed); }
 
     /// True when all 31 required engine primitives uniquely resolved in memory.
     bool are_bindings_valid() const { return m_bindings.valid; }
@@ -154,6 +178,17 @@ private:
         bool    wiper_anim_attempted = false;
         float   wiper_cycle_t = 0.0f;
         float   last_wiper_phase = -1.0f;
+
+        // AI traffic metadata (used only by entries inside `m_ai_entries`)
+        bool    is_ai = false;
+        uint8_t ai_vehicle_type = 0;
+        float   ai_wheel_rotation = 0.0f;
+    };
+
+    struct AiTrackRecord {
+        uint8_t vehicle_type = 0;
+        native_ai::AiKinematicTrack track;
+        std::chrono::steady_clock::time_point last_seen{};
     };
 
     // Main-thread engine helpers (strictly pre-validated via VirtualQuery)
@@ -181,7 +216,18 @@ private:
     void teardown_trailer(NativeVehicleEntry& entry, void* scene);
     void teardown_entry(NativeVehicleEntry& entry, void* scene);
     void teardown_all_entries();
+    void teardown_all_ai_entries(void* scene);
     void drop_stale_entries_after_world_change();
+
+    bool ensure_ai_templates_staged(std::chrono::steady_clock::time_point now);
+    void tick_ai_traffic(float dt_f,
+                         std::chrono::steady_clock::time_point now,
+                         const VehicleTelemetryData& local_telemetry,
+                         void* scene,
+                         void* unit_sys,
+                         bool blink_on,
+                         bool local_protected,
+                         int& tick_overlap_count);
 
     void refresh_active_id_cache();
     bool read_initial_enabled_setting() const;
@@ -190,6 +236,9 @@ private:
     bool m_initialized = false;
     std::atomic<bool> m_enabled{kDefaultNativeSpawnEnabled};
     std::atomic<bool> m_teardown_all_requested{false};
+    std::atomic<bool> m_ai_enabled{native_ai::kDefaultNativeAiEnabled};
+    std::atomic<bool> m_teardown_ai_requested{false};
+    std::atomic<size_t> m_ai_max_actors{native_ai::kDefaultMaxNativeAiActors};
     std::atomic<bool> m_world_ready{false};
     std::atomic<int>  m_overlapping_vehicle_count{0};
 
@@ -199,15 +248,27 @@ private:
     void* m_bound_scene = nullptr;
     void* m_bound_phys_scene = nullptr;
 
-    // Main-thread owned map of live native actors
+    // Main-thread owned maps of live native actors (players + AI pool)
     std::unordered_map<uint32_t, NativeVehicleEntry> m_entries;
+    std::unordered_map<uint32_t, NativeVehicleEntry> m_ai_entries;
+    native_ai::NativeAiPoolManager m_ai_pool{native_ai::kDefaultMaxNativeAiActors};
+    native_ai::NativeAiToggleConfig m_ai_toggle_cfg{};
+    bool m_ai_templates_staged = false;
+    bool m_ai_is_ats = false;
+    std::string m_ai_ats_fallback_vfs;
+    std::chrono::steady_clock::time_point m_last_ai_stage_attempt{};
 
-    // Cross-thread staging / despawn queues + active-id read cache
+    // Cross-thread staging / despawn queues + active-id read caches
     mutable std::mutex m_queue_mutex;
     std::unordered_map<uint32_t, std::string> m_pending_truck_defs;
     std::unordered_map<uint32_t, std::string> m_pending_trailer_defs;
     std::vector<uint32_t> m_pending_despawns;
     std::unordered_set<uint32_t> m_active_native_ids;
+    std::unordered_set<uint32_t> m_active_native_ai_ids;
+
+    // Cross-thread 0x0D AI traffic interpolation tracks
+    mutable std::mutex m_ai_mutex;
+    std::unordered_map<uint32_t, AiTrackRecord> m_ai_tracks;
 };
 
 } // namespace TruckRoad

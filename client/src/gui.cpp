@@ -2763,10 +2763,26 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                                                           NativeActorRuntime::get().get_status_summary() + ")");
                             } else if (_stricmp(arg.c_str(), "off") == 0 || arg == "0" || _stricmp(arg.c_str(), "kapat") == 0) {
                                 NativeActorRuntime::get().set_enabled(false, true);
-                                net.add_local_system_chat("[TruckRoad] Native 3D arac dogurma KAPATILDI (ImGui 3D yedegi aktif).");
+                                net.add_local_system_chat("[TruckRoad] Native 3D arac dogurma KAPATILDI.");
                             } else {
                                 net.add_local_system_chat("[TruckRoad] " + NativeActorRuntime::get().get_status_summary() +
                                                           " | Kullanim: /nativespawn on | off | status");
+                            }
+                        } else if (_stricmp(trimmed.c_str(), "/nativeai") == 0 ||
+                                   _strnicmp(trimmed.c_str(), "/nativeai ", 10) == 0) {
+                            std::string arg = (trimmed.size() > 10) ? trimmed.substr(10) : "status";
+                            while (!arg.empty() && (arg.front() == ' ' || arg.front() == '\t')) arg.erase(arg.begin());
+                            if (_stricmp(arg.c_str(), "on") == 0 || arg == "1" || _stricmp(arg.c_str(), "ac") == 0) {
+                                NativeActorRuntime::get().set_ai_enabled(true, true);
+                                net.add_local_system_chat("[TruckRoad] Native 3D AI trafik ACILDI (" +
+                                                          NativeActorRuntime::get().get_ai_status_summary() + ")");
+                            } else if (_stricmp(arg.c_str(), "off") == 0 || arg == "0" || _stricmp(arg.c_str(), "kapat") == 0) {
+                                NativeActorRuntime::get().set_ai_enabled(false, true);
+                                net.add_local_system_chat("[TruckRoad] Native 3D AI trafik KAPATILDI (" +
+                                                          NativeActorRuntime::get().get_ai_status_summary() + ")");
+                            } else {
+                                net.add_local_system_chat("[TruckRoad] " + NativeActorRuntime::get().get_ai_status_summary() +
+                                                          " | Kullanim: /nativeai on | off | status");
                             }
                         } else if (_stricmp(trimmed.c_str(), "/help") == 0 ||
                                    _stricmp(trimmed.c_str(), "/yardim") == 0 ||
@@ -2779,6 +2795,7 @@ void GuiOverlay::render_chat_window(NetworkClient& net) {
                             net.add_local_system_chat("  /fix / /tamir : Araci ve dorseyi ucretsiz onarir (120s bekleme)");
                             net.add_local_system_chat("  /job / /yuk   : Konvoy yuk dagiticisi ekranini acar");
                             net.add_local_system_chat("  /nativespawn  : Motor-native 3B arac ac/kapat (/nativespawn on|off|status)");
+                            net.add_local_system_chat("  /nativeai     : Motor-native 3B AI trafik ac/kapat (/nativeai on|off|status)");
                             net.add_local_system_chat("  /weather <0-3>: Sunucu hava durumunu degistirir (0=Gunesli, 1=Bulutlu, 2=Yagmur, 3=Firtina)");
                             net.add_local_system_chat("  /storm        : Bolgesel firtina hucresi (/storm spawn|clear|list|auto on|off)");
                             net.add_local_system_chat("  /roadevent    : Dinamik yol olayi (/roadevent spawn [accident|roadwork|lane|police|breakdown] [ttl] | clear | list)");

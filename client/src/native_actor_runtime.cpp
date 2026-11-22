@@ -359,6 +359,20 @@ bool NativeActorRuntime::initialize() {
     if (m_initialized) return m_bindings.valid;
     m_initialized = true;
     m_enabled.store(read_initial_enabled_setting(), std::memory_order_relaxed);
+    m_ai_toggle_cfg = native_ai::NativeAiToggleConfig();
+    m_ai_enabled.store(m_ai_toggle_cfg.load(/*allow_env=*/true), std::memory_order_relaxed);
+
+    // Optional pool size override `TRMP_NATIVE_AI_MAX=1..20` (default 16)
+    char ai_max_buf[32] = {0};
+    size_t ai_cap = native_ai::kDefaultMaxNativeAiActors;
+    if (GetEnvironmentVariableA("TRMP_NATIVE_AI_MAX", ai_max_buf, sizeof(ai_max_buf)) > 0) {
+        const long parsed = std::strtol(ai_max_buf, nullptr, 10);
+        if (parsed > 0) {
+            ai_cap = native_ai::NativeAiPoolManager::clamp_pool_cap(static_cast<size_t>(parsed));
+        }
+    }
+    m_ai_pool.set_max_actors(ai_cap);
+    m_ai_max_actors.store(ai_cap, std::memory_order_relaxed);
     InstallNativeSehGuard();
 
     LoadedModuleReader reader;
@@ -400,7 +414,15 @@ void NativeActorRuntime::shutdown() {
         m_pending_trailer_defs.clear();
         m_pending_despawns.clear();
         m_active_native_ids.clear();
+        m_active_native_ai_ids.clear();
     }
+    {
+        std::lock_guard<std::mutex> ai_lock(m_ai_mutex);
+        m_ai_tracks.clear();
+    }
+    m_ai_pool.clear();
+    m_ai_templates_staged = false;
+    m_ai_ats_fallback_vfs.clear();
     m_bound_world = nullptr;
     m_bound_scene = nullptr;
     m_bound_phys_scene = nullptr;
@@ -431,14 +453,61 @@ void NativeActorRuntime::set_enabled(bool enabled, bool persist) {
 }
 
 std::string NativeActorRuntime::get_status_summary() const {
-    char buf[256];
+    char buf[320];
     snprintf(buf, sizeof(buf),
-             "Native3D=%s | Bindings=%d/%d (%s) | ActiveActors=%zu",
+             "Native3D=%s | Bindings=%d/%d (%s) | ActiveActors=%zu | NativeAI=%s (%zu/%zu)",
              is_enabled() ? "ON" : "OFF",
              m_bindings.resolved_count, m_bindings.total_count,
              m_bindings.valid ? "READY" : "UNAVAILABLE",
-             active_native_count());
+             active_native_count(),
+             is_ai_enabled() ? "ON" : "OFF",
+             active_native_ai_count(),
+             max_native_ai_actors());
     return std::string(buf);
+}
+
+void NativeActorRuntime::set_ai_enabled(bool enabled, bool persist) {
+    const bool prev = m_ai_enabled.exchange(enabled, std::memory_order_relaxed);
+    if (prev && !enabled) {
+        m_teardown_ai_requested.store(true, std::memory_order_relaxed);
+    }
+    m_ai_toggle_cfg.set_enabled(enabled, persist);
+    LogNative(std::string("Native 3D AI traffic switched ") + (enabled ? "ON" : "OFF") +
+              " (cap=" + std::to_string(max_native_ai_actors()) + ").");
+}
+
+std::string NativeActorRuntime::get_ai_status_summary() const {
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "Native3D AI=%s | ActiveAI=%zu/%zu | Native3D=%s | Bindings=%d/%d (%s)",
+             is_ai_enabled() ? "ON" : "OFF",
+             active_native_ai_count(),
+             max_native_ai_actors(),
+             is_enabled() ? "ON" : "OFF",
+             m_bindings.resolved_count, m_bindings.total_count,
+             m_bindings.valid ? "READY" : "UNAVAILABLE");
+    return std::string(buf);
+}
+
+void NativeActorRuntime::on_ai_traffic_batch(const AiTrafficSyncPacket& pkt) {
+    const uint8_t n = (std::min)(pkt.count, static_cast<uint8_t>(MAX_AI_TRAFFIC_PER_PACKET));
+    const auto now = std::chrono::steady_clock::now();
+
+    std::lock_guard<std::mutex> ai_lock(m_ai_mutex);
+    for (uint8_t i = 0; i < n; ++i) {
+        const AiTrafficVehicleEntry& e = pkt.vehicles[i];
+        if (e.ai_id == 0) continue;
+        AiTrackRecord& rec = m_ai_tracks[e.ai_id];
+        rec.vehicle_type = e.vehicle_type;
+        rec.last_seen = now;
+        rec.track.push_ai_update(e.pos_x, e.pos_y, e.pos_z,
+                                 e.heading, e.speed_kph, e.flags, now);
+    }
+}
+
+size_t NativeActorRuntime::active_native_ai_count() const {
+    std::lock_guard<std::mutex> lock(m_queue_mutex);
+    return m_active_native_ai_ids.size();
 }
 
 void NativeActorRuntime::on_staged_definition(uint32_t player_id, bool is_trailer,
@@ -454,16 +523,23 @@ void NativeActorRuntime::on_staged_definition(uint32_t player_id, bool is_traile
 
 void NativeActorRuntime::queue_despawn(uint32_t player_id) {
     if (player_id == 0) return;
-    std::lock_guard<std::mutex> lock(m_queue_mutex);
-    m_pending_despawns.push_back(player_id);
-    m_pending_truck_defs.erase(player_id);
-    m_pending_trailer_defs.erase(player_id);
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        m_pending_despawns.push_back(player_id);
+        m_pending_truck_defs.erase(player_id);
+        m_pending_trailer_defs.erase(player_id);
+    }
+    {
+        std::lock_guard<std::mutex> ai_lock(m_ai_mutex);
+        m_ai_tracks.erase(player_id);
+    }
 }
 
 bool NativeActorRuntime::is_player_active_native(uint32_t player_id) const {
     if (!is_enabled() || !m_bindings.valid) return false;
     std::lock_guard<std::mutex> lock(m_queue_mutex);
-    return m_active_native_ids.count(player_id) > 0;
+    return m_active_native_ids.count(player_id) > 0 ||
+           m_active_native_ai_ids.count(player_id) > 0;
 }
 
 size_t NativeActorRuntime::active_native_count() const {
@@ -478,8 +554,15 @@ void NativeActorRuntime::refresh_active_id_cache() {
             active.insert(kv.first);
         }
     }
+    std::unordered_set<uint32_t> active_ai;
+    for (const auto& kv : m_ai_entries) {
+        if (kv.second.truck_phase == LoadPhase::Active && kv.second.truck_in_scene && kv.second.gpv) {
+            active_ai.insert(kv.first);
+        }
+    }
     std::lock_guard<std::mutex> lock(m_queue_mutex);
     m_active_native_ids.swap(active);
+    m_active_native_ai_ids.swap(active_ai);
 }
 
 void* NativeActorRuntime::read_live_world() const {
@@ -646,15 +729,31 @@ void NativeActorRuntime::teardown_entry(NativeVehicleEntry& entry, void* scene) 
 }
 
 void NativeActorRuntime::drop_stale_entries_after_world_change() {
-    if (!m_entries.empty()) {
-        LogNative("World/scene identity changed — dropping " + std::to_string(m_entries.size()) +
-                  " stale native actor handle(s) without touching old world memory.");
+    const size_t dropped = m_entries.size() + m_ai_entries.size();
+    if (dropped > 0) {
+        LogNative("World/scene identity changed — dropping " + std::to_string(dropped) +
+                  " stale native actor handle(s) (" + std::to_string(m_entries.size()) +
+                  " players, " + std::to_string(m_ai_entries.size()) +
+                  " AI) without touching old world memory.");
         m_entries.clear();
+        m_ai_entries.clear();
     }
+    m_ai_pool.clear();
     m_bound_world = nullptr;
     m_bound_scene = nullptr;
     m_bound_phys_scene = nullptr;
     m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
+    refresh_active_id_cache();
+}
+
+void NativeActorRuntime::teardown_all_ai_entries(void* scene) {
+    if (!m_ai_entries.empty()) {
+        for (auto& kv : m_ai_entries) {
+            teardown_entry(kv.second, scene);
+        }
+        m_ai_entries.clear();
+    }
+    m_ai_pool.clear();
     refresh_active_id_cache();
 }
 
@@ -676,6 +775,11 @@ void NativeActorRuntime::teardown_all_entries() {
             teardown_entry(kv.second, scene);
         }
         m_entries.clear();
+        for (auto& kv : m_ai_entries) {
+            teardown_entry(kv.second, scene);
+        }
+        m_ai_entries.clear();
+        m_ai_pool.clear();
         m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
         refresh_active_id_cache();
     } else {
@@ -1344,7 +1448,7 @@ void NativeActorRuntime::tick(double delta_time_sec,
     if (!is_enabled() || !m_bindings.valid || !net_connected || !local_telemetry.in_game ||
         world_transitioning) {
         m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
-        if (!m_entries.empty()) {
+        if (!m_entries.empty() || !m_ai_entries.empty()) {
             teardown_all_entries();
         }
         return;
@@ -1362,7 +1466,7 @@ void NativeActorRuntime::tick(double delta_time_sec,
                       ", scene=" + std::string(scene ? "ok" : "null") +
                       ", unit_sys=" + std::string(unit_sys ? "ok" : "null") + ").");
         }
-        if (!m_entries.empty()) {
+        if (!m_entries.empty() || !m_ai_entries.empty()) {
             drop_stale_entries_after_world_change();
         }
         return;
@@ -1389,6 +1493,11 @@ void NativeActorRuntime::tick(double delta_time_sec,
         if (it != m_entries.end()) {
             teardown_entry(it->second, scene);
             m_entries.erase(it);
+        }
+        auto ait = m_ai_entries.find(pid);
+        if (ait != m_ai_entries.end()) {
+            teardown_entry(ait->second, scene);
+            m_ai_entries.erase(ait);
         }
     }
 
@@ -1605,8 +1714,247 @@ void NativeActorRuntime::tick(double delta_time_sec,
         apply_visual_replication(entry, st, dt_f, blink_on);
     }
 
+    // 5. Drive Native 3D Synchronized AI Traffic Pool (0x0D, nearest 16..20, staggered spawn)
+    tick_ai_traffic(dt_f, now, local_telemetry, scene, unit_sys, blink_on,
+                    local_protected, tick_overlap_count);
+
     m_overlapping_vehicle_count.store(tick_overlap_count, std::memory_order_relaxed);
     refresh_active_id_cache();
+}
+
+bool NativeActorRuntime::ensure_ai_templates_staged(std::chrono::steady_clock::time_point now) {
+    if (m_ai_templates_staged) return true;
+    if (m_last_ai_stage_attempt != std::chrono::steady_clock::time_point{} &&
+        std::chrono::duration_cast<std::chrono::seconds>(now - m_last_ai_stage_attempt).count() < 5) {
+        return false;
+    }
+    m_last_ai_stage_attempt = now;
+
+    const std::string home = get_game_home_dir();
+    if (home.empty()) return false;
+
+    // ATS uses its own truck DLC defs; fall back safely to `/home/exported_truck.sii` on ATS
+    // so ATS never attempts to load ETS2-only `/def/vehicle/truck/*` definitions.
+    const bool is_ats = (home.find("American Truck Simulator") != std::string::npos);
+    m_ai_is_ats = is_ats;
+    if (is_ats) {
+        std::error_code ec;
+        const std::string exp_path = home + "\\exported_truck.sii";
+        if (std::filesystem::exists(exp_path, ec) && std::filesystem::file_size(exp_path, ec) > 64) {
+            m_ai_ats_fallback_vfs = "/home/exported_truck.sii";
+            m_ai_templates_staged = true;
+            LogNative("ATS detected: using /home/exported_truck.sii for native 3D AI traffic.");
+            return true;
+        }
+        return false;
+    }
+
+    const native_ai::AiStageResult staged = native_ai::stage_ai_vehicle_templates(home);
+    if (staged.ok) {
+        m_ai_templates_staged = true;
+        LogNative("Staged " + std::to_string(staged.staged_count) +
+                  " verified vanilla ETS2 3D AI templates to '" + home +
+                  "\\truckroad_ai_type_<0..3>.sii'.");
+        return true;
+    }
+    LogNative("Failed to stage vanilla 3D AI templates: " + staged.error);
+    return false;
+}
+
+void NativeActorRuntime::tick_ai_traffic(float dt_f,
+                                         std::chrono::steady_clock::time_point now,
+                                         const VehicleTelemetryData& local_telemetry,
+                                         void* scene,
+                                         void* unit_sys,
+                                         bool blink_on,
+                                         bool local_protected,
+                                         int& tick_overlap_count) {
+    if (m_teardown_ai_requested.exchange(false, std::memory_order_relaxed) || !is_ai_enabled()) {
+        if (!m_ai_entries.empty()) {
+            teardown_all_ai_entries(scene);
+        }
+        return;
+    }
+
+    if (!ensure_ai_templates_staged(now)) {
+        return;
+    }
+
+    // 1. Snapshot & evaluate 60 Hz Hermite+SLERP poses for all fresh 0x0D AI tracks,
+    //    pruning stale tracks silent for > 2.5 seconds.
+    struct EvalAi {
+        uint32_t ai_id = 0;
+        uint8_t vehicle_type = 0;
+        native_ai::AiKinematicPose pose{};
+    };
+    std::vector<native_ai::AiCandidate> candidates;
+    std::unordered_map<uint32_t, EvalAi> eval_map;
+    {
+        std::lock_guard<std::mutex> ai_lock(m_ai_mutex);
+        candidates.reserve(m_ai_tracks.size());
+        eval_map.reserve(m_ai_tracks.size());
+        for (auto it = m_ai_tracks.begin(); it != m_ai_tracks.end(); ) {
+            const auto age_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    now - it->second.last_seen).count();
+            if (age_ms > 2500) {
+                it = m_ai_tracks.erase(it);
+                continue;
+            }
+            native_ai::AiKinematicPose pose;
+            if (it->second.track.evaluate_at(now, pose)) {
+                candidates.push_back(native_ai::AiCandidate{
+                    it->first, it->second.vehicle_type,
+                    pose.pos_x, pose.pos_y, pose.pos_z
+                });
+                eval_map[it->first] = EvalAi{it->first, it->second.vehicle_type, pose};
+            }
+            ++it;
+        }
+    }
+
+    // 2. Run nearest-N (16..20) pool selection with 450m/520m AOI & 35m swap hysteresis
+    const native_ai::AiPoolDecision decision = m_ai_pool.update(
+        local_telemetry.pos_x, local_telemetry.pos_y, local_telemetry.pos_z,
+        candidates, /*enabled=*/true);
+
+    // 3. Leak-free teardown for any evicted or out-of-AOI AI actor
+    for (uint32_t drop_id : decision.to_despawn) {
+        auto it = m_ai_entries.find(drop_id);
+        if (it != m_ai_entries.end()) {
+            teardown_entry(it->second, scene);
+            m_ai_entries.erase(it);
+        }
+    }
+    for (auto it = m_ai_entries.begin(); it != m_ai_entries.end(); ) {
+        if (m_ai_pool.active_ids().count(it->first) == 0 || eval_map.count(it->first) == 0) {
+            teardown_entry(it->second, scene);
+            it = m_ai_entries.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // 4. Staggered spawn (max 2 new native AI spawns per tick for FPS protection),
+    //    async pump (`[+0xC68] >= 6`), 60 Hz placement, Ghost/NCZ layer, lights & wheel spin.
+    constexpr int kMaxAiSpawnsPerTick = 2;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kTruckWheelRadiusM = 0.50f;
+    int spawns_this_tick = 0;
+
+    const bool local_has_trailer =
+        (local_telemetry.flags & FLAG_TRAILER_ATTACHED) != 0 || local_telemetry.trailer_measured;
+    const double local_half_l = local_has_trailer ? 8.5 : 3.6;
+
+    for (uint32_t ai_id : decision.selected_ids) {
+        auto ev_it = eval_map.find(ai_id);
+        if (ev_it == eval_map.end()) continue;
+        const EvalAi& ev = ev_it->second;
+        const native_ai::AiKinematicPose& pose = ev.pose;
+
+        auto& entry = m_ai_entries[ai_id];
+        if (entry.player_id == 0) {
+            entry.player_id = ai_id;
+            entry.is_ai = true;
+            entry.ai_vehicle_type = ev.vehicle_type;
+            entry.truck_vfs_path = m_ai_is_ats
+                ? m_ai_ats_fallback_vfs
+                : std::string(native_ai::ai_template_vfs_path(ev.vehicle_type));
+            entry.truck_phase = LoadPhase::None;
+        }
+
+        // Integrate wheel rotation angle from AI speed
+        if (std::isfinite(pose.speed_kph) && std::fabs(pose.speed_kph) > 0.1f) {
+            const float speed_mps = pose.speed_kph / 3.6f;
+            entry.ai_wheel_rotation = std::fmod(
+                entry.ai_wheel_rotation + (speed_mps / kTruckWheelRadiusM) * dt_f, kTwoPi);
+            if (entry.ai_wheel_rotation < 0.0f) entry.ai_wheel_rotation += kTwoPi;
+        }
+
+        // Map `0x0D` AI flags into standard TruckRoadMP light masks for `apply_lights`
+        RemoteVehicleState synth{};
+        synth.player_id = ai_id;
+        synth.is_ai_traffic = true;
+        synth.ai_vehicle_type = ev.vehicle_type;
+        synth.pos_x = pose.pos_x;
+        synth.pos_y = pose.pos_y;
+        synth.pos_z = pose.pos_z;
+        synth.heading = pose.heading_deg;
+        synth.pitch = pose.pitch_deg;
+        synth.roll = pose.roll_deg;
+        synth.orientation = pose.orientation;
+        synth.speed_kph = pose.speed_kph;
+        synth.wheel_rotation = entry.ai_wheel_rotation;
+        synth.steer_angle = 0.0f;
+        synth.desync_ghost = pose.stale_ghost;
+
+        uint32_t flg = 0;
+        uint32_t lstate = LSTATE_ENGINE_ON;
+        if (pose.ai_flags & native_ai::kAiFlagHeadlights) {
+            flg |= FLAG_LIGHTS_BEAM_LOW | FLAG_LIGHTS_PARKING;
+            lstate |= LSTATE_HEADLIGHT_LOW | LSTATE_PARKING;
+        }
+        if (pose.ai_flags & native_ai::kAiFlagBrakeLights) {
+            flg |= FLAG_LIGHTS_BRAKE;
+            lstate |= LSTATE_BRAKE_LIGHT;
+        }
+        if (pose.ai_flags & native_ai::kAiFlagBlinkerLeft) {
+            flg |= FLAG_BLINKER_LEFT;
+            lstate |= LSTATE_BLINKER_LEFT_TRL;
+        }
+        if (pose.ai_flags & native_ai::kAiFlagBlinkerRight) {
+            flg |= FLAG_BLINKER_RIGHT;
+            lstate |= LSTATE_BLINKER_RIGHT_TRL;
+        }
+        synth.flags = flg;
+        synth.light_state = lstate;
+
+        if (entry.truck_phase == LoadPhase::None && !entry.truck_vfs_path.empty()) {
+            if (spawns_this_tick < kMaxAiSpawnsPerTick) {
+                ++spawns_this_tick;
+                begin_truck_spawn(entry, unit_sys);
+            }
+        }
+        if (entry.truck_phase == LoadPhase::Loading) {
+            pump_truck_loading(entry, scene, synth, now);
+        }
+        if (entry.truck_phase != LoadPhase::Active || !entry.gpv ||
+            !IsVehicleReadyForPlacement(entry.gpv)) {
+            continue;
+        }
+
+        // Ghost Mode on spawn / SAT overlap / NCZ / stale desync (`0`=ghost, `6/7`=solid)
+        const bool overlapping = interp::vehicles_overlap_xz(
+            local_telemetry.pos_x, local_telemetry.pos_z, local_telemetry.heading, 1.35, local_half_l,
+            synth.pos_x, synth.pos_z, synth.heading, 1.35, 3.6, 0.75);
+        if (overlapping) {
+            ++tick_overlap_count;
+        }
+        const bool ai_in_ncz = local_protected ||
+            ncz::LocalGhostNczHub::get().is_point_in_ncz(synth.pos_x, synth.pos_z);
+        const interp::GhostStateDecision gd = interp::evaluate_ghost_mode(
+            now, entry.spawn_tp, entry.is_ghost, overlapping, ai_in_ncz, synth.desync_ghost);
+        if (!entry.has_applied_initial_layer || gd.is_ghost != entry.is_ghost) {
+            apply_collision_layer(entry, gd.is_ghost);
+        }
+
+        // 60 Hz Kinematic Placement (`vt+0x110`, SEH-guarded)
+        if (std::isfinite(synth.pos_x) && std::isfinite(synth.pos_y) && std::isfinite(synth.pos_z)) {
+            const native::Quat rot{synth.orientation.w, synth.orientation.x,
+                                   synth.orientation.y, synth.orientation.z};
+            const native::Placement ai_pl =
+                native::pack_placement(synth.pos_x, synth.pos_y, synth.pos_z, rot, m_bindings.grid_scale);
+            uint64_t set_pl_fn = 0;
+            if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetPlacement, set_pl_fn)) {
+                SafeNativeCall("gpv::set_placement_ai", [&]() {
+                    reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(set_pl_fn))(
+                        entry.gpv, &ai_pl);
+                });
+            }
+        }
+
+        // Replicate 3D lights (low beam, brake, left/right blinkers) & integrated wheel spin
+        apply_visual_replication(entry, synth, dt_f, blink_on);
+    }
 }
 
 } // namespace TruckRoad
