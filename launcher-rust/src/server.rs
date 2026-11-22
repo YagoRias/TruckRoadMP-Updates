@@ -54,9 +54,6 @@ pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
     }
 }
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
 /// Server-authoritative world state (time, weather, AI traffic) queried before game launch.
 #[derive(Debug, Clone, Copy)]
 #[allow(dead_code)]
@@ -110,18 +107,100 @@ pub fn query_world_state(host: &str, port: u16) -> Option<WorldStateInfo> {
     })
 }
 
-pub fn check_server_running() -> bool {
-    let mut cmd = Command::new("netstat.exe");
-    cmd.args(["-ano"]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let output = cmd.output();
-    if let Ok(out) = output {
-        let text = String::from_utf8_lossy(&out.stdout);
-        text.contains(":7777")
-    } else {
-        false
+const PKT_LIVE_DIRECTORY_QUERY: u8 = 0x17;
+const PKT_LIVE_DIRECTORY_RESPONSE: u8 = 0x18;
+
+/// Queries the server's live directory snapshot over UDP `0x17`/`0x18`.
+///
+/// Wire format:
+/// - Request (17 bytes): `[MAGIC_HEADER LE][0x17][seq u32 LE][timestamp_ms u64 LE]`
+/// - Response (5 + N bytes, <= 16384 B): `[MAGIC_HEADER LE][0x18]<UTF-8 JSON>`
+///
+/// If the server is older or `0x17` times out, gracefully falls back to `ping_server`
+/// so online status & ping still work cleanly.
+pub fn query_live_directory(host: &str, port: u16) -> serde_json::Value {
+    let clean_host = if host.trim().is_empty() { "olivia.hidencloud.com" } else { host.trim() };
+    let clean_port = if port == 0 { 24699 } else { port };
+    let addr = format!("{}:{}", clean_host, clean_port);
+
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(_) => return serde_json::json!({ "online": false, "pingMs": 0, "error": "Bind failed", "data": null }),
+    };
+
+    if socket.set_read_timeout(Some(Duration::from_millis(1200))).is_err() {
+        return serde_json::json!({ "online": false, "pingMs": 0, "error": "Timeout set failed", "data": null });
     }
+
+    let start_instant = Instant::now();
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+
+    let mut packet = [0u8; 17];
+    packet[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+    packet[4] = PKT_LIVE_DIRECTORY_QUERY;
+    packet[5..9].copy_from_slice(&1u32.to_le_bytes());
+    packet[9..17].copy_from_slice(&now_ms.to_le_bytes());
+
+    if socket.send_to(&packet, &addr).is_ok() {
+        let mut buf = vec![0u8; 16384];
+        if let Ok((len, _)) = socket.recv_from(&mut buf) {
+            if len >= 5
+                && buf[0..4] == MAGIC_HEADER.to_le_bytes()
+                && buf[4] == PKT_LIVE_DIRECTORY_RESPONSE
+            {
+                if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&buf[5..len]) {
+                    let ping_ms = start_instant.elapsed().as_millis() as u64;
+                    return serde_json::json!({
+                        "online": true,
+                        "pingMs": ping_ms,
+                        "fallback": false,
+                        "data": parsed
+                    });
+                }
+            }
+        }
+    }
+
+    // Graceful fallback to legacy Ping (0x03) for older servers
+    let ping = ping_server(clean_host, clean_port);
+    if ping.get("online").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let ping_ms = ping.get("pingMs").and_then(|v| v.as_u64()).unwrap_or(0);
+        return serde_json::json!({
+            "online": true,
+            "pingMs": ping_ms,
+            "fallback": true,
+            "data": {
+                "name": "TruckRoad Europe 1",
+                "version": "v0.3.13",
+                "players_online": 0,
+                "max_players": 128,
+                "ai_traffic": true,
+                "speed_limit_kph": 130,
+                "game_time_minutes": 720,
+                "weather": "clear",
+                "weather_id": 0,
+                "rain": 0.0,
+                "players": [],
+                "events": []
+            }
+        });
+    }
+
+    serde_json::json!({
+        "online": false,
+        "pingMs": 0,
+        "fallback": false,
+        "error": ping.get("error").and_then(|v| v.as_str()).unwrap_or("Timeout"),
+        "data": null
+    })
+}
+
+pub fn check_server_running() -> bool {
+    // Native Win32 process snapshot — zero `netstat.exe` child process spawn.
+    crate::game::is_process_running("truckroad-server.exe")
 }
 
 pub fn start_local_server(root_dir: &Path) -> serde_json::Value {
@@ -207,5 +286,87 @@ mod tests {
     #[test]
     fn test_query_world_state_unreachable() {
         assert!(query_world_state("127.0.0.1", 1).is_none());
+    }
+
+    #[test]
+    fn test_live_directory_query_roundtrip() {
+        let mock = UdpSocket::bind("127.0.0.1:0").expect("bind mock live directory server");
+        let port = mock.local_addr().unwrap().port();
+        mock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            let mut req = [0u8; 64];
+            let (n, src) = mock.recv_from(&mut req).expect("recv 0x17 query");
+            assert_eq!(n, 17, "LiveDirectoryQuery must be exactly 17 bytes");
+            assert_eq!(&req[0..4], &MAGIC_HEADER.to_le_bytes());
+            assert_eq!(req[4], PKT_LIVE_DIRECTORY_QUERY);
+            assert_eq!(u32::from_le_bytes(req[5..9].try_into().unwrap()), 1);
+
+            let payload = serde_json::json!({
+                "name": "TruckRoad Europe 1",
+                "version": "v0.3.13",
+                "players_online": 2,
+                "max_players": 128,
+                "ai_traffic": true,
+                "speed_limit_kph": 130,
+                "game_time_minutes": 750,
+                "weather": "clear",
+                "weather_id": 0,
+                "rain": 0.0,
+                "players": [
+                    { "id": 1, "name": "KaptanTR", "x": -1234.5, "z": 5678.9, "yaw": 1.57, "speed": 85, "ncz": false },
+                    { "id": 2, "name": "DuisburgKing", "x": -14500.0, "z": -6200.0, "yaw": 0.0, "speed": 0, "ncz": true }
+                ],
+                "events": [
+                    { "id": 1001, "kind": "accident", "x": 1200.0, "z": -3400.0, "ttl": 420 }
+                ]
+            });
+            let json_bytes = serde_json::to_vec(&payload).unwrap();
+            let mut resp = Vec::with_capacity(5 + json_bytes.len());
+            resp.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+            resp.push(PKT_LIVE_DIRECTORY_RESPONSE);
+            resp.extend_from_slice(&json_bytes);
+            mock.send_to(&resp, src).unwrap();
+        });
+
+        let res = query_live_directory("127.0.0.1", port);
+        handle.join().unwrap();
+
+        assert_eq!(res.get("online").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(res.get("fallback").and_then(|v| v.as_bool()), Some(false));
+        let data = res.get("data").expect("data object must be present");
+        assert_eq!(data.get("name").and_then(|v| v.as_str()), Some("TruckRoad Europe 1"));
+        assert_eq!(data.get("players_online").and_then(|v| v.as_u64()), Some(2));
+        assert_eq!(data.get("players").and_then(|v| v.as_array()).map(|a| a.len()), Some(2));
+        assert_eq!(data.get("events").and_then(|v| v.as_array()).map(|a| a.len()), Some(1));
+    }
+
+    #[test]
+    fn test_live_directory_query_fallback_to_ping() {
+        let mock = UdpSocket::bind("127.0.0.1:0").expect("bind legacy mock server");
+        let port = mock.local_addr().unwrap().port();
+        mock.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            let mut req = [0u8; 64];
+            // 1. Receive 0x17 and ignore (simulating legacy server)
+            let (n1, _) = mock.recv_from(&mut req).expect("recv 0x17");
+            assert_eq!(n1, 17);
+            assert_eq!(req[4], PKT_LIVE_DIRECTORY_QUERY);
+            // 2. Receive fallback 0x03 Ping and reply with Pong
+            let (n2, src) = mock.recv_from(&mut req).expect("recv fallback 0x03 Ping");
+            assert_eq!(n2, 17);
+            assert_eq!(req[4], 0x03);
+            let mut pong = [0u8; 17];
+            pong[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+            pong[4] = 0x04;
+            mock.send_to(&pong, src).unwrap();
+        });
+
+        let res = query_live_directory("127.0.0.1", port);
+        handle.join().unwrap();
+
+        assert_eq!(res.get("online").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(res.get("fallback").and_then(|v| v.as_bool()), Some(true));
     }
 }

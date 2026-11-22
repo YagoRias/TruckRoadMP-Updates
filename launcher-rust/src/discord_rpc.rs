@@ -138,7 +138,7 @@ impl DiscordIpc {
             "state": state,
             "assets": {
                 "large_image": "truckroad_logo",
-                "large_text": "TruckRoadMP Multiplayer v0.3.12",
+                "large_text": "TruckRoadMP Multiplayer v0.3.13",
                 "small_image": if is_in_game { "ets2" } else { "garage" },
                 "small_text": if is_in_game { "Euro Truck Simulator 2" } else { "TruckRoadMP Launcher" }
             },
@@ -246,9 +246,24 @@ pub fn start_discord_rpc_worker() {
         let mut client = DiscordIpc::new(DEFAULT_DISCORD_CLIENT_ID);
         let mut was_in_game = false;
         let mut game_start_time = launcher_start_time;
+        let mut last_sent_key: Option<(bool, String, String)> = None;
+        let mut last_sent_at = std::time::Instant::now() - Duration::from_secs(120);
+        let mut failed_attempts: u32 = 0;
 
         loop {
-            thread::sleep(Duration::from_secs(4));
+            // Back off cleanly when Discord is not running (10s -> 20s -> 30s) to avoid
+            // opening 10 named pipes and reading config.json from disk every 4 seconds.
+            let sleep_secs = if client.connected {
+                10
+            } else {
+                match failed_attempts {
+                    0 => 3,
+                    1 => 10,
+                    2 => 20,
+                    _ => 30,
+                }
+            };
+            thread::sleep(Duration::from_secs(sleep_secs));
 
             let cfg = crate::config::load_config();
             if !cfg.discord_rpc {
@@ -256,12 +271,13 @@ pub fn start_discord_rpc_worker() {
                     client.clear_activity();
                     client.disconnect();
                 }
+                last_sent_key = None;
+                failed_attempts = 2;
                 continue;
             }
 
             let in_game = crate::game::IS_GAME_RUNNING.load(Ordering::SeqCst);
             if in_game && !was_in_game {
-                // Game just launched! Record start time for timer
                 game_start_time = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
@@ -273,9 +289,9 @@ pub fn start_discord_rpc_worker() {
 
             let (details, state, start_ts) = if in_game {
                 let d = if is_en {
-                    format!("Simulation 1 [{} Hz]", cfg.server_port)
+                    "TruckRoad Europe 1 [60 Hz]".to_string()
                 } else {
-                    format!("Simulation 1 Sunucusu [60 Hz]")
+                    "TruckRoad Europe 1 Sunucusu [60 Hz]".to_string()
                 };
                 let s = if is_en {
                     "On the Road • Driving".to_string()
@@ -290,17 +306,30 @@ pub fn start_discord_rpc_worker() {
                     "TruckRoadMP Başlatıcı".to_string()
                 };
                 let s = if is_en {
-                    "Ready in Garage • v0.3.12".to_string()
+                    "Ready in Garage • v0.3.13".to_string()
                 } else {
-                    "Garajda Hazır • v0.3.12".to_string()
+                    "Garajda Hazır • v0.3.13".to_string()
                 };
                 (d, s, Some(launcher_start_time))
             };
 
-            // Attempt setting activity
+            let key = (in_game, details.clone(), state.clone());
+            // Skip redundant SET_ACTIVITY IPC writes if nothing changed within the last 60s.
+            if client.connected
+                && last_sent_key.as_ref() == Some(&key)
+                && last_sent_at.elapsed() < Duration::from_secs(60)
+            {
+                continue;
+            }
+
             let ok = client.set_activity(&details, &state, start_ts, in_game);
-            if !ok {
-                // Connection broken or Discord closed. Disconnect and retry in next loop
+            if ok {
+                failed_attempts = 0;
+                last_sent_key = Some(key);
+                last_sent_at = std::time::Instant::now();
+            } else {
+                failed_attempts = failed_attempts.saturating_add(1);
+                last_sent_key = None;
                 client.disconnect();
             }
         }

@@ -8,9 +8,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::types::{AppConfig, UserObject};
 use truckroad_shared::crypto;
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
 pub static IS_GAME_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Marker line that identifies the TruckRoadMP block inside the game's `config.cfg`.
@@ -18,18 +15,164 @@ pub static IS_GAME_RUNNING: AtomicBool = AtomicBool::new(false);
 /// remove a previous block cleanly before appending the current one.
 const ENV_MARKER: &str = "# TruckRoadMP server-authoritative environment sync";
 
-pub fn is_process_running(proc_name: &str) -> bool {
-    let mut cmd = Command::new("tasklist.exe");
-    cmd.args(["/FI", &format!("IMAGENAME eq {}", proc_name), "/NH"]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let output = cmd.output();
+#[cfg(windows)]
+#[repr(C)]
+struct ProcessEntry32W {
+    dw_size: u32,
+    cnt_usage: u32,
+    th32_process_id: u32,
+    th32_default_heap_id: usize,
+    th32_module_id: u32,
+    cnt_threads: u32,
+    th32_parent_process_id: u32,
+    pc_pri_class_base: i32,
+    dw_flags: u32,
+    sz_exe_file: [u16; 260],
+}
 
-    if let Ok(out) = output {
-        let text = String::from_utf8_lossy(&out.stdout);
-        text.to_lowercase().contains(&proc_name.to_lowercase())
-    } else {
-        false
+#[cfg(windows)]
+fn extract_wide_cstr(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// Scans running Windows processes via a single lightweight `CreateToolhelp32Snapshot`
+/// kernel call (ZERO child process spawns — replaces `tasklist.exe`).
+/// Returns `(matched_name, pid)` for the first process matching any name in `targets`
+/// (case-insensitive).
+#[cfg(windows)]
+pub fn find_any_process_with_pid(targets: &[&str]) -> Option<(String, u32)> {
+    use std::ffi::c_void;
+
+    if targets.is_empty() {
+        return None;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut c_void;
+        fn Process32FirstW(h_snapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(h_snapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    let targets_lower: Vec<String> = targets.iter().map(|t| t.to_ascii_lowercase()).collect();
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+            return None;
+        }
+
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0u16; 260],
+        };
+
+        let mut found: Option<(String, u32)> = None;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let exe_name = extract_wide_cstr(&entry.sz_exe_file);
+                let exe_lower = exe_name.to_ascii_lowercase();
+                for (idx, target) in targets_lower.iter().enumerate() {
+                    if exe_lower == *target {
+                        found = Some((targets[idx].to_string(), entry.th32_process_id));
+                        break;
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+
+        CloseHandle(snap);
+        found
+    }
+}
+
+#[cfg(not(windows))]
+pub fn find_any_process_with_pid(_targets: &[&str]) -> Option<(String, u32)> {
+    None
+}
+
+pub fn find_any_process_running(targets: &[&str]) -> Option<String> {
+    find_any_process_with_pid(targets).map(|(name, _)| name)
+}
+
+pub fn find_process_pid(proc_name: &str) -> Option<u32> {
+    find_any_process_with_pid(&[proc_name]).map(|(_, pid)| pid)
+}
+
+pub fn is_process_running(proc_name: &str) -> bool {
+    find_process_pid(proc_name).is_some()
+}
+
+/// Lightweight RAII wrapper around a Win32 process `SYNCHRONIZE` handle so the game
+/// monitor thread can check whether the launched game process is still alive via a
+/// single `WaitForSingleObject(handle, 0)` call without even taking a process snapshot.
+#[cfg(windows)]
+struct ProcessWatchHandle {
+    handle: *mut std::ffi::c_void,
+}
+
+#[cfg(windows)]
+impl ProcessWatchHandle {
+    fn open(pid: u32) -> Option<Self> {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut c_void;
+        }
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        unsafe {
+            let h = OpenProcess(SYNCHRONIZE, 0, pid);
+            if h.is_null() {
+                None
+            } else {
+                Some(Self { handle: h })
+            }
+        }
+    }
+
+    fn is_alive(&self) -> bool {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn WaitForSingleObject(h_handle: *mut c_void, dw_milliseconds: u32) -> u32;
+        }
+        const WAIT_TIMEOUT: u32 = 0x0000_0102;
+        unsafe { WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessWatchHandle {
+    fn drop(&mut self) {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CloseHandle(h_object: *mut c_void) -> i32;
+        }
+        if !self.handle.is_null() {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+        }
     }
 }
 
@@ -41,13 +184,7 @@ pub fn detect_cheat_process() -> Option<String> {
         "artmoney.exe",
         "artmoneypro.exe",
     ];
-
-    for c in cheats {
-        if is_process_running(c) {
-            return Some(c.to_string());
-        }
-    }
-    None
+    find_any_process_running(&cheats)
 }
 
 /// Requests a server-signed session ticket for the given account.
@@ -1147,17 +1284,21 @@ where
     thread::spawn(move || {
         IS_GAME_RUNNING.store(true, Ordering::SeqCst);
 
-        // Wait up to 20 seconds for game to appear
-        let mut started = false;
-        for _ in 0..20 {
-            thread::sleep(Duration::from_secs(1));
-            if is_process_running(&proc_name_string) {
-                started = true;
+        // Wait up to 25 seconds for game process to appear using native Win32 snapshot
+        // (zero tasklist.exe child spawns).
+        let mut game_pid: Option<u32> = None;
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(500));
+            if let Some(pid) = find_process_pid(&proc_name_string) {
+                game_pid = Some(pid);
                 break;
             }
         }
 
-        if started {
+        if let Some(pid) = game_pid {
+            #[cfg(windows)]
+            let watch_handle = ProcessWatchHandle::open(pid);
+
             emit_event_arc(
                 "game-status-update",
                 serde_json::json!({
@@ -1166,13 +1307,31 @@ where
                 }),
             );
 
-            // Poll until game exits - refresh ticket on-demand (when client sets
-            // TRMP_FLAG_REFRESH_REQUESTED after consuming or failing a ticket, min 3s
-            // spacing) OR proactively every 45 seconds so a fresh single-use ticket
-            // is ALWAYS staged in shared memory for immediate reconnects.
+            // Poll until game exits:
+            // - Process liveness uses native Win32 SYNCHRONIZE handle (O(1) kernel check,
+            //   zero child spawns and zero snapshot overhead) with snapshot fallback.
+            // - SharedMem TRMP_FLAG_REFRESH_REQUESTED checked every 400ms ONLY while
+            //   the game is running for snappy single-use Ed25519 ticket refresh.
             let mut last_refresh = std::time::Instant::now();
-            while is_process_running(&proc_name_string) {
-                thread::sleep(Duration::from_secs(2));
+            loop {
+                let alive = {
+                    #[cfg(windows)]
+                    {
+                        match watch_handle {
+                            Some(ref h) => h.is_alive(),
+                            None => is_process_running(&proc_name_string),
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        is_process_running(&proc_name_string)
+                    }
+                };
+                if !alive {
+                    break;
+                }
+
+                thread::sleep(Duration::from_millis(400));
                 let elapsed = last_refresh.elapsed();
                 let on_demand = is_ticket_refresh_requested() && elapsed >= Duration::from_secs(3);
                 if on_demand || elapsed >= Duration::from_secs(45) {
@@ -1814,5 +1973,46 @@ uset g_traffic \"0.0\"\n"
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_native_is_process_running_zero_tasklist_spawn() {
+        let exe_path = std::env::current_exe().expect("current_exe must resolve");
+        let exe_name = exe_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("current_exe filename");
+
+        assert!(
+            is_process_running(exe_name),
+            "native Win32 snapshot must find current process '{}'",
+            exe_name
+        );
+        assert!(
+            is_process_running(&exe_name.to_uppercase()),
+            "native Win32 snapshot match must be case-insensitive"
+        );
+        assert!(
+            find_process_pid(exe_name).is_some(),
+            "find_process_pid must return a PID for current process"
+        );
+        assert!(
+            !is_process_running("trmp_definitely_nonexistent_process_99999.exe"),
+            "non-existent process must return false"
+        );
+        assert!(
+            find_any_process_running(&[
+                "trmp_missing_a.exe",
+                exe_name,
+                "trmp_missing_b.exe",
+            ])
+            .is_some(),
+            "batch snapshot must find matching target in a single kernel call"
+        );
+
+        let watch = ProcessWatchHandle::open(std::process::id())
+            .expect("SYNCHRONIZE handle must open for current process");
+        assert!(watch.is_alive(), "current process handle must report alive");
     }
 }

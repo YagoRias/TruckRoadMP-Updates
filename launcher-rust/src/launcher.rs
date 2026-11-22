@@ -39,6 +39,50 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// refreshes single-use Ed25519 tickets in the background while the game runs. Once
 /// the game exits (`state == "idle"`), the launcher closes automatically.
 static EXIT_WHEN_GAME_ENDS: AtomicBool = AtomicBool::new(false);
+static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(true);
+static WINDOW_MINIMIZED: AtomicBool = AtomicBool::new(false);
+static GAME_SUSPENDED_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Pure state-machine predicate governing Rust-side `LiveDirectoryQuery` polling.
+/// Returns `true` ONLY when the launcher window is visible, not minimized, and
+/// no game process is currently running (ensuring zero background load in-game).
+pub fn should_poll_live_directory(visible: bool, minimized: bool, game_running: bool) -> bool {
+    visible && !minimized && !game_running
+}
+
+#[cfg(windows)]
+fn set_process_priority_below_normal(below_normal: bool) {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn SetPriorityClass(h_process: *mut c_void, dw_priority_class: u32) -> i32;
+    }
+    const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    unsafe {
+        SetPriorityClass(
+            GetCurrentProcess(),
+            if below_normal {
+                BELOW_NORMAL_PRIORITY_CLASS
+            } else {
+                NORMAL_PRIORITY_CLASS
+            },
+        );
+    }
+}
+
+fn sanitize_protocol_rel_path(decoded: &str) -> Option<String> {
+    let trimmed = decoded.trim_start_matches('/').trim_start_matches('\\');
+    if trimmed.contains("..") || trimmed.contains(':') {
+        return None;
+    }
+    if trimmed.is_empty() || trimmed == "index.html" {
+        Some("index.html".to_string())
+    } else {
+        Some(trimmed.to_string())
+    }
+}
 
 pub enum UserEvent {
     Eval(String),
@@ -46,6 +90,7 @@ pub enum UserEvent {
     WindowMinimize,
     WindowMaximize,
     WindowHideForGame,
+    GameExitedRestore,
     WindowClose,
 }
 
@@ -83,13 +128,14 @@ fn main() {
     let current_ver = updater::get_current_version(&root_dir);
     let init_script = format!("window.__TRMP_VERSION__ = '{}';\n{}", current_ver, get_preload_script());
     let asset_root_clone = asset_root.clone();
+    let root_dir_proto = root_dir.clone();
 
     let proxy_ipc = proxy.clone();
     let root_dir_ipc = root_dir.clone();
 
     let webview_builder = WebViewBuilder::new()
         .with_transparent(true)
-        .with_background_color((10, 13, 20, 255))
+        .with_background_color((11, 13, 17, 255))
         // GÜVENLİK: DevTools yayın sürümünde AÇIK OLMAMALI. F12 ile açılan
         // DevTools konsolunda renderer'a açık olan tüm IPC'ler (ve dolayısıyla
         // hassas veriler) çağrılabilirdi.
@@ -99,14 +145,34 @@ fn main() {
             let path = request.uri().path();
             let clean_path = path.trim_start_matches('/');
             let decoded = url_decode(clean_path);
-            let file_rel = if decoded.is_empty() || decoded == "index.html" {
-                "index.html".to_string()
-            } else {
-                decoded
+            let file_rel = match sanitize_protocol_rel_path(&decoded) {
+                Some(p) => p,
+                None => {
+                    return wry::http::Response::builder()
+                        .status(403)
+                        .header("Content-Type", "text/plain")
+                        .body(std::borrow::Cow::Owned(b"403 Forbidden".to_vec()))
+                        .unwrap();
+                }
             };
 
-            let full_path = asset_root_clone.join(&file_rel);
-            let (mime, content) = if full_path.exists() {
+            let full_path = if file_rel.starts_with("backgrounds/") {
+                let p_root = root_dir_proto.join("assets").join(&file_rel);
+                if p_root.exists() {
+                    p_root
+                } else {
+                    let p_asset = asset_root_clone.join("assets").join(&file_rel);
+                    if p_asset.exists() {
+                        p_asset
+                    } else {
+                        asset_root_clone.join(&file_rel)
+                    }
+                }
+            } else {
+                asset_root_clone.join(&file_rel)
+            };
+
+            let (mime, content) = if full_path.exists() && full_path.is_file() {
                 let bytes = fs::read(&full_path).unwrap_or_default();
                 let m = get_mime_type(&file_rel);
                 (m, bytes)
@@ -167,21 +233,31 @@ fn main() {
 
     let webview_ref = Arc::new(_webview);
 
-    // Background Telemetry & Driver Stats tracker (accumulates genuine distance & driving status)
+    // Background Telemetry & Driver Stats tracker:
+    // - Uses ONE native Win32 snapshot every 4s (zero tasklist.exe child spawns).
+    // - Does zero disk I/O and zero WebView evals while idle (not driving).
     let proxy_stats = proxy.clone();
     thread::spawn(move || {
         let mut last_session_km: f64 = 0.0;
+        let mut was_driving = false;
         loop {
-            thread::sleep(std::time::Duration::from_secs(3));
-            let is_running = game::is_process_running("eurotrucks2.exe") || game::is_process_running("amtrucks.exe");
+            thread::sleep(std::time::Duration::from_secs(4));
+            let is_running = game::IS_GAME_RUNNING.load(Ordering::SeqCst)
+                || game::find_any_process_running(&["eurotrucks2.exe", "amtrucks.exe"]).is_some();
+
+            if !is_running && !was_driving {
+                continue;
+            }
+
             let mut stats = crate::types::load_driver_stats();
             let mut changed = false;
 
             if is_running {
-                stats.today_seconds += 3;
-                stats.week_seconds += 3;
-                stats.month_seconds += 3;
-                stats.total_seconds += 3;
+                was_driving = true;
+                stats.today_seconds += 4;
+                stats.week_seconds += 4;
+                stats.month_seconds += 4;
+                stats.total_seconds += 4;
                 changed = true;
                 if !stats.is_driving {
                     stats.is_driving = true;
@@ -203,7 +279,6 @@ fn main() {
                                     stats.total_distance_km += delta;
                                     changed = true;
                                 } else if cur_km < last_session_km {
-                                    // New driving session started or client restarted
                                     let delta = cur_km;
                                     last_session_km = cur_km;
                                     stats.session_distance_km = cur_km;
@@ -215,7 +290,8 @@ fn main() {
                         }
                     }
                 }
-            } else if stats.is_driving {
+            } else if was_driving || stats.is_driving {
+                was_driving = false;
                 stats.is_driving = false;
                 last_session_km = 0.0;
                 stats.session_distance_km = 0.0;
@@ -224,13 +300,60 @@ fn main() {
 
             if changed {
                 crate::types::save_driver_stats(&stats);
-                if let Ok(json_str) = serde_json::to_string(&stats) {
-                    let script = format!("if (window.__trmp_emit) window.__trmp_emit('driver-stats-updated', {});", json_str);
-                    let _ = proxy_stats.send_event(UserEvent::Eval(script));
+                if WINDOW_VISIBLE.load(Ordering::SeqCst) && !WINDOW_MINIMIZED.load(Ordering::SeqCst) {
+                    if let Ok(json_str) = serde_json::to_string(&stats) {
+                        let script = format!("if (window.__trmp_emit) window.__trmp_emit('driver-stats-updated', {});", json_str);
+                        let _ = proxy_stats.send_event(UserEvent::Eval(script));
+                    }
                 }
             }
         }
     });
+
+    // Background LiveDirectoryQuery (UDP 0x17/0x18) poller:
+    // Strictly pauses when window is hidden, minimized, or game is running (zero load in-game).
+    let proxy_dir = proxy.clone();
+    thread::spawn(move || {
+        // Short initial delay so WebView finishes DOMContentLoaded before first push
+        thread::sleep(std::time::Duration::from_millis(800));
+        let mut last_poll = std::time::Instant::now() - std::time::Duration::from_secs(10);
+        loop {
+            let visible = WINDOW_VISIBLE.load(Ordering::SeqCst);
+            let minimized = WINDOW_MINIMIZED.load(Ordering::SeqCst);
+            let in_game = game::IS_GAME_RUNNING.load(Ordering::SeqCst);
+
+            if !should_poll_live_directory(visible, minimized, in_game) {
+                thread::sleep(std::time::Duration::from_secs(1));
+                continue;
+            }
+
+            if last_poll.elapsed() >= std::time::Duration::from_secs(4) {
+                let cfg = config::load_config();
+                let snapshot = server::query_live_directory(&cfg.server_host, cfg.server_port);
+                last_poll = std::time::Instant::now();
+
+                // Re-check visibility after network wait before waking WebView
+                if should_poll_live_directory(
+                    WINDOW_VISIBLE.load(Ordering::SeqCst),
+                    WINDOW_MINIMIZED.load(Ordering::SeqCst),
+                    game::IS_GAME_RUNNING.load(Ordering::SeqCst),
+                ) {
+                    if let Ok(json_str) = serde_json::to_string(&snapshot) {
+                        let script = format!(
+                            "if (window.__trmp_emit) window.__trmp_emit('live-directory-updated', {});",
+                            json_str
+                        );
+                        let _ = proxy_dir.send_event(UserEvent::Eval(script));
+                    }
+                }
+            }
+
+            thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
+
+    WINDOW_VISIBLE.store(true, Ordering::SeqCst);
+    WINDOW_MINIMIZED.store(false, Ordering::SeqCst);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -243,6 +366,10 @@ fn main() {
                 let _ = window.drag_window();
             }
             Event::UserEvent(UserEvent::WindowMinimize) => {
+                WINDOW_MINIMIZED.store(true, Ordering::SeqCst);
+                let _ = webview_ref.evaluate_script(
+                    "if (window.__trmp_setSuspended) window.__trmp_setSuspended(true);",
+                );
                 window.set_minimized(true);
             }
             Event::UserEvent(UserEvent::WindowMaximize) => {
@@ -250,7 +377,24 @@ fn main() {
             }
             Event::UserEvent(UserEvent::WindowHideForGame) => {
                 EXIT_WHEN_GAME_ENDS.store(true, Ordering::SeqCst);
+                WINDOW_VISIBLE.store(false, Ordering::SeqCst);
+                GAME_SUSPENDED_MODE.store(true, Ordering::SeqCst);
+                let _ = webview_ref.evaluate_script(
+                    "if (window.__trmp_setSuspended) window.__trmp_setSuspended(true);",
+                );
+                #[cfg(windows)]
+                set_process_priority_below_normal(true);
                 window.set_visible(false);
+            }
+            Event::UserEvent(UserEvent::GameExitedRestore) => {
+                GAME_SUSPENDED_MODE.store(false, Ordering::SeqCst);
+                #[cfg(windows)]
+                set_process_priority_below_normal(false);
+                if WINDOW_VISIBLE.load(Ordering::SeqCst) && !WINDOW_MINIMIZED.load(Ordering::SeqCst) {
+                    let _ = webview_ref.evaluate_script(
+                        "if (window.__trmp_setSuspended) window.__trmp_setSuspended(false);",
+                    );
+                }
             }
             Event::UserEvent(UserEvent::WindowClose) => {
                 *control_flow = ControlFlow::Exit;
@@ -263,10 +407,47 @@ fn main() {
             }
             #[cfg(windows)]
             Event::WindowEvent {
-                event: WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Moved(_),
+                event: WindowEvent::Focused(focused),
                 ..
             } => {
-                strip_window_frame(window.hwnd() as *mut _, win_w, win_h);
+                let is_min = window.is_minimized();
+                let was_min = WINDOW_MINIMIZED.swap(is_min, Ordering::SeqCst);
+                let visible = WINDOW_VISIBLE.load(Ordering::SeqCst);
+                if visible && !is_min && (was_min || focused) && !GAME_SUSPENDED_MODE.load(Ordering::SeqCst) {
+                    set_process_priority_below_normal(false);
+                    if was_min {
+                        let _ = webview_ref.evaluate_script(
+                            "if (window.__trmp_setSuspended) window.__trmp_setSuspended(false);",
+                        );
+                    }
+                    strip_window_frame(window.hwnd() as *mut _, win_w, win_h);
+                } else if is_min && !was_min {
+                    let _ = webview_ref.evaluate_script(
+                        "if (window.__trmp_setSuspended) window.__trmp_setSuspended(true);",
+                    );
+                }
+            }
+            #[cfg(windows)]
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_) | WindowEvent::Moved(_),
+                ..
+            } => {
+                let is_min = window.is_minimized();
+                let was_min = WINDOW_MINIMIZED.swap(is_min, Ordering::SeqCst);
+                let visible = WINDOW_VISIBLE.load(Ordering::SeqCst);
+                if is_min && !was_min {
+                    let _ = webview_ref.evaluate_script(
+                        "if (window.__trmp_setSuspended) window.__trmp_setSuspended(true);",
+                    );
+                } else if !is_min && was_min && visible && !GAME_SUSPENDED_MODE.load(Ordering::SeqCst) {
+                    set_process_priority_below_normal(false);
+                    let _ = webview_ref.evaluate_script(
+                        "if (window.__trmp_setSuspended) window.__trmp_setSuspended(false);",
+                    );
+                }
+                if visible && !is_min {
+                    strip_window_frame(window.hwnd() as *mut _, win_w, win_h);
+                }
             }
             _ => {}
         }
@@ -593,6 +774,172 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let res = server::ping_server(host, port);
             resolve_ipc(&proxy, id, res);
         }
+        "get-live-directory" => {
+            let cfg = config::load_config();
+            let host = env.args.get("host").and_then(|v| v.as_str()).unwrap_or(&cfg.server_host);
+            let port = env.args.get("port").and_then(|v| v.as_u64()).map(|p| p as u16).unwrap_or(cfg.server_port);
+            let res = server::query_live_directory(host, port);
+            resolve_ipc(&proxy, id, res);
+        }
+        "check-telemetry" => {
+            let cfg = config::load_config();
+            let game_type = env.args.get("gameType").and_then(|v| v.as_str()).unwrap_or("ets2");
+            let game_root_str = if game_type == "ats" {
+                cfg.ats_path.clone().unwrap_or_default()
+            } else {
+                cfg.ets2_path.clone()
+            };
+            let game_root = PathBuf::from(&game_root_str);
+            let plugin_path = game_root.join("bin").join("win_x64").join("plugins").join("scs-telemetry.dll");
+            let mut installed = plugin_path.exists() && fs::metadata(&plugin_path).map(|m| m.len() > 0).unwrap_or(false);
+            let auto_repair = env.args.get("repair").and_then(|v| v.as_bool()).unwrap_or(true);
+            let mut repaired = false;
+            if !installed && auto_repair && game_root.exists() {
+                installed = game::ensure_telemetry_installed(&game_root, root_dir);
+                repaired = installed;
+            }
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "installed": installed,
+                "repaired": repaired,
+                "gameExists": game_root.exists(),
+                "pluginPath": plugin_path.to_string_lossy().to_string()
+            }));
+        }
+        "find-in-steam" => {
+            let detected = config::auto_detect_games();
+            let mut cfg = config::load_config();
+            let mut changed = false;
+            if let Some(ets2_root) = detected.get("detected").and_then(|d| d.get("ets2")).and_then(|g| g.get("gameRoot")).and_then(|v| v.as_str()) {
+                if !ets2_root.is_empty() && Path::new(ets2_root).exists() {
+                    cfg.ets2_path = ets2_root.to_string();
+                    let _ = game::ensure_telemetry_installed(Path::new(ets2_root), root_dir);
+                    changed = true;
+                }
+            }
+            if let Some(ats_root) = detected.get("detected").and_then(|d| d.get("ats")).and_then(|g| g.get("gameRoot")).and_then(|v| v.as_str()) {
+                if !ats_root.is_empty() && Path::new(ats_root).exists() {
+                    cfg.ats_path = Some(ats_root.to_string());
+                    let _ = game::ensure_telemetry_installed(Path::new(ats_root), root_dir);
+                    changed = true;
+                }
+            }
+            if changed {
+                config::save_config(&cfg);
+            }
+            resolve_ipc(&proxy, id, detected);
+        }
+        "save-launch-params" => {
+            let mut cfg = config::load_config();
+            if let Some(args) = env.args.get("launchArgs").or_else(|| env.args.get("params")).and_then(|v| v.as_str()) {
+                cfg.launch_args = args.trim().to_string();
+            }
+            if let Some(ats_args) = env.args.get("atsLaunchArgs").and_then(|v| v.as_str()) {
+                cfg.ats_launch_args = ats_args.trim().to_string();
+            }
+            config::save_config(&cfg);
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "launchArgs": cfg.launch_args,
+                "atsLaunchArgs": cfg.ats_launch_args
+            }));
+        }
+        "get-backgrounds" => {
+            let mut items: Vec<serde_json::Value> = Vec::new();
+            let bg_dir = root_dir.join("assets").join("backgrounds");
+            if let Ok(entries) = fs::read_dir(&bg_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                            let lower = name.to_lowercase();
+                            if lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png") || lower.ends_with(".webp") {
+                                items.push(serde_json::json!({
+                                    "name": name,
+                                    "url": format!("backgrounds/{}", name)
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+            items.sort_by(|a, b| {
+                a.get("name").and_then(|v| v.as_str()).unwrap_or("")
+                    .cmp(b.get("name").and_then(|v| v.as_str()).unwrap_or(""))
+            });
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "backgrounds": items
+            }));
+        }
+        "get-changelog" => {
+            let current_ver = updater::get_current_version(root_dir);
+            let local_md = root_dir.join("CHANGELOG.md");
+            let raw_md = if local_md.exists() {
+                fs::read_to_string(&local_md).ok()
+            } else {
+                None
+            };
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "version": current_ver,
+                "rawMarkdown": raw_md,
+                "entries": [
+                    {
+                        "version": "v0.3.13",
+                        "date": "2026-11-22",
+                        "badge": "YENİ",
+                        "titleTr": "TruckRoadMP v0.3.13 — Yeni Masaüstü Başlatıcı, Canlı Harita ve Oyun İçi Lobi",
+                        "titleEn": "TruckRoadMP v0.3.13 — Modern Desktop Launcher, Live Map & In-Game Lobby",
+                        "summaryTr": "Sıfır yük arka plan modu (Win32 yerel süreç kontrolü), 0x17/0x18 canlı harita dizini, 60 Hz roads.bin AI trafik ve yenilenen oyun içi lobi deneyimi.",
+                        "summaryEn": "Zero-load background mode (native Win32 process check), 0x17/0x18 live map directory, 60 Hz roads.bin AI traffic, and redesigned in-game lobby.",
+                        "highlightsTr": [
+                            "Sıfır yük oyun modu: ETS 2 çalışırken başlatıcı önceliği düşürülür, tüm polling ve animasyonlar duraklatılır.",
+                            "Canlı Harita (Canvas 2D): Çevrimiçi sürücü konumları, yön okları, yol olayları ve güvenli bölge (NCZ) etiketleri.",
+                            "Win32 yerel süreç kontrolü: tasklist.exe ve netstat.exe alt süreç çağrıları tamamen kaldırıldı.",
+                            "Sunucu-otoriter roads.bin AI trafik ve 130 km/s hız sınırı uyumu."
+                        ],
+                        "highlightsEn": [
+                            "Zero-load in-game mode: Launcher drops priority and suspends all polling & animations while ETS 2 runs.",
+                            "Live Map (Canvas 2D): Real-time driver positions, heading arrows, road events, and Safe Zone (NCZ) badges.",
+                            "Native Win32 process inspection: Eliminated all tasklist.exe and netstat.exe child process spawns.",
+                            "Server-authoritative roads.bin AI traffic and 130 km/h speed limit synchronization."
+                        ]
+                    },
+                    {
+                        "version": "v0.3.12",
+                        "date": "2026-11-14",
+                        "badge": "GÜVENLİK",
+                        "titleTr": "TruckRoadMP v0.3.12 — Ed25519 Oturum Bileti ve TOFU Hesap Eşitleme",
+                        "titleEn": "TruckRoadMP v0.3.12 — Ed25519 Session Tickets & TOFU Account Sync",
+                        "summaryTr": "Paylaşılan bellek (246 B) üzerinden anlık tek kullanımlık bilet yenileme ve PBKDF2-HMAC-SHA256 yerel kasa yükseltmesi.",
+                        "summaryEn": "On-demand single-use ticket refresh over 246 B SharedMem and PBKDF2-HMAC-SHA256 local vault hardening."
+                    }
+                ]
+            }));
+        }
+        "get-diagnostics" => {
+            let cfg = config::load_config();
+            let ver = updater::get_current_version(root_dir);
+            let ets2_ok = !cfg.ets2_path.is_empty() && Path::new(&cfg.ets2_path).join("bin").join("win_x64").join("eurotrucks2.exe").exists();
+            let ats_ok = cfg.ats_path.as_deref().map(|p| !p.is_empty() && Path::new(p).join("bin").join("win_x64").join("amtrucks.exe").exists()).unwrap_or(false);
+            let telemetry_ok = ets2_ok && Path::new(&cfg.ets2_path).join("bin").join("win_x64").join("plugins").join("scs-telemetry.dll").exists();
+            let appdata_dir = std::env::var("APPDATA")
+                .map(|a| PathBuf::from(a).join("truckroad-launcher"))
+                .unwrap_or_else(|_| root_dir.join("logs"));
+            resolve_ipc(&proxy, id, serde_json::json!({
+                "success": true,
+                "version": ver,
+                "rootDir": root_dir.to_string_lossy().to_string(),
+                "logsDir": appdata_dir.to_string_lossy().to_string(),
+                "ets2Linked": ets2_ok,
+                "atsLinked": ats_ok,
+                "telemetryInstalled": telemetry_ok,
+                "discordConnected": discord_rpc::is_discord_connected(),
+                "serverHost": cfg.server_host,
+                "serverPort": cfg.server_port
+            }));
+        }
         "check-server-running" => {
             let running = server::check_server_running();
             resolve_ipc(&proxy, id, serde_json::json!(running));
@@ -834,14 +1181,18 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             resolve_ipc(&proxy, id, serde_json::json!(null));
         }
         "open-logs-folder" => {
-            let logs_dir = root_dir.join("logs");
+            let logs_dir = if let Ok(appdata_var) = std::env::var("APPDATA") {
+                PathBuf::from(appdata_var).join("truckroad-launcher")
+            } else {
+                root_dir.join("logs")
+            };
             let _ = std::fs::create_dir_all(&logs_dir);
-            let log_file = logs_dir.join("truckroad_launcher.log");
+            let log_file = logs_dir.join("launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.12 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.13 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
-            resolve_ipc(&proxy, id, serde_json::json!(null));
+            resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "path": logs_dir.to_string_lossy().to_string() }));
         }
         "open-appdata-folder" => {
             let appdata = if let Ok(appdata_var) = std::env::var("APPDATA") {
@@ -1354,8 +1705,12 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                     && data.get("state").and_then(|v| v.as_str()) == Some("idle");
                 let s = format!("window.__trmp_ipc_emit('{}', {});", event, data);
                 let _ = proxy_event.send_event(UserEvent::Eval(s));
-                if is_game_idle && EXIT_WHEN_GAME_ENDS.swap(false, Ordering::SeqCst) {
-                    let _ = proxy_event.send_event(UserEvent::WindowClose);
+                if is_game_idle {
+                    if EXIT_WHEN_GAME_ENDS.swap(false, Ordering::SeqCst) {
+                        let _ = proxy_event.send_event(UserEvent::WindowClose);
+                    } else {
+                        let _ = proxy_event.send_event(UserEvent::GameExitedRestore);
+                    }
                 }
             };
 
@@ -1449,8 +1804,8 @@ fn get_preload_script() -> &'static str {
     (function() {
         if (typeof document !== 'undefined') {
             const setDark = () => {
-                if (document.documentElement) document.documentElement.style.backgroundColor = '#0a0d14';
-                if (document.body) document.body.style.backgroundColor = '#0a0d14';
+                if (document.documentElement) document.documentElement.style.backgroundColor = '#0B0D11';
+                if (document.body) document.body.style.backgroundColor = '#0B0D11';
             };
             setDark();
             window.addEventListener('DOMContentLoaded', setDark);
@@ -1481,6 +1836,7 @@ fn get_preload_script() -> &'static str {
                 try { cb(data); } catch(e) { console.error('[TRMP Event Error]', e); }
             }
         };
+        window.__trmp_emit = window.__trmp_ipc_emit;
 
         function invoke(cmd, args) {
             return new Promise((resolve, reject) => {
@@ -1507,10 +1863,18 @@ fn get_preload_script() -> &'static str {
             onGameStatusUpdate: (cb) => addEventListener('game-status-update', cb),
 
             pingServer: (host, port) => invoke('ping-server', { host, port }),
+            getLiveDirectory: (host, port) => invoke('get-live-directory', { host, port }),
+            onLiveDirectoryUpdate: (cb) => addEventListener('live-directory-updated', cb),
             startLocalServer: () => invoke('start-local-server'),
             checkServerRunning: () => invoke('check-server-running'),
 
             verifyFiles: () => invoke('verify-files'),
+            checkTelemetry: (opts) => invoke('check-telemetry', opts || {}),
+            findInSteam: () => invoke('find-in-steam'),
+            saveLaunchParams: (params) => invoke('save-launch-params', params || {}),
+            getBackgrounds: () => invoke('get-backgrounds'),
+            getChangelog: () => invoke('get-changelog'),
+            getDiagnostics: () => invoke('get-diagnostics'),
             getAppConfig: () => invoke('get-app-config'),
             saveAppConfig: (config) => invoke('save-app-config', config),
             autoDetectGamePath: () => invoke('auto-detect-game-path'),
@@ -1600,10 +1964,10 @@ fn get_preload_script() -> &'static str {
             let el = e.target;
             while (el && el !== document.body) {
                 const tag = el.tagName ? el.tagName.toLowerCase() : '';
-                if (tag === 'button' || tag === 'input' || tag === 'a' || tag === 'select' || (el.classList && (el.classList.contains('dropdown-menu') || el.classList.contains('hud-ctrl-btn') || el.classList.contains('cockpit-nav-tab')))) {
+                if (tag === 'button' || tag === 'input' || tag === 'a' || tag === 'select' || tag === 'textarea' || (el.classList && (el.classList.contains('dropdown-menu') || el.classList.contains('hud-ctrl-btn') || el.classList.contains('cockpit-nav-tab') || el.classList.contains('no-drag')))) {
                     return;
                 }
-                if (el.classList && el.classList.contains('cockpit-hud-bar')) {
+                if (el.classList && (el.classList.contains('trmp-titlebar') || el.classList.contains('titlebar-drag') || el.classList.contains('cockpit-hud-bar'))) {
                     window.ipc.postMessage(JSON.stringify({ cmd: 'window-drag' }));
                     return;
                 }
@@ -1612,4 +1976,37 @@ fn get_preload_script() -> &'static str {
         });
     })();
     "#
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_should_poll_live_directory_state_machine() {
+        // ONLY polls when visible == true, minimized == false, game_running == false
+        assert!(should_poll_live_directory(true, false, false));
+
+        // Any suspension condition (hidden, minimized, or game running) MUST halt polling
+        assert!(!should_poll_live_directory(false, false, false));
+        assert!(!should_poll_live_directory(true, true, false));
+        assert!(!should_poll_live_directory(true, false, true));
+        assert!(!should_poll_live_directory(false, true, false));
+        assert!(!should_poll_live_directory(false, false, true));
+        assert!(!should_poll_live_directory(true, true, true));
+        assert!(!should_poll_live_directory(false, true, true));
+    }
+
+    #[test]
+    fn test_custom_protocol_path_sanitization() {
+        assert_eq!(sanitize_protocol_rel_path(""), Some("index.html".to_string()));
+        assert_eq!(sanitize_protocol_rel_path("/index.html"), Some("index.html".to_string()));
+        assert_eq!(
+            sanitize_protocol_rel_path("backgrounds/ets2_sunset.jpg"),
+            Some("backgrounds/ets2_sunset.jpg".to_string())
+        );
+        assert_eq!(sanitize_protocol_rel_path("../secret.txt"), None);
+        assert_eq!(sanitize_protocol_rel_path("backgrounds/../../Windows/win.ini"), None);
+        assert_eq!(sanitize_protocol_rel_path("C:\\Windows\\win.ini"), None);
+    }
 }
