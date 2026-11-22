@@ -1,92 +1,135 @@
-# TruckRoadMP — Sabah Raporu (`v0.3.12` — Gerçek ETS2 3B Modeller, Sıfır Kaymalı Aktif Kamera & Gerçek Yol AI)
+# TruckRoadMP v0.3.13 — Sabah Raporu (UI Overhaul, CPU/RAM Optimizasyonu & DX11 Tam Ekran Lobi)
 
-> **Tarih:** 22 Kasım 2026 · **Sürüm:** **`v0.3.12`** · **Dal:** `master`
-> **Oyun Sürümü Doğrulaması:** `eurotrucks2.exe` **`1.62.3.3s`** & `amtrucks.exe` **`1.62.2.2s`** — tüm imza taramaları her iki binary'de de `%100` tekil (`count == 1`, sabit adres YOK).
+**Tarih:** 22 Kasım 2026  
+**Sürüm:** `v0.3.13` (Temel: `v0.3.12` @ `42ed998`, Dal: `master`)  
+**Durum:** Tüm testler 100% yeşil, masaüstü kurulum güncel, Windows & Linux musl derlemeleri hazır, GitHub Release yayınlandı.
 
 ---
 
-## 0. Sabah 3 Adımlık Hızlı Sürüş + VDS Güncelleme Listesi
+## 1. Özet
 
-### Adım 1 — VDS (HidenCloud) Güncellemesi
-Ortamda `TRMP_SFTP_PASSWORD` olmadığı için VDS'e dokunulmadı; güncel statik Linux musl `v0.3.12` sunucu ikilileri ve veri dosyaları `server-deploy-vds/` içine hazır bırakıldı.
+`v0.3.13` sürümü ile TruckRoadMP masaüstü başlatıcısı, oyun içi DX11 arayüzü ve sunucu protokolü dört paralel hat halinde tamamen yenilendi ve uçtan uca doğrulandı:
 
-**HidenCloud'a yüklenecek tam dosya listesi (`server-deploy-vds/` içinden):**
-1. **`server-deploy-vds\truckroad-server-arm64`** (`863.816` B — ARM64 statik musl ELF; x64 sunucuysa `truckroad-server-x64` `1.032.672` B)
-2. **`server-deploy-vds\ncz_zones.txt`** (`81.698` B — NCZ bölge tablosu)
-3. **`server-deploy-vds\roads.bin`** (`1.799.884` B — 112.492 gerçek ETS2 yol segmenti)
+- **HAT 1 (Sunucu & Paylaşılan Protokol — `e4b36c3`):** Mevcut tek UDP portu (`24699`) üzerinde yeni `LiveDirectoryQuery (0x17)` / `LiveDirectoryResponse (0x18)` canlı harita ve sunucu durum protokolü eklendi (ek HTTP portu açılmadı).
+- **HAT 2 (Masaüstü Launcher UI & CPU/RAM Optimizasyonu — `bfbffa4`):** Eski başlatıcıdaki 9 CPU/RAM kök nedeni tespit edilip giderildi; başlatıcı özgün **koyu karbon + amber-turuncu** TruckRoadMP kimliğiyle sıfırdan tasarlandı ve boşta **%0,026** sistem CPU tüketimine indirildi.
+- **HAT 3 (Oyun İçi DX11 ImGui Tam Ekran Lobi — `51ae05f`):** ETS 2 başlangıcında açılan tam ekran **Karşılama** ve **Bir Sunucu Seç** ekranları (`stb_image.h` arka plan yükleyici + Türkçe Segoe UI TTF fontlar + `%100` `UiOwnsMouse()` fare kilidi) eklendi.
+- **HAT 4 (Doğrulama, Ölçüm, Paketleme & Yayın):** `227/227` Rust testi, `18/18` C++ test paketi, `tools/sync_test.py` uçtan uca senkron testi, canlı idle CPU/RAM ölçümü, Windows + Linux statik musl (`arm64` / `x64`) derlemeleri, ZIP paket doğrulamaları ve GitHub Release (`TruckRoadMP-Updates` + `TruckRoadMP`) tamamlandı.
 
-Tek satırlık otomatik SFTP yükleme komutu (istersen panelden bu 3 dosyayı sürükle-bırak da yapabilirsin):
-```powershell
-$env:TRMP_SFTP_PASSWORD='BURAYA_SFTP_SIFRENI_YAZ'; python tools\deploy_remote.py --skip-env
+---
+
+## 2. HAT 1 — Tek UDP Portu (`24699`) Canlı Harita & Sunucu Durumu (`0x17` / `0x18`)
+
+- **Protokol Sözleşmesi (`shared/src/packet.rs`):**
+  - `PacketType::LiveDirectoryQuery = 0x17` (`17 bayt`, derleme zamanı boyut doğrulaması `== 17`): `[MAGIC LE (0x504D5254)][0x17][sequence: u32][timestamp_ms: u64]`.
+  - `PacketType::LiveDirectoryResponse = 0x18`: 5 bayt TRMP başlığı + kompakt UTF-8 JSON (`<= 12.000 bayt` UDP üst sınırı; çok oyunculu durumda `players` dizisi geçerli JSON korunarak zarif biçimde kırpılır, `players_online` gerçek toplamı korur).
+  - JSON alanları: `name`, `version ("v0.3.13")`, `players_online`, `max_players (128)`, `ai_traffic`, `speed_limit_kph (130)`, `game_time_minutes`, `weather` (`clear`/`cloudy`/`rain`/`storm`), `weather_id`, `rain`, `players[]` (`id`, `name`, `x`, `z`, `yaw`, `speed`, `ncz`) ve `events[]` (`id`, `kind`, `x`, `z`, `ttl`).
+- **Güvenlik & Rate-Limit (`server/src/main.rs`, `server/src/rate_limiter.rs`):**
+  - `allow_unauthenticated_packet` yalnızca tam 17 baytlık `0x17` paketini kabul eder; kısa/bozuk paketler reddedilir.
+  - UDP amplifikasyon saldırılarına karşı IP başına saniyede `4` istek (`check_directory_query`) hız sınırı uygulanır.
+- **Korunan Sistemler:** TOFU hesap doğrulama, Ed25519 oturum bileti, `WorldStateQuery (0x0F)`, `Ping (0x03)`, `roads.bin` gerçek yol AI trafiği, `/fix`, `/roadevent`, `/storm` ve `130 km/s` hız sınırı eksiksiz korundu.
+
+---
+
+## 3. HAT 2 — Modern Masaüstü Launcher & 9 CPU/RAM Kök Nedeni + Düzeltmeleri
+
+### 3.1 Tespit Edilen 9 Kök Neden ve Kalıcı Çözümleri
+
+| # | Kök Neden | Dosya(lar) | Uygulanan Kalıcı Düzeltme |
+|---|-----------|-----------|---------------------------|
+| 1 | Dakikada ~40–60 kez `tasklist.exe` alt süreci başlatılması | `launcher-rust/src/game.rs`, `launcher.rs` | Native Win32 `CreateToolhelp32Snapshot` + `Process32FirstW`/`Process32NextW` FFI (`find_any_process_with_pid`) ve `OpenProcess(SYNCHRONIZE)` / `WaitForSingleObject(0)` çekirdek tanıtıcı takibi (**sıfır alt süreç**). |
+| 2 | `netstat.exe -ano` alt süreç çağrısı | `launcher-rust/src/server.rs` | `truckroad-server.exe` kontrolü doğrudan native Win32 süreç anlık görüntüsüne taşındı. |
+| 3 | Varsayılan açık tam ekran 60 FPS kar parçacığı Canvas döngüsü | `src/js/seasonal.js` | Sürekli `requestAnimationFrame` kar döngüsü kaldırıldı (sıfır yüklü stub). |
+| 4 | 11 adet tam yüzey `backdrop-filter: blur(8-14px)` + 3 sonsuz `@keyframes` animasyonu | `src/styles/main.css`, `components.css` | Tüm ağır blur katmanları ve sonsuz boşta animasyonlar temizlendi; `html.trmp-suspended *` animasyon/geçiş kesicisi eklendi. |
+| 5 | Pencere gizliyken bile koşan sınırsız `setInterval(updateServerPings, 4000)` | `src/js/servers.js` | Sorgulama tek bir Rust `LiveDirectoryQuery` iş parçacığına taşındı ve `should_poll_live_directory(visible, minimized, game_running)` durum makinesine bağlandı. |
+| 6 | Oyun açıkken (`hideForGame`) / simge durumundayken durmayan arka plan yükü | `launcher-rust/src/launcher.rs`, `src/js/app.js` | **Sıfır-Yük (Zero-Load) Modu:** `WINDOW_VISIBLE`/`WINDOW_MINIMIZED`/`GAME_SUSPENDED_MODE` bayrakları, `window.__trmp_setSuspended(true)` (tüm zamanlayıcı, rAF, WebAudio ve Canvas 2D harita durdurma) + Win32 `SetPriorityClass(BELOW_NORMAL_CLASS)`; oyun içi SharedMem `TRMP_FLAG_REFRESH_REQUESTED` yalnızca oyun çalışırken `400ms` aralıkla denetlenir. |
+| 7 | 4 saniyede bir disk `load_config()` + 10 pipe taraması + gereksiz `SET_ACTIVITY` | `launcher-rust/src/discord_rpc.rs` | Discord yokken 10–30 sn geri çekilme (backoff) ve değişiklik-tabanlı güncelleme (en fazla 60 sn kalp atışı). |
+| 8 | Boşta istatistik disk I/O + başlangıçta `AudioContext` oluşturma | `launcher-rust/src/launcher.rs`, `src/js/audio.js` | Boşta/gizliyken disk okuması ve WebView eval atlanır; `AudioContext` ilk tıklamada tembel başlatılır ve Zero-Load modunda askıya alınır. |
+| 9 | `tao` olay döngüsü ve gizliyken çerçeve yenileme | `launcher-rust/src/launcher.rs` | Kesin `ControlFlow::Wait`; gizli/küçültülmüş durumda gereksiz `strip_window_frame` çağrıları atlanır. |
+
+### 3.2 Canlı Idle CPU & RAM Smoke Ölçümü (`TruckRoadLauncher.exe` Release)
+
+Ölçüm yöntemi: Taze derlenen `D:\TruckRoadMP\TruckRoadLauncher.exe` başlatıldı, açılış/splash sonrası **6 saniye** bekleme ile kararlı hale getirildi, ardından **10,005 saniye** boyunca hem `TruckRoadLauncher.exe` hem de oluşturduğu **6 adet `msedgewebview2.exe`** alt süreci birlikte ölçüldü (`6` mantıksal çekirdek):
+
+| Süreç Grubu | Başlangıç CPU (sn) | Bitiş CPU (sn) | Delta CPU (sn) | Sistem CPU (%) | 1-Çekirdek Eşdeğeri (%) | RAM (Working Set) |
+|-------------|--------------------|----------------|----------------|----------------|-------------------------|-------------------|
+| `TruckRoadLauncher.exe` (Rust) | `0.1250` | `0.1406` | `0.0156` | **`0.026%`** | `0.156%` | `28.05 MB` |
+| `msedgewebview2.exe` (×6 alt süreç) | `2.6094` | `2.6094` | `0.0000` | **`0.000%`** | `0.000%` | `394.77 MB` |
+| **TOPLAM (Birleşik)** | **`2.7344`** | **`2.7500`** | **`0.0156`** | **`0.026%`** | **`0.156%`** | **`422.83 MB`** |
+
+- **Sonuç:** Birleşik boşta CPU **`0.026%`** — `< %1.0` hedefinin yaklaşık 38 kat altında! WebView2 boşta **`0.000%`** CPU tüketti.
+- **`hideForGame` Sıfır-Yük Doğrulaması:** `tests::test_should_poll_live_directory_state_machine` (gizli, küçültülmüş veya oyun çalışırken Rust poller'ın kesin `false` döndürdüğünü doğrular) ve `game::tests::test_native_is_process_running_zero_tasklist_spawn` (sıfır `tasklist.exe` süreci) birim testleri geçti.
+
+### 3.3 Modern Launcher Görünümleri
+
+- **Özgün Tasarım Sistemi:** Koyu karbon (`#0B0D11` / `#12161E` / `#1A202C`), sıcak amber-turuncu (`#F59E0B → #EA580C`), özgün TruckRoadMP SVG amblemi, varsayılan **Türkçe (`TR`)** + canlı **`TR`/`EN`** dil değiştirici, %100 çevrimdışı paketli UI (`src/` ve `launcher-gui/src/` senkron).
+- **6 Görünüm:** Açılış (Splash) ekranı, Ana Çerçeve + alt *Yenilikler* bandı, 2 aşamalı Oyunlar seçicisi/vitrini (ETS 2 & ATS), Haberler, Dirty-Flag Canvas 2D Canlı Harita (`src/js/live_map.js`), Ayarlar & Destek. Tüm TOFU/Steam/Vault/Auto-Updater pencereleri eksiksiz korundu.
+
+---
+
+## 4. HAT 3 — Oyun İçi DX11 ImGui Tam Ekran Karşılama & Sunucu Seçim Lobisi
+
+- **Görsel & Font Altyapısı (`client/third_party/stb_image.h`, `client/src/lobby_ui.cpp`, `client/src/gui.cpp`):**
+  - Kamu malı `stb_image.h` (v2.34) ile `assets/backgrounds/` (`ets2_sunset.jpg`, `ets2_convoy_night.jpg`, `ats_highway_dusk.jpg`) DX11 `ID3D11ShaderResourceView` dokularına yüklenir; dosya bulunamazsa 3 prosedürel koyu-amber tema devreye girer.
+  - 4 katmanlı Segoe UI Regular + Bold TTF fontları (`0x0020..0x017F` tam Türkçe `ğ, ş, ı, İ, ö, ü, ç` desteği).
+- **Tam Ekran Ekranlar:**
+  - **Karşılama Ekranı:** TruckRoadMP amblemi, sürücü selamlama, Steam hesap kartı, seçili sunucu kartı, **ETS 2'ye Geç** / **Sunucu Seç**, **Arka Planı Değiştir** (`%APPDATA%\truckroad-launcher\lobby_prefs.json` kalıcı kayıt) ve **Oyundan Çık** onay penceresi (`WM_CLOSE`).
+  - **Bir Sunucu Seç Ekranı:** Canlı `0x17/0x18` sorgulu `TruckRoad Europe 1`, pasif `Konvoy & Etkinlik` kartı ve `TRMP_DEV_MODE=1` / `TRMP_LOCAL_SERVER=1` ile açılan `Yerel Test` kartı.
+- **Girdi & Güvenlik Kuralları (`client/src/hook.cpp`):**
+  - `UiOwnsMouse()` lobi açıkken (`!in_game`) fareyi %100 kilitler, `Dismissed` anında eksiksiz serbest bırakır.
+  - Sürüş başladığında (`in_game == true`) lobi otomatik kapanır, arka plan UDP sorgusu durur (0 CPU/UDP). Ana menüde sol üst `Lobi / Sunucu Değiştir [F9]` düğmesi (`Ctrl+F9` teleport kısayolunu bozmadan) lobiyi yeniden açar.
+
+---
+
+## 5. HAT 4 — Tam Test Matrisi, Derlemeler ve Paket Doğrulaması
+
+### 5.1 Test Matrisi (%100 Yeşil)
+
+| Test Paketi | Sonuç | Detay |
+|-------------|-------|-------|
+| **Rust Workspace (`cargo test --workspace`)** | **227 / 227 GEÇTİ (0 hata)** | `truckroad-core`: 62, `truckroad-server`: 110, `truckroad-shared` birim: 23, `ticket_crypto`: 16, `packet_type_dispatch`: 9, `adversarial_md5`: 5, `adversarial_chat_spoof`: 2 |
+| **C++ Yeni Lobi Testi (`tools/test_lobby_ui.cpp`)** | **6 / 6 paket GEÇTİ** | Durum makinesi, `UiOwnsMouse`, arka plan kalıcılığı, `0x17/0x18` JSON ayrıştırıcı, Türkçe glif kapsama, sunucu kartı tıklanabilirliği |
+| **C++ Mevcut 17 Test Paketi (`tools/test_*.cpp`)** | **17 / 17 paket GEÇTİ (0 hata)** | `test_actor_probe` (97), `test_camera_probe` (88), `test_cheat_bridge` (49), `test_cheat_invoke` (64), `test_dlc_fallback` (70), `test_engine_patterns` (6/6 RVA), `test_env_sync` (283), `test_interp_ghost` (28), `test_interpolation_and_payload_guard`, `test_map_projection`, `test_native_ai` (202), `test_ncz_ghost_ux` (56), `test_session_auth` (37), `test_sii_sanitize` (23), `test_vehicle_appearance` (155), `test_vehicle_render` (16), `test_world_events` (971) |
+| **Uçtan Uca Senkron (`python tools\sync_test.py`)** | **BAŞARILI** | V4 el sıkışma, zorunlu oturum tokeni, 130 km/s hız kırpma, `0x12` `krone-bdouble` byte-for-byte truck (2113 B) + B-double trailer (1662 B), ışık/silecek/direksiyon senkronu, `0x0D` Real-Road AI (`112.492` yol segmenti, `max_road_dist=3.50m`) |
+
+### 5.2 Üretilen Release Derlemeleri ve Paketler
+
+| Dosya | Platform / Tür | Boyut | Doğrulama / SHA256 |
+|-------|----------------|-------|--------------------|
+| `TruckRoadLauncher.exe` | Windows x64 (Rust Release) | `5.265.920 B` (5,02 MB) | Boşta `0.026%` CPU doğrulandı |
+| `bin/truckroad.dll` (+ `dinput8.dll`) | Windows x64 (C++ DX11 Release) | `6.025.942 B` (5,75 MB) | 0 hata, 0 uyarı |
+| `bin/truckroad-auth.exe` | Windows x64 (Rust Release) | `500.224 B` | `v0.3.13` doğrulandı |
+| `bin/truckroad-server.exe` | Windows x64 (Rust Release) | `903.168 B` | `sync_test.py` yeşil |
+| `bin/gamehelper.exe` | Windows x64 (Statik C++) | `2.947.478 B` | Bağımlılıksız statik |
+| `server-deploy-vds/truckroad-server-arm64` | Linux ARM64 statik musl ELF (`0xB7`) | `883.128 B` (0,84 MB) | `E7843ECE0AE1106D48C99B687598FF5002B75B52E250B9E2804CCDF3AFBC134A` |
+| `server-deploy-vds/truckroad-server-x64` (+ `truckroad-server-linux`) | Linux x86_64 statik musl ELF (`0x3E`) | `1.056.128 B` (1,01 MB) | `E71934EED23704F96752A6F28B85E3E086B657ACE3FF821C2C7FF7019DE9C8E9` |
+| `TruckRoadMP-Client-v0.3.13.zip` | Tam İstemci Paketi (90 dosya) | `27.740.653 B` (26,46 MB) | `DA90A7BDBFDD699519AB9271D06B3707AE30AA9C412CD80227379B3D7A071083` |
+| `TruckRoadMP-Patch-v0.3.13.zip` | Otomatik Güncelleyici Yaması (81 dosya) | `26.711.512 B` (25,47 MB) | `39DFABCAFCAFB7E4B3FA83BFEFF0938719051AF255CC2B2B0DD454C53FB3AB4F` |
+
+- Her iki ZIP paketi ve `C:\Users\demir\Desktop\TruckRoadMP` kurulumu `tools/verify_zips.ps1` ile doğrulandı: `assets/backgrounds/{ets2_sunset,ets2_convoy_night,ats_highway_dusk}.jpg`, `src/js/live_map.js`, `src/index.html`, `src/styles/*.css`, `TruckRoadLauncher.exe`, `bin/truckroad.dll` eksiksiz mevcut; sıfır `UI_Refs` veya gizli anahtar dosyası.
+
+### 5.3 GitHub Release Bağlantıları
+
+- **Güncelleme Deposu (`TruckRoadMP-Updates`):** https://github.com/YagoRias/TruckRoadMP-Updates/releases/tag/v0.3.13
+- **Ana Depo (`TruckRoadMP`):** https://github.com/YagoRias/TruckRoadMP/releases/tag/v0.3.13
+
+---
+
+## 6. VDS Sunucu Güncelleme Talimatı (İsteğe Bağlı Manuel Yükleme)
+
+VDS güvenliği gereği bu oturumda otomatik SFTP yapılmadı. Statik Linux musl ELF dosyaları ve veri dosyaları (`ncz_zones.txt`: `81.698 B`, `roads.bin`: `1.799.884 B`) `server-deploy-vds/` altında hazırdır.
+
+Sunucu mimarisine göre (`uname -m`: `aarch64` için `truckroad-server-arm64`, `x86_64` için `truckroad-server-x64`) VDS'ye yüklemek için:
+
+```bash
+# Örnek (x86_64 VDS için; ARM64 VDS'de truckroad-server-arm64 kullanın):
+scp D:\TruckRoadMP\server-deploy-vds\truckroad-server-x64 <USER>@<VDS_HOST>:/opt/truckroad/truckroad-server.new
+ssh <USER>@<VDS_HOST> "
+  chmod +x /opt/truckroad/truckroad-server.new &&
+  sudo systemctl stop truckroad-server &&
+  mv /opt/truckroad/truckroad-server.new /opt/truckroad/truckroad-server &&
+  sudo systemctl start truckroad-server &&
+  sudo systemctl status truckroad-server --no-pager
+"
 ```
-*(Güncel `deploy_remote.py` artık `roads.bin` dosyasını da otomatik yükler ve servisi yeniden başlatır.)*
 
-### Adım 2 — Masaüstü `TruckRoadMP` ile Oyunu Başlat
-Yerel `D:\TruckRoadMP\bin\` ve `C:\Users\demir\Desktop\TruckRoadMP\` kurulumları `v0.3.12` ile **zaten güncellendi** (`TruckRoadLauncher.exe`, `truckroad.dll`, `dinput8.dll`, `gamehelper.exe`, `roads.bin`, `ncz_zones.txt`).
-- `Desktop\TruckRoadMP\TruckRoadLauncher.exe` üzerinden ETS 2'yi başlat ve sürüş dünyasına gir.
-- Hem uzak oyuncular hem AI trafik **varsayılan AÇIK** olarak gerçek ETS 2 3B araçlarıyla doğar; hiçbir koşulda 2B/ImGui kırmızı kutu veya siyah poligon patlaması çizilmez.
-
-### Adım 3 — 2 Dakikalık Canlı Doğrulama
-1. **Dış kamera testi (Cam 2 + fareyle 360° çevir):** Uzak oyuncu isim etiketi (`[TRMP] İSİM | 74 m`) ve yol olayı işaretleri gerçek Prism3D aktif kamera matrisiyle (`camera_probe.hpp`) 1 mm kaymadan tam tırın üstünde kilitli kalmalı; ekranı kaplayan siyah çizgi/kutu sıfır olmalı.
-2. **Gerçek 3B tır + modifiye/dorse:** Dünyaya girer girmez `cheat export_truck` & `cheat export_trailer` (dorse takılıysa) otomatik tetiklenir (`Documents\Euro Truck Simulator 2\exported_truck.sii`); ilk saniyede henüz dosya yoksa 55 blokluk vanilya `scania.s_2016` doğup `0x12` gelince sıcak geçiş yapar.
-3. **Gerçek yol 3B AI trafik:** `roads.bin` üzerinde şeridinde akan gerçek ETS 2 3B AI araçlarını (far/fren/sinyal + 60 Hz Hermite/SLERP) gör; sohbetten canlı kontrol komutları:
-   - `/nativespawn status` · `/nativespawn on|off`
-   - `/nativeai status` · `/nativeai on|off`
-   - `/fix` (anında tamir)
-
----
-
-## 1. `v0.3.12` — 4 Hat Özeti & Bulunan Kritik Kök Nedenler
-
-### [HAT 1] Motor-Native 3B Tır, Modifiye, Konum/Rotasyon Denetimi & Kutu Çizimini Öldürme — ✅ `[DONE]` (`f12acc3`)
-- **Binary Koordinat / Quaternion / Roll / Y-Ofset Kanıtı (`eurotrucks2.exe` `1.62.3.3s`):**
-  - `quat_t` bellek düzeni **`{w, x, y, z}`** (`0x142573450`, sağ-el Hamilton `0x1413D0570`) ve **Y yükseklik ofseti = `0.0`** (`vt+0xF8 get_placement` ↔ `vt+0x110 set_placement` 1:1) doğrulandı.
-  - **Roll işareti hatası bulundu & düzeltildi (`actor_probe.hpp`, `interp_math.hpp`):** `quat_to_euler` (`0x1413CF580`) & `quat_to_mat4` (`0x140167720`) disassembly'si Prism3D'de `roll = atan2(M[1][0], M[1][1])` olduğunu kanıtladı; `euler_deg_to_quat` içindeki ters `-roll_deg` işareti `+roll_deg` olarak düzeltildi (virajlarda ters yatma bitti) + `NaN`/`Inf` ve dorse mesafe koruması eklendi.
-- **`/home` VFS & Export Zamanlaması Kök Neden Düzeltmeleri (`vehicle_customization.cpp`):**
-  - **Kök neden #1:** `get_game_home_dir()` daha önce `...\home\` alt klasörünü aradığı için boş dönüyor ve `0x12` export/staging boru hattını sessizce kırıyordu. ETS2/ATS Prism3D `/home/`'u doğrudan `Documents\Euro Truck Simulator 2` (veya `American Truck Simulator`) dizinine bağlar — düzeltildi.
-  - **Kök neden #2:** `request_export()` ana menüde ateşlenip 120 sn kilitleniyordu; artık `NativeActorRuntime::is_world_ready()` ile kapılandı, dünyaya girer girmez `export_truck` + `export_trailer` anında çalışır.
-  - **Anında 3B Vanilya Yedek + Hot-Swap:** `/home/exported_truck.sii` henüz oluşmadan önce gerçek `def.scs`'te 55/55 yolu doğrulanmış sıfır-DLC vanilya `scania.s_2016` (`/home/truckroad_fallback_truck.sii`) doğar, `0x12` gelince sıcak geçiş yapar.
-- **Çapraz-Derleyici SEH & Sahne Yaşam Döngüsü Koruması (`native_actor_runtime.cpp`):**
-  - MinGW-w64 x64 için `AddVectoredExceptionHandler(1)` + thread-local `_setjmp`/`longjmp` (MSVC için `__try`/`__except`) ile **her** Prism3D motor çağrısı sarıldı; `(g_world, scene_t, phys_scene)` işaretçi değişimi algılaması, feribot/tren proaktif despawn, `IsUnitAlive` ve `[+0xC68] >= 6` + şasi `[+0x30]` kontrolleri eklendi.
-- **Kutu Çizimi Kalıcı Olarak Öldürüldü (`vehicle_manager.cpp`):** `render_vehicles` ve `draw_vehicle` hem uzak oyuncular hem AI için kalıcı no-op yapıldı (sıfır ImGui 3B kutu/poligon; isim etiketi + HUD + GPS harita ikonu %100 korundu).
-
-### [HAT 2] Gerçek Prism3D Aktif Kamera Matrisi (0 Kayma) — ✅ `[DONE]` (`55bedad`, `9408a72`)
-- **6/6 Tekil (`count == 1`) Dinamik İmza Taraması (`client/include/camera_probe.hpp` — ETS2 & ATS):**
-  - `[g_world] + 0x960` → `camera_manager_u*` → override yığını (`+0x70`/`+0x68`, foto modu/ara sahne) veya aktif kamera modu (`+0x10` indeks, `+0x38`/`+0x40` dizi — Cam 0..8 tamamı!) → `core_camera_u*`.
-  - `+0x40 position_t` (`512.0f` grid), `+0x50 quat_t {w,x,y,z}`, `+0x60` 4x4 projeksiyon matrisi.
-  - 64-bit kamera-göreli çıkarma `(world - cam_pos)` ile büyük harita koordinatlarında 0 titreme.
-- **Entegrasyon (`vehicle_render_math.hpp`, `gui.cpp`, `world_events.cpp`):**
-  - Uzak oyuncu isim etiketleri (`[TRMP] İSİM | XX m`), radar yön oku ve DX11 3B yol olayı işaretleri (koni/bariyer) gerçek aktif kamera matrisi + sıkı near-plane (`z_cam > 0.5f`) + 3B segment / 2B Sutherland-Hodgman viewport kırpmasıyla projekte edilir.
-
-### [HAT 3] Gerçek Yollarda Giden 3B Senkronlu AI Trafik (`roads.bin` + Native 3B) — ✅ `[DONE]` (`5d69973`, `d202036`)
-- **Sunucu Gerçek Yol Grafiği (`server/src/roads.rs`, `server/src/world.rs`, `tools/deploy_remote.py`):**
-  - `bin/roads.bin` (`112.492` gerçek ETS2 yol segmenti) sunucuda yüklenir (dosya yoksa mevcut koridor sistemine güvenli fallback).
-  - `+3.5 m` sağ şerit ofseti, gerçek eğrilik/viraj açısı (`yaw`), yol yüksekliği (`Y`), pürüzsüz kavşak/segment geçişleri (`<=2 m` & `<=35 m` prefab köprüsü), 48 m / 20 m takip mesafesi + fren lambası (`0x02`) ve `>15` oyuncu kalabalık sönümleme kuralı korundu.
-- **İstemci Motor-Native 3B AI Havuzu (`native_ai_templates.hpp`, `native_actor_runtime.cpp`, `vehicle_manager.cpp`, `gui.cpp`):**
-  - Binary doğrulamalı 4 sıfır-DLC vanilya araç şablonu (`renault.premium`, `scania.r`, `man.tgx`, `iveco.hiway` — `112/112 .sii` `def.scs`'te, `136/136 .pmd/.pmc` `base_vehicle.scs`/`base.scs`'te doğrulandı; ATS'te güvenli fallback).
-  - En yakın **16** (20'ye kadar ayarlanabilir) native 3B AI havuzu, kare başı max 2 spawn FPS koruması, 60 Hz Kübik Hermite + SLERP + yol eğimi pitch + 250 ms sınırlı DR, tekerlek dönüşü + ışıklar + Ghost/NCZ/SAT + SEH koruması + sızıntısız AOI despawn.
-  - Canlı kontrol: **`/nativeai on|off|status`** (varsayılan **AÇIK**, `%APPDATA%\truckroad-launcher\native_ai.cfg`).
-
-### [HAT 4] Doğrulama, Paketleme & `v0.3.12` Yayını — ✅ `[DONE]`
-
-| Test / Doğrulama Paketi | Sonuç | Kapsam |
-|---|---|---|
-| `cargo test --workspace` | ✅ **214/214 geçti, 0 hata** | `truckroad-core` (57), `truckroad-server` (106 + 2 canlı UDP, 9 yeni `roads.bin` AI testi), `truckroad-shared` (20 + 29 entegrasyon) |
-| `test_camera_probe` | ✅ **88/88** | ETS2 `1.62.3.3s` 6/6 + ATS `1.62.2.2s` 6/6, Cam 2 360° 74 m kilit, `z_cam > 0.5f` + segment/poligon kırpma |
-| `test_actor_probe` | ✅ **97/97** | **35/35** ETS2 + **35/35** ATS + `quat_to_euler` roll işareti round-trip + NaN koruması |
-| `test_native_ai` | ✅ **202/202** | 112/112 `.sii` (`def.scs`) + 136/136 `.pmd/.pmc` (`base_vehicle.scs`), havuz + `/nativeai` + 60 Hz Hermite/SLERP |
-| `test_dlc_fallback` | ✅ **70/70** | 4 katmanlı DLC yedekleme + 55/55 vanilya `scania.s_2016` fallback yolu gerçek `def.scs`'te doğrulandı |
-| `test_world_events` | ✅ **971/971** | 2B fırtına, ikili hava, silecek, 3B yol olayları |
-| `test_env_sync` | ✅ **283/283** | `+24s` saat sıçrama koruması, `ClockDriftController`, ikili hava |
-| `test_vehicle_appearance` | ✅ **155/155** | Aksesuar & stand-in çözümleme |
-| `test_cheat_invoke` / `test_cheat_bridge` | ✅ **64/64** / **49/49** | `/fix` (`cheat repair`) + konsol dispatcher (ETS2 & ATS) |
-| `test_ncz_ghost_ux` / `test_interp_ghost` | ✅ **56/56** / **28/28** | 10 sn Ghost Mode, SAT 2B, NCZ, Hermite/SLERP |
-| `test_session_auth` / `test_sii_sanitize` | ✅ **37/37** / **23/23** | 246 B SharedMem erken çıkış + çok bloklu SII güvenlik filtresi |
-| `test_vehicle_render` / `test_map_projection` | ✅ **16/16** / **PASS** | Render matematiği + GPS harita projeksiyonu |
-| `python tools\sync_test.py` | ✅ **BAŞARILI** | `TRMP_REQUIRE_SESSION_TOKEN=1` + `0x12` truck/trailer/`slave_trailer` byte-for-byte relay + `roads.bin` 112.492 segment `0x0D` AI (`max_road_dist=3.50 m`) |
-
-**Derlenen ve Dağıtılan `v0.3.12` Paketleri:**
-- **Windows:** `TruckRoadLauncher.exe`, `bin\truckroad.dll` & `bin\dinput8.dll`, `bin\gamehelper.exe`, `bin\truckroad-server.exe`, `bin\truckroad-auth.exe` → hem `D:\TruckRoadMP\` hem `C:\Users\demir\Desktop\TruckRoadMP\` güncellendi.
-- **Linux musl (VDS hazır):** `server-deploy-vds\truckroad-server-arm64` (`863.816` B), `server-deploy-vds\truckroad-server-x64` (`1.032.672` B), `server-deploy-vds\ncz_zones.txt`, `server-deploy-vds\roads.bin`.
-- **Release ZIP'leri:** `TruckRoadMP-Client-v0.3.12.zip` (`24.08 MB`) ve `TruckRoadMP-Patch-v0.3.12.zip` (`22.98 MB`).
-- **GitHub Releases:** `v0.3.12` hem `YagoRias/TruckRoadMP` hem `YagoRias/TruckRoadMP-Updates` üzerinde yayınlandı.
+> **Not:** `ncz_zones.txt` ve `roads.bin` sunucuda mevcut değilse `server-deploy-vds/ncz_zones.txt` ve `server-deploy-vds/roads.bin` dosyalarını da aynı klasöre kopyalayın. Başlattıktan sonra UDP `24699` üzerinden `0x17 LiveDirectoryQuery` yanıtı (`"version":"v0.3.13"`) hem masaüstü başlatıcıda hem oyun içi lobide otomatik görünür.

@@ -27,13 +27,13 @@
   - `UiOwnsMouse()` %100 fare kilidi + ana menü `Lobi / Sunucu Değiştir [F9]` kısayolu + `in_game == true` iken lobi asla açılmaz
   - C++ birim testleri (`tools/test_lobby_ui.cpp`: 6/6 yeşil)
 
-- [IN PROGRESS] **HAT 4 — Tam Doğrulama, CPU Ölçümü, Paketleme & `v0.3.13` Yayını**
-  - Tüm Rust (`cargo test --workspace`) + C++ (15 mevcut + `test_lobby_ui`) + `python tools\sync_test.py` testleri
-  - `TruckRoadLauncher.exe` boşta `<%1` CPU smoke ölçümü + `hideForGame` uyku doğrulaması
-  - `v0.3.13` sürüm damgaları, Windows + Linux musl (`arm64`, `x64`) derlemeleri
-  - Yerel + `Desktop\TruckRoadMP` kurulum güncellemesi
-  - `TruckRoadMP-Patch-v0.3.13.zip` + `TruckRoadMP-Client-v0.3.13.zip` + tag `v0.3.13` + GitHub Release (`YagoRias/TruckRoadMP-Updates` & `YagoRias/TruckRoadMP`)
-  - `docs\MORNING_REPORT.md` final raporu
+- [DONE] **HAT 4 — Tam Doğrulama, CPU Ölçümü, Paketleme & `v0.3.13` Yayını**
+  - Tüm Rust (`cargo test --workspace`: 227/227) + C++ (17 mevcut + `test_lobby_ui` 6/6 = 18/18) + `python tools\sync_test.py` testleri %100 yeşil
+  - `TruckRoadLauncher.exe` boşta **`0.026%`** birleşik sistem CPU (`0.156%` 1-çekirdek, `0.000%` WebView2 idle CPU, `28.05 MB` Rust / `422.83 MB` toplam RAM) + `hideForGame` uyku doğrulaması
+  - `v0.3.13` sürüm damgaları, Windows + Linux statik musl (`arm64`: 883.128 B, `x64`: 1.056.128 B) derlemeleri
+  - Yerel + `C:\Users\demir\Desktop\TruckRoadMP` kurulum güncellemesi doğrulandı
+  - `TruckRoadMP-Client-v0.3.13.zip` (26,46 MB) + `TruckRoadMP-Patch-v0.3.13.zip` (25,47 MB) + tag `v0.3.13` + GitHub Release (`YagoRias/TruckRoadMP-Updates` & `YagoRias/TruckRoadMP`)
+  - `docs\MORNING_REPORT.md` final raporu yazıldı
 
 ## Ortak Protokol Sözleşmesi (`0x17` / `0x18`)
 

@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 # Native build tools (cargo / cmake / g++) write their progress to stderr. With
 # $ErrorActionPreference = "Stop" PowerShell turns those stderr lines into terminating
@@ -24,7 +24,7 @@ function Invoke-NativeCommand {
 }
 
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
-$releaseVersion = "v0.3.12"
+$releaseVersion = "v0.3.13"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
 $vjJson = ($vj | ConvertTo-Json)
 [IO.File]::WriteAllText("D:\TruckRoadMP\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
@@ -32,7 +32,7 @@ if (Test-Path "D:\TruckRoadMP\launcher-dist\resources\app") {
     [IO.File]::WriteAllText("D:\TruckRoadMP\launcher-dist\resources\app\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
 }
 
-Write-Host "Creating Release Packages for v0.3.12 (Native Rust AAA Launcher + Zero-Dependency GameHelper + GPS Radar)..." -ForegroundColor Cyan
+Write-Host "Creating Release Packages for $releaseVersion (Modern Low-CPU Native Rust Launcher + DX11 Fullscreen Lobby + UDP Live Directory)..." -ForegroundColor Cyan
 
 $stageRoot = "D:\TruckRoadMP\target\packaging_stage"
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
@@ -119,9 +119,9 @@ $gppExit = Invoke-NativeCommand -FilePath "g++" -Arguments @("-O3", "-municode",
 if ($gppExit -ne 0) { throw "GameHelper build failed with code $gppExit" }
 
 # -------------------------------------------------------------
-# 4. Package Full Client v0.3.12 ZIP (Pure Native Rust - Zero Electron!)
+# 4. Package Full Client $releaseVersion ZIP (Pure Native Rust - Zero Electron!)
 # -------------------------------------------------------------
-Write-Host "Staging Full Client v0.3.12 package..." -ForegroundColor Yellow
+Write-Host "Staging Full Client $releaseVersion package..." -ForegroundColor Yellow
 $clientStage = "$stageRoot\full\TruckRoadMP"
 New-Item -ItemType Directory -Path "$clientStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\src" -Force | Out-Null
@@ -135,13 +135,17 @@ Copy-Item "D:\TruckRoadMP\version.json" -Destination "$clientStage\version.json"
 Copy-Item "D:\TruckRoadMP\ncz_zones.txt" -Destination "$clientStage\ncz_zones.txt" -Force -ErrorAction SilentlyContinue
 Copy-Item "D:\TruckRoadMP\deploy\*" -Destination "$clientStage\deploy\" -Recurse -Force
 
-# UI Source (HTML, CSS, JS, fonts, audio, truck hero photos)
+# UI Source (HTML, CSS, JS including live_map.js, fonts, audio, manifests)
 Copy-Item "D:\TruckRoadMP\src\*" -Destination "$clientStage\src\" -Recurse -Force
 
-# Assets (only sounds and branding icons needed in root assets)
+# Assets (sounds, branding icon, and original TruckRoadMP lobby/launcher wallpapers)
 New-Item -ItemType Directory -Path "$clientStage\assets\sounds" -Force | Out-Null
 if (Test-Path "D:\TruckRoadMP\assets\sounds") {
     Copy-Item "D:\TruckRoadMP\assets\sounds\*" -Destination "$clientStage\assets\sounds\" -Recurse -Force
+}
+New-Item -ItemType Directory -Path "$clientStage\assets\backgrounds" -Force | Out-Null
+if (Test-Path "D:\TruckRoadMP\assets\backgrounds") {
+    Copy-Item "D:\TruckRoadMP\assets\backgrounds\*" -Destination "$clientStage\assets\backgrounds\" -Recurse -Force
 }
 if (Test-Path "D:\TruckRoadMP\assets\app_icon.ico") {
     Copy-Item "D:\TruckRoadMP\assets\app_icon.ico" -Destination "$clientStage\assets\app_icon.ico" -Force
@@ -166,8 +170,8 @@ Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$clientStage\bin\" -F
 Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$clientStage\tools\" -Force
 Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$clientStage\tools\" -Force
 
-$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.3.12.zip"
-$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.3.12.zip"
+$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-$releaseVersion.zip"
+$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-$releaseVersion.zip"
 if (Test-Path $clientZipDest) { Remove-Item $clientZipDest -Force }
 if (Test-Path $clientZipLocal) { Remove-Item $clientZipLocal -Force }
 
@@ -177,17 +181,28 @@ $clientSizeMb = [math]::Round((Get-Item $clientZipDest).Length / 1MB, 2)
 Write-Host "[OK] Created $clientZipDest and $clientZipLocal (Size: $clientSizeMb MB)" -ForegroundColor Green
 
 # -------------------------------------------------------------
-# 5. Package Patch v0.3.12 ZIP (For Native Auto-Updater)
+# 5. Package Patch $releaseVersion ZIP (For Native Auto-Updater)
 # -------------------------------------------------------------
-Write-Host "Staging Patch v0.3.12 package..." -ForegroundColor Yellow
+Write-Host "Staging Patch $releaseVersion package..." -ForegroundColor Yellow
 $patchStage = "$stageRoot\patch"
 New-Item -ItemType Directory -Path "$patchStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$patchStage\src" -Force | Out-Null
+New-Item -ItemType Directory -Path "$patchStage\assets\backgrounds" -Force | Out-Null
 
 Copy-Item "D:\TruckRoadMP\TruckRoadLauncher.exe" -Destination "$patchStage\TruckRoadLauncher.exe" -Force
 Copy-Item "D:\TruckRoadMP\version.json" -Destination "$patchStage\version.json" -Force
 Copy-Item "D:\TruckRoadMP\ncz_zones.txt" -Destination "$patchStage\ncz_zones.txt" -Force -ErrorAction SilentlyContinue
 Copy-Item "D:\TruckRoadMP\src\*" -Destination "$patchStage\src\" -Recurse -Force
+if (Test-Path "D:\TruckRoadMP\assets\backgrounds") {
+    Copy-Item "D:\TruckRoadMP\assets\backgrounds\*" -Destination "$patchStage\assets\backgrounds\" -Recurse -Force
+}
+if (Test-Path "D:\TruckRoadMP\assets\sounds") {
+    New-Item -ItemType Directory -Path "$patchStage\assets\sounds" -Force | Out-Null
+    Copy-Item "D:\TruckRoadMP\assets\sounds\*" -Destination "$patchStage\assets\sounds\" -Recurse -Force
+}
+if (Test-Path "D:\TruckRoadMP\assets\app_icon.ico") {
+    Copy-Item "D:\TruckRoadMP\assets\app_icon.ico" -Destination "$patchStage\assets\app_icon.ico" -Force
+}
 
 Copy-Item $dllSource -Destination "$patchStage\bin\truckroad.dll" -Force
 Copy-Item $dllSource -Destination "$patchStage\bin\dinput8.dll" -Force
@@ -205,8 +220,8 @@ Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$patchStage\bin\" -Fo
 # native Rust launcher (wry + WebView2) dağıtılır. Eski "launcher-dist"
 # klasörünü doldurmaya gerek yok.
 
-$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.12.zip"
-$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.12.zip"
+$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-$releaseVersion.zip"
+$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-$releaseVersion.zip"
 if (Test-Path $patchZipTarget) { Remove-Item $patchZipTarget -Force }
 if (Test-Path $patchZipDesktop) { Remove-Item $patchZipDesktop -Force }
 
@@ -232,6 +247,18 @@ foreach ($desktopInstall in $desktopInstalls) {
         New-Item -ItemType Directory -Path "$desktopInstall\src" -Force | Out-Null
         Copy-Item "D:\TruckRoadMP\src\*" -Destination "$desktopInstall\src\" -Recurse -Force
 
+        New-Item -ItemType Directory -Path "$desktopInstall\assets\backgrounds" -Force | Out-Null
+        if (Test-Path "D:\TruckRoadMP\assets\backgrounds") {
+            Copy-Item "D:\TruckRoadMP\assets\backgrounds\*" -Destination "$desktopInstall\assets\backgrounds\" -Recurse -Force
+        }
+        if (Test-Path "D:\TruckRoadMP\assets\sounds") {
+            New-Item -ItemType Directory -Path "$desktopInstall\assets\sounds" -Force | Out-Null
+            Copy-Item "D:\TruckRoadMP\assets\sounds\*" -Destination "$desktopInstall\assets\sounds\" -Recurse -Force
+        }
+        if (Test-Path "D:\TruckRoadMP\assets\app_icon.ico") {
+            Copy-Item "D:\TruckRoadMP\assets\app_icon.ico" -Destination "$desktopInstall\assets\app_icon.ico" -Force
+        }
+
         New-Item -ItemType Directory -Path "$desktopInstall\bin" -Force | Out-Null
         try {
             Copy-Item $dllSource -Destination "$desktopInstall\bin\truckroad.dll" -Force
@@ -242,6 +269,7 @@ foreach ($desktopInstall in $desktopInstalls) {
         Copy-Item "D:\TruckRoadMP\bin\TruckRoadLauncher.exe" -Destination "$desktopInstall\bin\TruckRoadLauncher.exe" -Force
         Copy-Item "D:\TruckRoadMP\bin\truckroad-launcher.exe" -Destination "$desktopInstall\bin\truckroad-launcher.exe" -Force
         Copy-Item "D:\TruckRoadMP\bin\truckroad-auth.exe" -Destination "$desktopInstall\bin\truckroad-auth.exe" -Force
+        Copy-Item "D:\TruckRoadMP\bin\truckroad-server.exe" -Destination "$desktopInstall\bin\truckroad-server.exe" -Force
         Copy-Item "D:\TruckRoadMP\bin\scs-telemetry.dll" -Destination "$desktopInstall\bin\scs-telemetry.dll" -Force
         Copy-Item "D:\TruckRoadMP\bin\gamehelper.exe" -Destination "$desktopInstall\bin\gamehelper.exe" -Force
         Copy-Item "D:\TruckRoadMP\bin\libgcc_s_seh-1.dll" -Destination "$desktopInstall\bin\libgcc_s_seh-1.dll" -Force
@@ -260,7 +288,7 @@ foreach ($desktopInstall in $desktopInstalls) {
         if (Test-Path "$desktopInstall\launcher-dist") {
             Remove-Item "$desktopInstall\launcher-dist" -Recurse -Force -ErrorAction SilentlyContinue
         }
-        Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.12 at $desktopInstall!" -ForegroundColor Green
+        Write-Host "[OK] Desktop installation successfully updated to Native Rust $releaseVersion at $desktopInstall!" -ForegroundColor Green
     }
 }
 
@@ -271,7 +299,7 @@ Remove-Item $stageRoot -Recurse -Force
 python -c "import ctypes; ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, 0, 0)" 2>$null
 
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host "Zero-Dependency Packaging Complete for v0.3.12!" -ForegroundColor Green
+Write-Host "Zero-Dependency Packaging Complete for $releaseVersion!" -ForegroundColor Green
 Write-Host "Full Client ZIP Size: $clientSizeMb MB" -ForegroundColor Green
 Write-Host "Patch ZIP Size:       $patchSizeMb MB" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

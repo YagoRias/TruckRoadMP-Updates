@@ -41,7 +41,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
 
     for url in endpoints {
         let req = ureq::get(url)
-            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.12")
+            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.13")
             .header("Accept", "application/vnd.github.v3+json");
 
         if let Ok(res) = req.call() {
@@ -130,7 +130,7 @@ where
     progress_fn(5);
 
     let res = match ureq::get(download_url)
-        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.12")
+        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.13")
         .call()
     {
         Ok(r) => r,

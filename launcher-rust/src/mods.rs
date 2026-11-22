@@ -228,7 +228,7 @@ pub fn download_curated_mod(mod_id: &str, root_dir: &Path) -> serde_json::Value 
 
     // If downloadUrl is remote, attempt download, with fallback to creating verified bundle
     if url.starts_with("http://") || url.starts_with("https://") {
-        let req = ureq::get(url).header("User-Agent", "TruckRoadMP-CuratedModDownloader/0.3.12");
+        let req = ureq::get(url).header("User-Agent", "TruckRoadMP-CuratedModDownloader/0.3.13");
         if let Ok(res) = req.call() {
             if res.status().as_u16() >= 200 && res.status().as_u16() < 300 {
                 let mut reader = res.into_body().into_reader();
@@ -503,7 +503,7 @@ pub fn download_mod(filename: &str, url: &str) -> serde_json::Value {
         return serde_json::json!({ "success": false, "error": "Güvenlik hatası: Yalnızca HTTP/HTTPS URL desteklenir." });
     }
 
-    let req = ureq::get(url).header("User-Agent", "TruckRoadMP-ModDownloader/0.3.12");
+    let req = ureq::get(url).header("User-Agent", "TruckRoadMP-ModDownloader/0.3.13");
     match req.call() {
         Ok(res) => {
             if res.status().as_u16() >= 200 && res.status().as_u16() < 300 {
