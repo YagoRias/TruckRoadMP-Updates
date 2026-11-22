@@ -68,6 +68,9 @@ def main() -> int:
                         help="Belirtilen kullanicinin auth_secret degerini yerel accounts.json'dan "
                              "uzak VDS accounts.json dosyasina guvenle birlestirir (diger hesaplara dokunmaz). "
                              "Orn: --sync-account YAGOME")
+    parser.add_argument("--reset-accounts", action="store_true",
+                        help="Uzak VDS accounts.json dosyalarini yedekleyip sifirlar (tum hesaplar temizlenir; "
+                             "oyuncular yeniden kayit olup ilk giriste otomatik baglanir).")
     args = parser.parse_args()
 
     password = os.environ.get("TRMP_SFTP_PASSWORD", "")
@@ -154,6 +157,30 @@ def main() -> int:
                     remote_ncz = posixpath.join(args.service_dir, "ncz_zones.txt")
                     sftp.put(local_ncz, remote_ncz)
                     print(f"    servis ncz_zones.txt guncellendi: {remote_ncz}")
+
+        if args.reset_accounts:
+            ts = int(time.time())
+            reset_dirs = [args.remote_dir]
+            if args.service_dir and args.service_dir not in reset_dirs:
+                reset_dirs.append(args.service_dir)
+            empty_payload = json.dumps({"accounts": []}, indent=2) + "\n"
+            for remote_base in reset_dirs:
+                remote_acc = posixpath.join(remote_base, "accounts.json")
+                try:
+                    with sftp.open(remote_acc, "r") as orig:
+                        old_bytes = orig.read()
+                    backup_path = f"{remote_acc}.bak.{ts}"
+                    with sftp.open(backup_path, "w") as bhandle:
+                        bhandle.write(old_bytes)
+                    print(f"    yedeklendi: {backup_path}")
+                except IOError:
+                    pass
+                try:
+                    with sftp.open(remote_acc, "w") as whandle:
+                        whandle.write(empty_payload.encode("utf-8"))
+                    print(f"    [OK] hesaplar sifirlandi: {remote_acc}")
+                except IOError as exc:
+                    print(f"    (uyari): {remote_acc} yazilamadi: {exc}")
 
         if args.sync_account:
             local_acc_path = os.path.join(args.local_dir, "accounts.json")

@@ -484,6 +484,93 @@ impl AccountDatabase {
         ))
     }
 
+    /// Registers a brand-new account or binds the initial `auth_secret` for an
+    /// existing account whose `auth_secret` is currently empty (Trust-On-First-Use).
+    ///
+    /// Security invariants:
+    /// - Existing accounts with a non-empty `auth_secret` can NEVER be overwritten
+    ///   (returns `Err("ACCOUNT_ALREADY_EXISTS")` on mismatch, or `Ok("ALREADY_REGISTERED")`
+    ///   on an idempotent retry with identical `steam_id` + `auth_secret`).
+    /// - Reserved founder names (`yagome`, `founder`, `owner`) are locked to
+    ///   SteamID `76561198888313060`.
+    /// - A real SteamID (`>= 76561198000000100`) cannot bind to two different usernames.
+    pub fn register_tofu_account(
+        &mut self,
+        steam_id: u64,
+        username: &str,
+        auth_secret_hex: &str,
+        now_secs: u64,
+    ) -> Result<&'static str, &'static str> {
+        let base_name = truckroad_shared::packet::extract_base_username(username).trim();
+        let base_lower = account_key(base_name);
+        if base_lower.len() < 3 || base_lower.len() > 24 {
+            return Err("INVALID_USERNAME");
+        }
+        if steam_id < 76561197960265728 {
+            return Err("INVALID_STEAM_ID");
+        }
+        let secret_lower = auth_secret_hex.trim().to_ascii_lowercase();
+        let secret_bytes = match truckroad_shared::crypto::hex_decode(&secret_lower) {
+            Some(b) if b.len() == 32 => b,
+            _ => return Err("INVALID_AUTH_SECRET"),
+        };
+        let _ = secret_bytes;
+
+        if (base_lower == "yagome" || base_lower == "founder" || base_lower == "owner")
+            && steam_id != 76561198888313060
+        {
+            return Err("RESERVED_USERNAME");
+        }
+
+        if let Some(existing) = self.accounts.get_mut(&base_lower) {
+            if existing.steam_id != steam_id {
+                return Err("ACCOUNT_ALREADY_EXISTS");
+            }
+            if existing.auth_secret.is_empty() {
+                existing.auth_secret = secret_lower;
+                existing.last_seen_at = now_secs;
+                self.dirty = true;
+                let _ = self.save_now();
+                return Ok("BOUND");
+            }
+            if truckroad_shared::crypto::constant_time_eq_hex(
+                existing.auth_secret.to_ascii_lowercase().as_bytes(),
+                secret_lower.as_bytes(),
+            ) {
+                return Ok("ALREADY_REGISTERED");
+            }
+            return Err("ACCOUNT_ALREADY_EXISTS");
+        }
+
+        if steam_id >= 76561198000000100 {
+            if let Some(rec) = self.account_for_steam_id(steam_id) {
+                if account_key(&rec.username) != base_lower {
+                    return Err("STEAM_ID_ALREADY_BOUND");
+                }
+            }
+        }
+
+        self.accounts.insert(
+            base_lower,
+            AccountRecord {
+                steam_id,
+                username: base_name.to_string(),
+                email: String::new(),
+                email_hash: if steam_id == 76561198888313060 {
+                    "founder".to_string()
+                } else {
+                    String::new()
+                },
+                registered_at: now_secs,
+                last_seen_at: now_secs,
+                auth_secret: secret_lower,
+            },
+        );
+        self.dirty = true;
+        let _ = self.save_now();
+        Ok("REGISTERED")
+    }
+
     pub fn save_atomic(&self) -> io::Result<()> {
         if let Some(parent) = self.file_path.parent() {
             if !parent.as_os_str().is_empty() {

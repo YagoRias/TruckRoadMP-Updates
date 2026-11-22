@@ -117,7 +117,102 @@ pub fn create_launch_ticket_detailed(
         &nonce,
         &proof,
     );
-    request_server_signed_ticket_detailed(&request, server_host, server_port)
+    match request_server_signed_ticket_detailed(&request, server_host, server_port) {
+        Ok(ticket) => Ok(ticket),
+        Err(reason) if reason == "UNKNOWN_ACCOUNT" || reason == "NO_AUTH_SECRET" => {
+            // İlk-kayıt (TOFU): Hesap sunucuda henüz kayıtlı değilse (yeni oyuncu
+            // veya sunucu hesapları sıfırlandıktan sonra ilk giriş) auth_secret'ı
+            // sunucuya güvenle kaydedip ticket isteğini tek sefer yineleriz.
+            match register_account_on_server(sid, base_username, &auth_secret, server_host, server_port) {
+                Ok(status) => {
+                    append_launcher_log(&format!(
+                        "[AUTH-REG] Hesap sunucuya otomatik bağlandı (steam_id={}, durum={}, sunucu={}:{}).",
+                        sid, status, server_host, server_port
+                    ));
+                    request_server_signed_ticket_detailed(&request, server_host, server_port)
+                }
+                Err(reg_err) => {
+                    append_launcher_log(&format!(
+                        "[AUTH-REG] Otomatik sunucu kaydı reddedildi (steam_id={}, sebep={}).",
+                        sid, reg_err
+                    ));
+                    Err(reg_err)
+                }
+            }
+        }
+        Err(reason) => Err(reason),
+    }
+}
+
+/// Sends a first-time TOFU account registration request (`TRMP-REG-V1-...`) over UDP `0x13`.
+/// Safe to call right after local registration or on first `UNKNOWN_ACCOUNT`/`NO_AUTH_SECRET`.
+pub fn register_account_on_server(
+    steam_id: u64,
+    username: &str,
+    auth_secret_hex: &str,
+    host: &str,
+    port: u16,
+) -> Result<String, String> {
+    use std::net::UdpSocket;
+    use std::time::Duration;
+
+    if auth_secret_hex.trim().len() != 64 {
+        return Err("INVALID_LOCAL_SECRET".to_string());
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let base_username = truckroad_shared::packet::extract_base_username(username);
+    let request = crypto::create_account_register_request(
+        steam_id,
+        base_username,
+        now,
+        auth_secret_hex,
+    );
+
+    let host = if host.trim().is_empty() {
+        "olivia.hidencloud.com".to_string()
+    } else {
+        host.trim().to_string()
+    };
+    let port = if port == 0 { 24699 } else { port };
+
+    let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("SOCKET_BIND:{}", e))?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(2500)))
+        .map_err(|e| format!("SOCKET_TIMEOUT:{}", e))?;
+
+    let mut packet = Vec::with_capacity(request.len() + 5);
+    packet.extend_from_slice(&0x504D5254u32.to_le_bytes()); // "TRMP"
+    packet.push(0x13); // PacketType::TicketRequest (also carries TRMP-REG-V1-)
+    packet.extend_from_slice(request.as_bytes());
+    socket
+        .send_to(&packet, format!("{}:{}", host, port))
+        .map_err(|e| format!("SEND_FAILED:{}", e))?;
+
+    let mut buf = [0u8; 512];
+    let (len, _) = socket
+        .recv_from(&mut buf)
+        .map_err(|e| format!("RECV_TIMEOUT:{}", e))?;
+    let text = String::from_utf8_lossy(&buf[..len]).to_string();
+
+    if text.contains("\"success\":true") {
+        if let Some(idx) = text.find("\"status\":\"") {
+            let start = idx + "\"status\":\"".len();
+            if let Some(end) = text[start..].find('"') {
+                return Ok(text[start..start + end].to_string());
+            }
+        }
+        return Ok("REGISTERED".to_string());
+    }
+    if let Some(idx) = text.find("\"error\":\"") {
+        let start = idx + "\"error\":\"".len();
+        if let Some(end) = text[start..].find('"') {
+            return Err(text[start..start + end].to_string());
+        }
+    }
+    Err(format!("UNEXPECTED_REGISTER_REPLY:{}", text.trim()))
 }
 
 /// Parses a JSON reply from the server's `0x13` TicketRequest endpoint.

@@ -528,6 +528,70 @@ fn ticket_payload(steam_id: u64, username: &str, timestamp: u64, nonce: &[u8]) -
 /// tickets for arbitrary accounts.
 pub const TICKET_REQUEST_PREFIX: &str = "TRMP-REQ-V1-";
 
+/// Prefix of a first-time TOFU (Trust-On-First-Use) account registration request
+/// (launcher -> server over the existing `0x13` UDP channel).
+///
+/// Format:
+/// `TRMP-REG-V1-<steam_id hex16>-<timestamp hex16>-<auth_secret hex64>-<username hex>`
+///
+/// The server ONLY accepts this when the account does not exist yet OR has an empty
+/// `auth_secret` with a matching `steam_id`. Existing accounts with a non-empty
+/// `auth_secret` can NEVER be overwritten.
+pub const ACCOUNT_REGISTER_PREFIX: &str = "TRMP-REG-V1-";
+
+/// Builds a TOFU account registration payload sent over UDP `0x13`.
+pub fn create_account_register_request(
+    steam_id: u64,
+    username: &str,
+    timestamp: u64,
+    auth_secret_hex: &str,
+) -> String {
+    let clean_user = normalize_username(username);
+    format!(
+        "{}{:016X}-{:016X}-{}-{}",
+        ACCOUNT_REGISTER_PREFIX,
+        steam_id,
+        timestamp,
+        auth_secret_hex.trim().to_ascii_lowercase(),
+        hex_encode(clean_user.as_bytes())
+    )
+}
+
+/// Parses a TOFU account registration payload produced by [`create_account_register_request`].
+///
+/// Returns `(steam_id, timestamp, auth_secret_hex, username)`.
+pub fn parse_account_register_request(
+    request: &str,
+) -> Result<(u64, u64, String, String), &'static str> {
+    let rest = match request.strip_prefix(ACCOUNT_REGISTER_PREFIX) {
+        Some(r) => r,
+        None => return Err("INVALID_REGISTER_PREFIX"),
+    };
+    let mut parts = rest.splitn(4, '-');
+    let steam_hex = parts.next().ok_or("MALFORMED_REGISTER_REQUEST")?;
+    let ts_hex = parts.next().ok_or("MALFORMED_REGISTER_REQUEST")?;
+    let secret_hex = parts.next().ok_or("MALFORMED_REGISTER_REQUEST")?;
+    let user_hex = parts.next().ok_or("MALFORMED_REGISTER_REQUEST")?;
+
+    let steam_id =
+        u64::from_str_radix(steam_hex, 16).map_err(|_| "INVALID_REGISTER_STEAM_ID")?;
+    let timestamp =
+        u64::from_str_radix(ts_hex, 16).map_err(|_| "INVALID_REGISTER_TIMESTAMP")?;
+
+    let secret_bytes = hex_decode(secret_hex).ok_or("INVALID_REGISTER_SECRET")?;
+    if secret_bytes.len() != 32 {
+        return Err("INVALID_REGISTER_SECRET");
+    }
+
+    let user_bytes = hex_decode(user_hex).ok_or("INVALID_REGISTER_USERNAME")?;
+    let username = String::from_utf8_lossy(&user_bytes).to_string();
+    if username.len() < 3 || username.len() > 24 {
+        return Err("INVALID_REGISTER_USERNAME");
+    }
+
+    Ok((steam_id, timestamp, secret_hex.to_ascii_lowercase(), username))
+}
+
 /// Builds a ticket request that the dedicated server signs.
 ///
 /// Format:

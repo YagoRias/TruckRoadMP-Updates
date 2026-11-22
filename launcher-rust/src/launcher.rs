@@ -838,7 +838,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("truckroad_launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.8 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.9 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));
@@ -1272,6 +1272,22 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 return;
             }
             vault::sync_account_to_server_json(&steam_id, &username, &email);
+
+            // Yeni hesabı seçili uzak sunucuya (VDS) arka planda hemen kaydet (TOFU)
+            if let Ok(sid_u64) = steam_id.parse::<u64>() {
+                let reg_secret = vault::get_or_create_auth_secret(&steam_id, &username);
+                let cfg_for_reg = config::load_config();
+                let reg_user = username.clone();
+                thread::spawn(move || {
+                    let _ = game::register_account_on_server(
+                        sid_u64,
+                        &reg_user,
+                        &reg_secret,
+                        &cfg_for_reg.server_host,
+                        cfg_for_reg.server_port,
+                    );
+                });
+            }
 
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
             let session = SessionPayload {

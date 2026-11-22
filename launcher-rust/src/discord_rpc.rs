@@ -138,7 +138,7 @@ impl DiscordIpc {
             "state": state,
             "assets": {
                 "large_image": "truckroad_logo",
-                "large_text": "TruckRoadMP Multiplayer v0.3.8",
+                "large_text": "TruckRoadMP Multiplayer v0.3.9",
                 "small_image": if is_in_game { "ets2" } else { "garage" },
                 "small_text": if is_in_game { "Euro Truck Simulator 2" } else { "TruckRoadMP Launcher" }
             },
@@ -290,9 +290,9 @@ pub fn start_discord_rpc_worker() {
                     "TruckRoadMP Başlatıcı".to_string()
                 };
                 let s = if is_en {
-                    "Ready in Garage • v0.3.8".to_string()
+                    "Ready in Garage • v0.3.9".to_string()
                 } else {
-                    "Garajda Hazır • v0.3.8".to_string()
+                    "Garajda Hazır • v0.3.9".to_string()
                 };
                 (d, s, Some(launcher_start_time))
             };

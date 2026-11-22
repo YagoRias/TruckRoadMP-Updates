@@ -306,7 +306,7 @@ fn authorise_session(
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.8-stable                        ");
+    println!("                       v0.3.9-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -1024,7 +1024,7 @@ fn handle_ticket_request(
     signing: &truckroad_shared::crypto::SigningKey,
     src_addr: SocketAddr,
     socket: &UdpSocket,
-    accounts: &AccountDatabase,
+    accounts: &mut AccountDatabase,
 ) {
     // İstek sonunda bir oturum tokenı yankısı olabilir (istemci tokenı
     // öğrendiyse launcher her istekte yankılar). Yankı, metin ayrıştırmasından
@@ -1034,6 +1034,56 @@ fn handle_ticket_request(
         None => request,
     };
     let text = String::from_utf8_lossy(request).to_string();
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    // İlk-kayıt (TOFU) akışı: `TRMP-REG-V1-...`
+    // Yeni bir oyuncu Launcher'dan kayıt olduğunda (veya sunucu hesapları
+    // sıfırlandıktan sonra ilk kez bağlandığında) kendi auth_secret'ını
+    // güvenle bağlar. Mevcut dolu auth_secret'lı hesaplar ASLA ezilemez.
+    if text.starts_with(truckroad_shared::crypto::ACCOUNT_REGISTER_PREFIX) {
+        let (steam_id, timestamp, auth_secret_hex, username) =
+            match truckroad_shared::crypto::parse_account_register_request(&text) {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = socket.send_to(
+                        format!("{{\"success\":false,\"error\":\"{}\"}}", e).as_bytes(),
+                        src_addr,
+                    );
+                    return;
+                }
+            };
+        if timestamp + 600 < now {
+            let _ = socket.send_to(b"{\"success\":false,\"error\":\"REQUEST_EXPIRED\"}", src_addr);
+            return;
+        }
+        if timestamp > now + 600 {
+            let _ = socket.send_to(b"{\"success\":false,\"error\":\"REQUEST_FROM_FUTURE\"}", src_addr);
+            return;
+        }
+        match accounts.register_tofu_account(steam_id, &username, &auth_secret_hex, now) {
+            Ok(status) => {
+                println!(
+                    "[AUTH-REG] Account '{}' (SteamID: {}) {} from {}",
+                    username, steam_id, status, src_addr
+                );
+                let reply = format!("{{\"success\":true,\"status\":\"{}\"}}", status);
+                let _ = socket.send_to(reply.as_bytes(), src_addr);
+            }
+            Err(e) => {
+                println!(
+                    "[AUTH-REG REJECT] Account '{}' (SteamID: {}) rejected from {}: {}",
+                    username, steam_id, src_addr, e
+                );
+                let reply = format!("{{\"success\":false,\"error\":\"{}\"}}", e);
+                let _ = socket.send_to(reply.as_bytes(), src_addr);
+            }
+        }
+        return;
+    }
 
     // İstek biçimi: "<steam_id hex>-<timestamp hex>-<nonce hex>-<proof hex>-<username hex>"
     let (steam_id, timestamp, nonce, proof_hex, username) =
@@ -1054,10 +1104,6 @@ fn handle_ticket_request(
     // ticket'a SUNUCUNUN OTORİTER `now` zamanı yazılır! Böylece istemci saati
     // 4 dk geride veya 11 dk ileride olsa bile el sıkışmada TICKET_EXPIRED /
     // TICKET_FROM_FUTURE (InvalidTicket) yaşanmaz.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
     if timestamp + 600 < now {
         let _ = socket.send_to(
             b"{\"success\":false,\"error\":\"REQUEST_EXPIRED\"}",
@@ -2574,7 +2620,7 @@ fn write_server_status_json(
     out.push_str("{\n");
     out.push_str("  \"status\": \"online\",\n");
     out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
-    out.push_str("  \"version\": \"v0.3.8\",\n");
+    out.push_str("  \"version\": \"v0.3.9\",\n");
     out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
     out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
     out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));
@@ -2975,7 +3021,7 @@ mod tests {
             &kp.signing,
             client_addr,
             &server_sock,
-            &accounts,
+            &mut accounts,
         );
 
         let mut buf = [0u8; 1024];
@@ -3236,5 +3282,134 @@ mod tests {
             authorise_session(&game_addr, &authed_ping, &mut sessions, &policy, Instant::now()),
             SessionAuth::Authorised(_)
         ));
+    }
+
+    #[test]
+    fn e2e_tofu_account_register_then_ticket_and_hijack_rejected() {
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let client_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let client_addr = client_sock.local_addr().unwrap();
+
+        let kp = truckroad_shared::crypto::TicketKeyPair::generate();
+        let acc_path = std::env::temp_dir().join(format!(
+            "trmp_tofu_test_{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&acc_path);
+        let mut accounts = AccountDatabase::new(&acc_path);
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let friend_sid = 76561198777777777u64;
+        let friend_secret = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+        // 1. Brand-new friend registers over 0x13 (TRMP-REG-V1-...)
+        let reg_req = truckroad_shared::crypto::create_account_register_request(
+            friend_sid,
+            "ArkadasSofor",
+            now,
+            friend_secret,
+        );
+        handle_ticket_request(
+            reg_req.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &mut accounts,
+        );
+        let mut rx = [0u8; 512];
+        let (n, _) = client_sock.recv_from(&mut rx).unwrap();
+        let reply = String::from_utf8_lossy(&rx[..n]);
+        assert!(reply.contains("\"success\":true"), "got {}", reply);
+        assert!(reply.contains("\"REGISTERED\""), "got {}", reply);
+
+        // 2. Friend immediately requests a signed ticket -> succeeds!
+        let nonce = truckroad_shared::crypto::random_nonce();
+        let secret_bytes = truckroad_shared::crypto::hex_decode(friend_secret).unwrap();
+        let proof = truckroad_shared::crypto::identity_proof(
+            &secret_bytes,
+            friend_sid,
+            "ArkadasSofor",
+            &nonce,
+            now,
+        );
+        let tick_req = truckroad_shared::crypto::create_ticket_request(
+            friend_sid,
+            "ArkadasSofor",
+            now,
+            &nonce,
+            &proof,
+        );
+        handle_ticket_request(
+            tick_req.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &mut accounts,
+        );
+        let (n, _) = client_sock.recv_from(&mut rx).unwrap();
+        let tick_reply = String::from_utf8_lossy(&rx[..n]);
+        assert!(tick_reply.contains("\"ticket\":\"TRMP-V4-"), "got {}", tick_reply);
+
+        // 3. Attacker tries to overwrite friend's secret with a different secret or SteamID -> REJECTED!
+        let hijack_req = truckroad_shared::crypto::create_account_register_request(
+            friend_sid,
+            "ArkadasSofor",
+            now,
+            "1111111111111111111111111111111111111111111111111111111111111111",
+        );
+        handle_ticket_request(
+            hijack_req.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &mut accounts,
+        );
+        let (n, _) = client_sock.recv_from(&mut rx).unwrap();
+        let hijack_reply = String::from_utf8_lossy(&rx[..n]);
+        assert!(hijack_reply.contains("ACCOUNT_ALREADY_EXISTS"), "got {}", hijack_reply);
+
+        // 4. Impostor tries to claim founder name 'YAGOME' with wrong SteamID -> RESERVED_USERNAME!
+        let founder_hijack = truckroad_shared::crypto::create_account_register_request(
+            76561198666666666u64,
+            "YAGOME",
+            now,
+            "2222222222222222222222222222222222222222222222222222222222222222",
+        );
+        handle_ticket_request(
+            founder_hijack.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &mut accounts,
+        );
+        let (n, _) = client_sock.recv_from(&mut rx).unwrap();
+        let fh_reply = String::from_utf8_lossy(&rx[..n]);
+        assert!(fh_reply.contains("RESERVED_USERNAME"), "got {}", fh_reply);
+
+        // 5. Real founder (76561198888313060) binds initial secret after reset -> BOUND!
+        let founder_bind = truckroad_shared::crypto::create_account_register_request(
+            76561198888313060u64,
+            "YAGOME",
+            now,
+            "3333333333333333333333333333333333333333333333333333333333333333",
+        );
+        handle_ticket_request(
+            founder_bind.as_bytes(),
+            &kp.signing,
+            client_addr,
+            &server_sock,
+            &mut accounts,
+        );
+        let (n, _) = client_sock.recv_from(&mut rx).unwrap();
+        let fb_reply = String::from_utf8_lossy(&rx[..n]);
+        assert!(fb_reply.contains("\"BOUND\""), "got {}", fb_reply);
+
+        let _ = std::fs::remove_file(&acc_path);
     }
 }
