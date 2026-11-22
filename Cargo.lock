@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "truckroad-core"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "flate2",
  "serde",
@@ -2639,14 +2639,14 @@ dependencies = [
 
 [[package]]
 name = "truckroad-server"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "truckroad-shared",
 ]
 
 [[package]]
 name = "truckroad-shared"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

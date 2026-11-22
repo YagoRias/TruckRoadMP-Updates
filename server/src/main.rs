@@ -312,7 +312,7 @@ fn authorise_session(
 fn main() -> io::Result<()> {
     println!("============================================================");
     println!("           TRUCKROAD MULTIPLAYER DEDICATED SERVER           ");
-    println!("                       v0.3.14-stable                        ");
+    println!("                       v0.3.15-stable                        ");
     println!("============================================================");
 
     let config = ServerConfig::from_env_and_args();
@@ -2752,7 +2752,7 @@ fn write_server_status_json(
     out.push_str("{\n");
     out.push_str("  \"status\": \"online\",\n");
     out.push_str(&format!("  \"server_name\": \"{}\",\n", config.server_name));
-    out.push_str("  \"version\": \"v0.3.14\",\n");
+    out.push_str("  \"version\": \"v0.3.15\",\n");
     out.push_str(&format!("  \"bind_address\": \"{}\",\n", config.bind_address));
     out.push_str(&format!("  \"tick_rate_hz\": {},\n", config.tick_rate_hz));
     out.push_str(&format!("  \"uptime_seconds\": {},\n", uptime_sec));
@@ -2801,7 +2801,7 @@ fn write_server_status_json(
 }
 
 /// Version string advertised in `LiveDirectoryResponse (0x18)` directory snapshots.
-const LIVE_DIRECTORY_VERSION: &str = "v0.3.14";
+const LIVE_DIRECTORY_VERSION: &str = "v0.3.15";
 
 /// Builds the live server status & map snapshot for `LiveDirectoryResponse (0x18)`.
 fn build_live_directory_snapshot(
@@ -3729,7 +3729,7 @@ mod tests {
 
         let snap = build_live_directory_snapshot(&cfg, &sessions, &world, &road_events, now_ms);
         assert_eq!(snap.name, "TruckRoad Europe 1");
-        assert_eq!(snap.version, "v0.3.14");
+        assert_eq!(snap.version, "v0.3.15");
         assert_eq!(snap.players_online, 2);
         assert_eq!(snap.max_players, 128);
         assert!(snap.ai_traffic);
@@ -3747,7 +3747,7 @@ mod tests {
             .expect("valid framed 0x18 JSON");
 
         assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
-        assert!(json.contains("\"version\":\"v0.3.14\""));
+        assert!(json.contains("\"version\":\"v0.3.15\""));
         assert!(json.contains("\"players_online\":2"));
         assert!(json.contains("\"max_players\":128"));
         assert!(json.contains("\"ai_traffic\":true"));
@@ -3893,7 +3893,7 @@ mod tests {
         let json = truckroad_shared::parse_live_directory_response_packet(&rx[..n])
             .expect("received datagram must be valid 0x18 JSON");
         assert!(json.contains("\"name\":\"TruckRoad Europe 1\""));
-        assert!(json.contains("\"version\":\"v0.3.14\""));
+        assert!(json.contains("\"version\":\"v0.3.15\""));
         assert!(json.contains("\"players_online\":1"));
         assert!(json.contains("\"max_players\":128"));
         assert!(json.contains("\"speed_limit_kph\":130"));
@@ -4314,8 +4314,8 @@ mod tests {
             s1_dir_json
         );
         assert!(
-            s1_dir_json.contains("\"version\":\"v0.3.14\""),
-            "Server 1 must report version v0.3.14, got {}",
+            s1_dir_json.contains("\"version\":\"v0.3.15\""),
+            "Server 1 must report version v0.3.15, got {}",
             s1_dir_json
         );
 

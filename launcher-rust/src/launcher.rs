@@ -961,24 +961,24 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 "rawMarkdown": raw_md,
                 "entries": [
                     {
-                        "version": "v0.3.14",
-                        "date": "2026-11-22",
+                        "version": "v0.3.15",
+                        "date": "2026-11-23",
                         "badge": "YENİ",
-                        "titleTr": "TruckRoadMP v0.3.14 — Yeni Masaüstü Başlatıcı, Canlı Harita ve Oyun İçi Lobi",
-                        "titleEn": "TruckRoadMP v0.3.14 — Modern Desktop Launcher, Live Map & In-Game Lobby",
-                        "summaryTr": "Sıfır yük arka plan modu (Win32 yerel süreç kontrolü), 0x17/0x18 canlı harita dizini, 60 Hz roads.bin AI trafik ve yenilenen oyun içi lobi deneyimi.",
-                        "summaryEn": "Zero-load background mode (native Win32 process check), 0x17/0x18 live map directory, 60 Hz roads.bin AI traffic, and redesigned in-game lobby.",
+                        "titleTr": "TruckRoadMP v0.3.15 — Gerçek ETS 2 Haritası, Stüdyo Sesleri ve Parlak Lobi",
+                        "titleEn": "TruckRoadMP v0.3.15 — Real ETS 2 Map, Studio UI Audio & Polished Lobby",
+                        "summaryTr": "Gerçek ETS 2 v1.59 haritası (4096 px WebP, 155 şehir / 719 NCZ), stüdyo kalitesinde CC0 arayüz sesleri, varsayılan port 24699 ve çift yerel port algılama.",
+                        "summaryEn": "Real ETS 2 v1.59 map (4096 px WebP, 155 cities / 719 NCZ), studio-quality CC0 UI sounds, default port 24699 and dual local port detection.",
                         "highlightsTr": [
-                            "Sıfır yük oyun modu: ETS 2 çalışırken başlatıcı önceliği düşürülür, tüm polling ve animasyonlar duraklatılır.",
-                            "Canlı Harita (Canvas 2D): Çevrimiçi sürücü konumları, yön okları, yol olayları ve güvenli bölge (NCZ) etiketleri.",
-                            "Win32 yerel süreç kontrolü: tasklist.exe ve netstat.exe alt süreç çağrıları tamamen kaldırıldı.",
-                            "Sunucu-otoriter roads.bin AI trafik ve 130 km/s hız sınırı uyumu."
+                            "Gerçek ETS 2 Canlı Haritası: kaba poligon yerine 4096×4096 koyu-karbon taban harita, tekerlekle yakınlaştırma ve LOD şehir etiketleri.",
+                            "Stüdyo arayüz sesleri: Kenney CC0 paketinden 5 gerçek ses; Ayarlar'da \"Arayüz Sesleri\" anahtarı ve %0–%100 seviye kaydırıcısı.",
+                            "Sunucu varsayılan portu 7777 → 24699; Launcher ve oyun içi lobi 24699 ile 7777 portlarını otomatik tarar.",
+                            "Oyun içi lobi cila: büyük \"X / 128 sürücü çevrimiçi\" sayacı, amber doluluk çubuğu, yeşil ÇEVRİMİÇİ rozeti ve %100 klavye sahipliği."
                         ],
                         "highlightsEn": [
-                            "Zero-load in-game mode: Launcher drops priority and suspends all polling & animations while ETS 2 runs.",
-                            "Live Map (Canvas 2D): Real-time driver positions, heading arrows, road events, and Safe Zone (NCZ) badges.",
-                            "Native Win32 process inspection: Eliminated all tasklist.exe and netstat.exe child process spawns.",
-                            "Server-authoritative roads.bin AI traffic and 130 km/h speed limit synchronization."
+                            "Real ETS 2 Live Map: a 4096×4096 dark-carbon base map replaces the crude polygon, with wheel zoom and LOD city labels.",
+                            "Studio UI audio: 5 real Kenney CC0 sounds; \"Arayüz Sesleri\" switch and a 0–100 % volume slider in Settings.",
+                            "Default server port 7777 → 24699; both the Launcher and the in-game lobby auto-scan 24699 and 7777.",
+                            "In-game lobby polish: large \"X / 128 drivers online\" counter, amber capacity bar, green ONLINE badge and 100 % keyboard ownership."
                         ]
                     },
                     {
@@ -1264,7 +1264,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.14 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.15 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "path": logs_dir.to_string_lossy().to_string() }));

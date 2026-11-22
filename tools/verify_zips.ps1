@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "v0.3.14"
+    [string]$Version = "v0.3.15"
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,6 +22,14 @@ $requiredRelative = @(
     "src/styles/components.css",
     "src/js/app.js",
     "src/js/live_map.js",
+    "src/js/audio.js",
+    "src/assets/map/europe_base.webp",
+    "src/assets/map/europe_map_meta.json",
+    "src/assets/sounds/ui_hover.wav",
+    "src/assets/sounds/ui_click.wav",
+    "src/assets/sounds/ui_confirm.wav",
+    "src/assets/sounds/ui_error.wav",
+    "src/assets/sounds/ui_switch.wav",
     "assets/backgrounds/ets2_sunset.jpg",
     "assets/backgrounds/ets2_convoy_night.jpg",
     "assets/backgrounds/ats_highway_dusk.jpg"
