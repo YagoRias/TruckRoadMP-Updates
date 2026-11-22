@@ -43,6 +43,28 @@
   - `origin/master` (`1f03049`) + tag `v0.3.15` (`049b352`) push edildi
   - GitHub Release `v0.3.15` **her iki repoda** yayınlandı (2 varlık, doğrulandı)
 
+## Marka, Sinematik Seçim ve WebView2 RAM (v0.3.15 son tur)
+
+- [DONE] **Gerçek marka** — Oyun içi lobideki prosedürel turuncu geometrik amblem kaldırıldı;
+  gerçek TR monogramı DLL'e **RCDATA** olarak gömüldü (`client/resources/truckroad_brand.rc` +
+  CMake `RC` dili), stb_image ile decode edilip DX11 SRV olarak çiziliyor.
+  Kenar çubuğundaki inline turuncu "A" SVG placeholder'ı ve başlıktaki yazı wordmark da
+  gerçek monogramla değiştirildi. Doğrulama: `python tools/verify_brand_resource.py`.
+- [DONE] **Sinematik 4K tır seçimi** — `cinematic_ets2.webp` (Scania Super) ve
+  `cinematic_ats.webp` (Western Star): kontrast + split-tone + vignette + keskinleştirme.
+  Ken-Burns drift yalnızca showcase sahnesinde, ışık süpürmesi hover'da, grain ve
+  letterbox statik. `hideForGame` ve `prefers-reduced-motion`'da tamamen kapalı.
+- [DONE] **WebView2 RAM 585 MB → 400 MB** (private 327 → 248 MB)
+  - Görseller artık **yalnızca ekrandayken** yükleniyor (`data-bg` + `mountDeferredBackgrounds`),
+    splash görseli DOM'dan çıkarılıyor, duvar kağıdı seçici/duyuru ızgarası ilgili sekmede kuruluyor
+  - Runtime görselleri WebP + ekranda görünen çözünürlük (3840×2143 JPEG 31,4 MB → 1920 WebP 7,9 MB)
+  - Harita rasterı 4096 → **2048** (decode 64 → 16 MB), kalibrasyon yine < 0,5 px
+  - Birebir kopya `truck_scania_branded_4k.jpg` + kullanılmayan geliştirme artıkları silindi
+  - Chromium bayrakları ölçüldü: `--renderer-process-limit=1` yok sayılıyor; `--disable-gpu`
+    private RAM'i 262 → 122 MB düşürüyor **ama** boşta CPU'yu %0,036 → %0,757'ye çıkarıyor →
+    sıfır-yük sözü bozulduğu için **uygulanmadı**
+  - Paket boyutu: Client **16,45 MB**, Patch **15,46 MB** (önceki 27,01 / 26,02 MB)
+
 ## Yeni Doğrulama Araçları
 
 | Araç | Amaç |
