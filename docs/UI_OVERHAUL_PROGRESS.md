@@ -5,11 +5,11 @@
 
 ## Görev Hatları Durumu
 
-- [IN PROGRESS] **HAT 1 — Sunucu Canlı Harita & Sunucu Durumu Sorgusu** (`shared/src`, `server/src`)
-  - Wire protokolü: `LiveDirectoryQuery = 0x17` (17 B) → `LiveDirectoryResponse = 0x18` (5 B TRMP header + kompakt UTF-8 JSON)
-  - `allow_unauthenticated_packet` + IP rate-limit koruması
+- [DONE] **HAT 1 — Sunucu Canlı Harita & Sunucu Durumu Sorgusu** (`shared/src`, `server/src`) — *Commit `e4b36c3`, 222/222 Rust testi yeşil*
+  - Wire protokolü: `LiveDirectoryQuery = 0x17` (17 B) → `LiveDirectoryResponse = 0x18` (5 B TRMP header + kompakt UTF-8 JSON, `<= 12000 B` UDP sınırı)
+  - `allow_unauthenticated_packet` + per-IP `check_directory_query` (4/s) rate-limit koruması
   - Sunucu adı, `v0.3.13`, çevrimiçi/128, AI trafik, 130 km/s, oyun saati/hava, çevrimiçi oyuncu listesi (ID, ad, X/Z, yaw, hız, NCZ) ve aktif DOS yol olayları (ID, tip, X/Z, TTL)
-  - Birim + entegrasyon testleri (`cargo test -p truckroad-shared -p truckroad-server`)
+  - Birim + canlı UDP entegrasyon testleri (`cargo test --workspace`: 222/222 yeşil)
 
 - [IN PROGRESS] **HAT 2 — Modern Masaüstü Launcher & CPU/RAM Optimizasyonu** (`launcher-rust/`, `src/`, `launcher-gui/src/`)
   - Kök neden CPU/RAM denetimi ve düzeltme (`tasklist.exe` / `netstat.exe` süreç doğurma yerine Win32 native API / olay güdümlü takip, `ControlFlow::Wait`, `hideForGame` sıfır yük modu, dirty-flag Canvas 2D harita, hafif CSS)
