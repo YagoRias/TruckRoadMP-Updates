@@ -379,52 +379,92 @@
   function handleLiveDirectoryUpdate(payload) {
     if (!payload) return;
     appState.directory = payload;
-    const online = Boolean(payload.online);
-    const data = payload.data || {};
-    const count = Number(data.players_online) || 0;
-    const ping = Number(payload.pingMs) || 0;
+
+    const europe1 = payload.servers?.europe1 || payload;
+    const local = payload.servers?.local || null;
+
+    const euOnline = Boolean(europe1?.online);
+    const euData = europe1?.data || {};
+    const euCount = Number(euData.players_online) || 0;
+    const euPing = Number(europe1?.pingMs) || 0;
+
+    const localOnline = Boolean(local?.online);
+    const localData = local?.data || {};
+    const localCount = Number(localData.players_online) || 0;
+    const localPing = Number(local?.pingMs) || 0;
+
+    const activeOnline = euOnline || localOnline || Boolean(payload.online);
+    const activeData = euOnline ? euData : (localOnline ? localData : (payload.data || {}));
+    const activeCount = euOnline ? euCount : (localOnline ? localCount : (Number(activeData.players_online) || 0));
+    const activePing = euOnline ? euPing : (localOnline ? localPing : (Number(payload.pingMs) || 0));
+    const activeLabel = euOnline
+      ? 'Europe 1'
+      : (localOnline ? (window.t ? window.t('server_local') : 'Yerel Sunucu') : 'Europe 1');
+
     const t = window.t || ((k) => k);
 
     // Topbar pill
     const topDot = document.getElementById('topbarServerDot');
     const topTxt = document.getElementById('topbarServerText');
-    if (topDot) topDot.className = `status-dot ${online ? 'online' : 'offline'}`;
+    if (topDot) topDot.className = `status-dot ${activeOnline ? 'online' : 'offline'}`;
     if (topTxt) {
-      topTxt.textContent = online
-        ? `Europe 1 · ${count} (${ping} ms)`
+      topTxt.textContent = activeOnline
+        ? `${activeLabel} · ${activeCount} (${activePing} ms)`
         : `Europe 1 · ${t('status_offline')}`;
     }
 
     // Selector ETS 2 live driver count
     const selDot = document.getElementById('selectorEts2Dot');
     const selTxt = document.getElementById('selectorEts2Drivers');
-    if (selDot) selDot.className = `status-dot ${online ? 'online' : 'offline'}`;
+    if (selDot) selDot.className = `status-dot ${activeOnline ? 'online' : 'offline'}`;
     if (selTxt) {
-      selTxt.textContent = online
-        ? t('drivers_online', { n: count })
+      selTxt.textContent = activeOnline
+        ? t('drivers_online', { n: activeCount })
         : t('status_offline');
     }
 
     // Showcase Europe 1 chip
+    const chipEu = document.getElementById('chipEurope1');
     const chipDot = document.getElementById('chipEurope1Dot');
     const chipCount = document.getElementById('chipEurope1Count');
-    if (chipDot) chipDot.className = `status-dot ${online ? 'online' : 'offline'}`;
+    if (chipDot) chipDot.className = `status-dot ${euOnline ? 'online' : 'offline'}`;
     if (chipCount) {
-      chipCount.textContent = online
-        ? `${t('drivers_count', { n: count })} · ${ping} ms`
+      chipCount.textContent = euOnline
+        ? `${t('drivers_count', { n: euCount })} · ${euPing} ms`
+        : t('status_offline');
+    }
+
+    // Showcase Local Server (`127.0.0.1:24699`) chip — auto-shown when online or selected
+    const chipLocal = document.getElementById('chipLocalServer');
+    const chipLocalDot = document.getElementById('chipLocalDot');
+    const chipLocalCount = document.getElementById('chipLocalCount');
+    const isLocalSelected = appState.config.serverHost === '127.0.0.1';
+    if (chipLocal) {
+      chipLocal.style.display = (localOnline || isLocalSelected) ? 'inline-flex' : 'none';
+      chipLocal.classList.toggle('selected', isLocalSelected);
+    }
+    if (chipEu) {
+      chipEu.classList.toggle('selected', !isLocalSelected);
+    }
+    if (chipLocalDot) {
+      chipLocalDot.className = `status-dot ${localOnline ? 'online' : 'offline'}`;
+    }
+    if (chipLocalCount) {
+      chipLocalCount.textContent = localOnline
+        ? `${t('drivers_count', { n: localCount })} · ${localPing} ms`
         : t('status_offline');
     }
 
     // Showcase world clock
     const clockEl = document.getElementById('statServerClockVal');
     if (clockEl) {
-      clockEl.textContent = online ? formatWorldClock(data.game_time_minutes) : '--:--';
+      clockEl.textContent = activeOnline ? formatWorldClock(activeData.game_time_minutes) : '--:--';
     }
 
     // News quick card live count
     const newsMapCount = document.getElementById('newsLiveMapCount');
     if (newsMapCount) {
-      newsMapCount.textContent = online ? t('drivers_on_road', { n: count }) : t('status_offline');
+      newsMapCount.textContent = activeOnline ? t('drivers_on_road', { n: activeCount }) : t('status_offline');
     }
 
     // Forward to dirty-flag Canvas 2D Live Map
@@ -437,6 +477,12 @@
     playClick();
     appState.config.serverHost = host;
     appState.config.serverPort = port;
+    const isLocal = host === '127.0.0.1';
+    document.getElementById('chipEurope1')?.classList.toggle('selected', !isLocal);
+    document.getElementById('chipLocalServer')?.classList.toggle('selected', isLocal);
+    if (window.LiveMap && window.LiveMap.selectServer) {
+      window.LiveMap.selectServer(isLocal ? 'local' : 'europe1');
+    }
     if (window.api?.saveAppConfig) {
       await window.api.saveAppConfig({ serverHost: host, serverPort: port }).catch(() => {});
     }

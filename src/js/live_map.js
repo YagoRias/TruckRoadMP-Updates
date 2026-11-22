@@ -86,12 +86,62 @@
   const cityByName = {};
   CITIES.forEach((c) => { cityByName[c.name] = c; });
 
+  function makeEmptySnapshot() {
+    return {
+      online: false,
+      pingMs: 0,
+      players_online: 0,
+      max_players: 128,
+      game_time_minutes: 720,
+      weather: 'clear',
+      speed_limit_kph: 130,
+      players: [],
+      events: []
+    };
+  }
+
+  function parseHostPort(input, defaultPort = 24699) {
+    const trimmed = String(input || '').trim();
+    if (!trimmed) return null;
+    const colonIdx = trimmed.lastIndexOf(':');
+    if (colonIdx > 0) {
+      const host = trimmed.slice(0, colonIdx).trim();
+      const portStr = trimmed.slice(colonIdx + 1).trim();
+      if (!host || /\s/.test(host) || !/^\d+$/.test(portStr)) return null;
+      const port = Number(portStr);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      return { host, port };
+    }
+    if (/\s/.test(trimmed)) return null;
+    return { host: trimmed, port: defaultPort };
+  }
+
+  function normalizeSnapshot(raw) {
+    if (!raw) return makeEmptySnapshot();
+    const d = raw.data || {};
+    return {
+      host: raw.host || '',
+      port: Number(raw.port) || 24699,
+      online: Boolean(raw.online),
+      pingMs: Number(raw.pingMs) || 0,
+      players_online: Number(d.players_online) || 0,
+      max_players: Number(d.max_players) || 128,
+      game_time_minutes: Number(d.game_time_minutes ?? 720),
+      weather: d.weather || 'clear',
+      speed_limit_kph: Number(d.speed_limit_kph) || 130,
+      players: Array.isArray(d.players) ? d.players : [],
+      events: Array.isArray(d.events) ? d.events : []
+    };
+  }
+
   const state = {
     canvas: null,
     ctx: null,
     active: false,
     suspended: false,
-    serverKey: 'europe1', // 'europe1' | 'events'
+    serverKey: 'europe1', // 'europe1' | 'local' | 'custom' | 'events'
+    userPickedServer: false,
+    customAddress: localStorage.getItem('trmp_map_custom_addr') || '',
     listTab: 'players',   // 'players' | 'events'
     search: '',
     selectedId: null,
@@ -113,18 +163,20 @@
       roads: true,
       ncz: true
     },
-    directory: {
-      online: false,
-      pingMs: 0,
-      players_online: 0,
-      max_players: 128,
-      game_time_minutes: 720,
-      weather: 'clear',
-      speed_limit_kph: 130,
-      players: [],
-      events: []
-    }
+    snapshots: {
+      europe1: makeEmptySnapshot(),
+      local: makeEmptySnapshot(),
+      custom: makeEmptySnapshot()
+    },
+    directory: makeEmptySnapshot()
   };
+
+  function getActiveDirectory() {
+    if (state.serverKey === 'local') return state.snapshots.local;
+    if (state.serverKey === 'custom') return state.snapshots.custom;
+    if (state.serverKey === 'europe1') return state.snapshots.europe1;
+    return makeEmptySnapshot();
+  }
 
   function worldToScreen(wx, wz, width, height) {
     const baseScale = Math.min(width / (WORLD_MAX_X - WORLD_MIN_X), height / (WORLD_MAX_Z - WORLD_MIN_Z)) * 1.15;
@@ -146,13 +198,15 @@
   }
 
   function getActivePlayers() {
-    if (state.serverKey !== 'europe1' || !state.directory.online) return [];
-    return Array.isArray(state.directory.players) ? state.directory.players : [];
+    const dir = getActiveDirectory();
+    if (state.serverKey === 'events' || !dir || !dir.online) return [];
+    return Array.isArray(dir.players) ? dir.players : [];
   }
 
   function getActiveEvents() {
-    if (state.serverKey !== 'europe1' || !state.directory.online) return [];
-    return Array.isArray(state.directory.events) ? state.directory.events : [];
+    const dir = getActiveDirectory();
+    if (state.serverKey === 'events' || !dir || !dir.online) return [];
+    return Array.isArray(dir.events) ? dir.events : [];
   }
 
   function formatTtl(sec) {
@@ -386,17 +440,43 @@
     ctx.restore();
   }
 
+  function syncServerTabButtons() {
+    document.getElementById('mapSrvEurope1')?.classList.toggle('active', state.serverKey === 'europe1');
+    document.getElementById('mapSrvLocal')?.classList.toggle('active', state.serverKey === 'local');
+    document.getElementById('mapSrvCustom')?.classList.toggle('active', state.serverKey === 'custom');
+    document.getElementById('mapSrvEvents')?.classList.toggle('active', state.serverKey === 'events');
+  }
+
   function renderSidebarList() {
     const listEl = document.getElementById('mapEntityList');
     const headingEl = document.getElementById('mapListHeading');
     const countEl = document.getElementById('mapListCount');
     const srvCountEl = document.getElementById('mapSrvEurope1Count');
+    const srvLocalCountEl = document.getElementById('mapSrvLocalCount');
+    const srvCustomCountEl = document.getElementById('mapSrvCustomCount');
     const t = window.t || ((k) => k);
 
+    state.directory = getActiveDirectory();
+    syncServerTabButtons();
+
     if (srvCountEl) {
-      srvCountEl.textContent = state.directory.online
-        ? String(state.directory.players_online || 0)
+      srvCountEl.textContent = state.snapshots.europe1.online
+        ? String(state.snapshots.europe1.players_online || 0)
         : t('status_offline');
+    }
+    if (srvLocalCountEl) {
+      srvLocalCountEl.textContent = state.snapshots.local.online
+        ? String(state.snapshots.local.players_online || 0)
+        : t('status_offline');
+    }
+    if (srvCustomCountEl) {
+      if (state.snapshots.custom.online) {
+        srvCustomCountEl.textContent = String(state.snapshots.custom.players_online || 0);
+      } else if (state.customAddress) {
+        srvCustomCountEl.textContent = state.customAddress;
+      } else {
+        srvCustomCountEl.textContent = 'IP:Port';
+      }
     }
 
     // Update world pill
@@ -411,7 +491,7 @@
 
     const q = state.search.trim().toLowerCase();
 
-    if (state.serverKey !== 'europe1' || !state.directory.online) {
+    if (state.serverKey === 'events' || !state.directory.online) {
       if (headingEl) headingEl.textContent = state.listTab === 'players' ? t('map_players_online') : t('map_events_active');
       if (countEl) countEl.textContent = '0';
       listEl.innerHTML = `<div style="padding:18px 8px; font-size:12.5px; color:var(--text-muted); text-align:center;">${t('map_server_offline')}</div>`;
@@ -629,6 +709,19 @@
       });
     }
 
+    const customInput = document.getElementById('mapCustomHostInput');
+    if (customInput) {
+      if (state.customAddress && !customInput.value) {
+        customInput.value = state.customAddress;
+      }
+      customInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          window.LiveMap?.connectCustomServer();
+        }
+      });
+    }
+
     window.addEventListener('resize', () => {
       if (state.active && !state.suspended) drawMap();
     });
@@ -644,6 +737,7 @@
 
   window.LiveMap = {
     init,
+    parseHostPort,
     setActive(isActive) {
       state.active = Boolean(isActive);
       if (state.active && !state.suspended) {
@@ -659,29 +753,112 @@
     },
     updateData(payload) {
       if (!payload) return;
-      const d = payload.data || {};
-      state.directory = {
-        online: Boolean(payload.online),
-        pingMs: Number(payload.pingMs) || 0,
-        players_online: Number(d.players_online) || 0,
-        max_players: Number(d.max_players) || 128,
-        game_time_minutes: Number(d.game_time_minutes ?? 720),
-        weather: d.weather || 'clear',
-        speed_limit_kph: Number(d.speed_limit_kph) || 130,
-        players: Array.isArray(d.players) ? d.players : [],
-        events: Array.isArray(d.events) ? d.events : []
-      };
+      if (payload.servers && typeof payload.servers === 'object') {
+        if (payload.servers.europe1) {
+          state.snapshots.europe1 = normalizeSnapshot(payload.servers.europe1);
+        }
+        if (payload.servers.local) {
+          state.snapshots.local = normalizeSnapshot(payload.servers.local);
+        }
+        if (payload.servers.custom) {
+          state.snapshots.custom = normalizeSnapshot(payload.servers.custom);
+        }
+      } else {
+        const snap = normalizeSnapshot(payload);
+        const h = String(payload.host || '').toLowerCase();
+        const p = Number(payload.port) || 24699;
+        if ((h === '127.0.0.1' || h === 'localhost') && p === 24699) {
+          state.snapshots.local = snap;
+        } else if (!h || (h === 'olivia.hidencloud.com' && p === 24699)) {
+          state.snapshots.europe1 = snap;
+        } else {
+          state.snapshots.custom = snap;
+        }
+      }
+
+      // Auto-select Local Server (`127.0.0.1:24699`) when Europe 1 is offline and Local is online
+      if (
+        !state.userPickedServer &&
+        state.serverKey === 'europe1' &&
+        !state.snapshots.europe1.online &&
+        state.snapshots.local.online
+      ) {
+        state.serverKey = 'local';
+      }
+
+      state.directory = getActiveDirectory();
       if (state.active && !state.suspended) {
         renderSidebarList();
         drawMap();
       }
     },
     selectServer(key) {
+      state.userPickedServer = true;
       state.serverKey = key;
-      document.getElementById('mapSrvEurope1')?.classList.toggle('active', key === 'europe1');
-      document.getElementById('mapSrvEvents')?.classList.toggle('active', key === 'events');
+      state.selectedId = null;
+      state.selectedType = null;
+      syncServerTabButtons();
+
+      if (!state.suspended && window.api?.getLiveDirectory) {
+        if (key === 'local') {
+          window.api.getLiveDirectory('127.0.0.1', 24699).then((res) => {
+            if (res) window.LiveMap.updateData(res);
+          }).catch(() => {});
+        } else if (key === 'europe1') {
+          window.api.getLiveDirectory('olivia.hidencloud.com', 24699).then((res) => {
+            if (res) window.LiveMap.updateData(res);
+          }).catch(() => {});
+        } else if (key === 'custom') {
+          const inp = document.getElementById('mapCustomHostInput');
+          const parsed = parseHostPort(inp?.value || state.customAddress, 24699);
+          if (parsed) {
+            window.api.getLiveDirectory(parsed.host, parsed.port, { isCustom: true }).then((res) => {
+              if (res) window.LiveMap.updateData(res);
+            }).catch(() => {});
+          } else if (inp) {
+            inp.focus();
+          }
+        }
+      }
+
       renderSidebarList();
       drawMap();
+    },
+    async connectCustomServer(rawAddr) {
+      const inp = document.getElementById('mapCustomHostInput');
+      const candidate = rawAddr !== undefined ? rawAddr : (inp ? inp.value : state.customAddress);
+      const parsed = parseHostPort(candidate, 24699);
+      if (!parsed) {
+        if (window.showToast) {
+          window.showToast('Lütfen geçerli bir IP:Port adresi girin (örn: 127.0.0.1:24699).', 'error');
+        }
+        return false;
+      }
+
+      const formatted = `${parsed.host}:${parsed.port}`;
+      state.customAddress = formatted;
+      localStorage.setItem('trmp_map_custom_addr', formatted);
+      if (inp) inp.value = formatted;
+
+      state.userPickedServer = true;
+      if ((parsed.host === '127.0.0.1' || parsed.host.toLowerCase() === 'localhost') && parsed.port === 24699) {
+        state.serverKey = 'local';
+      } else if (parsed.host.toLowerCase() === 'olivia.hidencloud.com' && parsed.port === 24699) {
+        state.serverKey = 'europe1';
+      } else {
+        state.serverKey = 'custom';
+      }
+      syncServerTabButtons();
+
+      if (window.api?.getLiveDirectory) {
+        try {
+          const res = await window.api.getLiveDirectory(parsed.host, parsed.port, { isCustom: true });
+          if (res) window.LiveMap.updateData(res);
+        } catch (_) {}
+      }
+      renderSidebarList();
+      drawMap();
+      return true;
     },
     setListTab(tab) {
       state.listTab = tab;

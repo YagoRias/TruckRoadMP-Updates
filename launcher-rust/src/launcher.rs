@@ -42,6 +42,56 @@ static EXIT_WHEN_GAME_ENDS: AtomicBool = AtomicBool::new(false);
 static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(true);
 static WINDOW_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static GAME_SUSPENDED_MODE: AtomicBool = AtomicBool::new(false);
+static LIVE_MAP_CUSTOM_TARGET: std::sync::Mutex<Option<(String, u16)>> =
+    std::sync::Mutex::new(None);
+
+/// Queries Europe 1 (`olivia.hidencloud.com:24699`), Local Server (`127.0.0.1:24699`),
+/// and any active custom `IP:Port` target, returning a unified LiveMap directory payload.
+fn query_combined_live_directory(
+    primary_host: &str,
+    primary_port: u16,
+    custom_target: Option<(String, u16)>,
+) -> serde_json::Value {
+    let europe1 = server::query_live_directory("olivia.hidencloud.com", 24699);
+    let local = server::query_live_directory("127.0.0.1", 24699);
+
+    let custom = match custom_target {
+        Some((ref ch, cp)) => {
+            if ch.eq_ignore_ascii_case("olivia.hidencloud.com") && cp == 24699 {
+                Some(europe1.clone())
+            } else if server::is_loopback_host(ch) && cp == 24699 {
+                Some(local.clone())
+            } else {
+                Some(server::query_live_directory(ch, cp))
+            }
+        }
+        None => None,
+    };
+
+    let mut primary = if primary_host.eq_ignore_ascii_case("olivia.hidencloud.com") && primary_port == 24699 {
+        // If Europe 1 is offline and Local 127.0.0.1:24699 is online, keep Europe 1 in `servers.europe1`
+        // while also surfacing local status cleanly.
+        europe1.clone()
+    } else if server::is_loopback_host(primary_host) && primary_port == 24699 {
+        local.clone()
+    } else if let Some(ref c) = custom {
+        c.clone()
+    } else {
+        server::query_live_directory(primary_host, primary_port)
+    };
+
+    if let Some(obj) = primary.as_object_mut() {
+        obj.insert(
+            "servers".to_string(),
+            serde_json::json!({
+                "europe1": europe1,
+                "local": local,
+                "custom": custom
+            }),
+        );
+    }
+    primary
+}
 
 /// Pure state-machine predicate governing Rust-side `LiveDirectoryQuery` polling.
 /// Returns `true` ONLY when the launcher window is visible, not minimized, and
@@ -329,7 +379,12 @@ fn main() {
 
             if last_poll.elapsed() >= std::time::Duration::from_secs(4) {
                 let cfg = config::load_config();
-                let snapshot = server::query_live_directory(&cfg.server_host, cfg.server_port);
+                let custom_target = LIVE_MAP_CUSTOM_TARGET.lock().ok().and_then(|g| g.clone());
+                let snapshot = query_combined_live_directory(
+                    &cfg.server_host,
+                    cfg.server_port,
+                    custom_target,
+                );
                 last_poll = std::time::Instant::now();
 
                 // Re-check visibility after network wait before waking WebView
@@ -776,9 +831,22 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
         }
         "get-live-directory" => {
             let cfg = config::load_config();
-            let host = env.args.get("host").and_then(|v| v.as_str()).unwrap_or(&cfg.server_host);
-            let port = env.args.get("port").and_then(|v| v.as_u64()).map(|p| p as u16).unwrap_or(cfg.server_port);
-            let res = server::query_live_directory(host, port);
+            let (host, port) = if let Some(addr_str) = env.args.get("address").and_then(|v| v.as_str()) {
+                server::parse_host_port(addr_str, 24699)
+                    .unwrap_or_else(|| (cfg.server_host.clone(), cfg.server_port))
+            } else {
+                let h = env.args.get("host").and_then(|v| v.as_str()).unwrap_or(&cfg.server_host);
+                let p = env.args.get("port").and_then(|v| v.as_u64()).map(|p| p as u16).unwrap_or(cfg.server_port);
+                (h.to_string(), p)
+            };
+            let is_custom = env.args.get("isCustom").and_then(|v| v.as_bool()).unwrap_or(false);
+            if is_custom {
+                if let Ok(mut guard) = LIVE_MAP_CUSTOM_TARGET.lock() {
+                    *guard = Some((host.clone(), port));
+                }
+            }
+            let custom_target = LIVE_MAP_CUSTOM_TARGET.lock().ok().and_then(|g| g.clone());
+            let res = query_combined_live_directory(&host, port, custom_target);
             resolve_ipc(&proxy, id, res);
         }
         "check-telemetry" => {
@@ -1863,7 +1931,7 @@ fn get_preload_script() -> &'static str {
             onGameStatusUpdate: (cb) => addEventListener('game-status-update', cb),
 
             pingServer: (host, port) => invoke('ping-server', { host, port }),
-            getLiveDirectory: (host, port) => invoke('get-live-directory', { host, port }),
+            getLiveDirectory: (host, port, opts) => invoke('get-live-directory', Object.assign({ host, port }, opts || {})),
             onLiveDirectoryUpdate: (cb) => addEventListener('live-directory-updated', cb),
             startLocalServer: () => invoke('start-local-server'),
             checkServerRunning: () => invoke('check-server-running'),

@@ -204,6 +204,12 @@
                     <span id="chipEurope1Count" class="server-chip-count">—</span>
                   </button>
 
+                  <button class="server-inline-chip" id="chipLocalServer" style="display:none;" onclick="selectTargetServer('127.0.0.1', 24699, 'Yerel Sunucu')">
+                    <span id="chipLocalDot" class="status-dot online"></span>
+                    <strong data-i18n="server_local">Yerel Sunucu</strong>
+                    <span id="chipLocalCount" class="server-chip-count">127.0.0.1</span>
+                  </button>
+
                   <button class="server-inline-chip disabled" id="chipEvents" type="button">
                     <span class="status-dot offline"></span>
                     <strong data-i18n="server_events">Etkinlik</strong>
@@ -334,10 +340,19 @@
                   <span class="srv-name">Europe 1</span>
                   <span id="mapSrvEurope1Count" class="srv-sub">0</span>
                 </button>
-                <button id="mapSrvEvents" class="map-server-tab" onclick="window.LiveMap && window.LiveMap.selectServer('events')">
-                  <span class="srv-name" data-i18n="server_events">Etkinlik</span>
-                  <span class="srv-sub" data-i18n="status_offline">Çevrimdışı</span>
+                <button id="mapSrvLocal" class="map-server-tab" onclick="window.LiveMap && window.LiveMap.selectServer('local')">
+                  <span class="srv-name" data-i18n="server_local">Yerel Sunucu</span>
+                  <span id="mapSrvLocalCount" class="srv-sub" data-i18n="status_offline">Çevrimdışı</span>
                 </button>
+                <button id="mapSrvCustom" class="map-server-tab" onclick="window.LiveMap && window.LiveMap.selectServer('custom')">
+                  <span class="srv-name" data-i18n="server_custom">Özel IP</span>
+                  <span id="mapSrvCustomCount" class="srv-sub">IP:Port</span>
+                </button>
+              </div>
+
+              <div id="mapCustomServerBox" class="map-custom-server-box">
+                <input id="mapCustomHostInput" type="text" class="map-custom-input" data-i18n-placeholder="map_custom_placeholder" placeholder="127.0.0.1:24699 veya IP:Port">
+                <button id="mapCustomConnectBtn" class="map-custom-btn" onclick="window.LiveMap && window.LiveMap.connectCustomServer()" data-i18n="btn_connect_short">Bağlan</button>
               </div>
 
               <div class="map-subtabs">

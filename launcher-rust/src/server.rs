@@ -4,18 +4,50 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use truckroad_shared::packet::{PacketType, WorldStateQueryPacket, WorldStateSyncPacket, MAGIC_HEADER};
 
+pub fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim();
+    h == "127.0.0.1" || h.eq_ignore_ascii_case("localhost") || h == "::1"
+}
+
+/// Parses a `"host"` or `"host:port"` string into `(host, port)`, using `default_port`
+/// when no `:port` suffix is provided. Rejects empty hosts or ports `0` / `>65535`.
+pub fn parse_host_port(input: &str, default_port: u16) -> Option<(String, u16)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some((h, p_str)) = trimmed.rsplit_once(':') {
+        let host = h.trim();
+        let port_str = p_str.trim();
+        if host.is_empty() || host.contains(char::is_whitespace) {
+            return None;
+        }
+        let port: u32 = port_str.parse().ok()?;
+        if port == 0 || port > 65535 {
+            return None;
+        }
+        Some((host.to_string(), port as u16))
+    } else {
+        if trimmed.contains(char::is_whitespace) || default_port == 0 {
+            return None;
+        }
+        Some((trimmed.to_string(), default_port))
+    }
+}
+
 pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
-    let clean_host = if host.is_empty() { "olivia.hidencloud.com" } else { host };
+    let clean_host = if host.trim().is_empty() { "olivia.hidencloud.com" } else { host.trim() };
     let clean_port = if port == 0 { 24699 } else { port };
     let addr = format!("{}:{}", clean_host, clean_port);
 
     let socket = match UdpSocket::bind("0.0.0.0:0") {
         Ok(s) => s,
-        Err(_) => return serde_json::json!({ "online": false, "pingMs": 0, "error": "Bind failed" }),
+        Err(_) => return serde_json::json!({ "host": clean_host, "port": clean_port, "online": false, "pingMs": 0, "error": "Bind failed" }),
     };
 
-    if socket.set_read_timeout(Some(Duration::from_millis(1200))).is_err() {
-        return serde_json::json!({ "online": false, "pingMs": 0, "error": "Timeout set failed" });
+    let timeout_ms = if is_loopback_host(clean_host) { 300 } else { 1200 };
+    if socket.set_read_timeout(Some(Duration::from_millis(timeout_ms))).is_err() {
+        return serde_json::json!({ "host": clean_host, "port": clean_port, "online": false, "pingMs": 0, "error": "Timeout set failed" });
     }
 
     let start_instant = Instant::now();
@@ -31,7 +63,7 @@ pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
     packet[9..17].copy_from_slice(&now_ms.to_le_bytes()); // Timestamp
 
     if socket.send_to(&packet, &addr).is_err() {
-        return serde_json::json!({ "online": false, "pingMs": 0, "error": "Send failed" });
+        return serde_json::json!({ "host": clean_host, "port": clean_port, "online": false, "pingMs": 0, "error": "Send failed" });
     }
 
     let mut buf = [0u8; 64];
@@ -39,6 +71,8 @@ pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
         Ok((len, _)) if len > 0 => {
             let ping_ms = start_instant.elapsed().as_millis() as u64;
             serde_json::json!({
+                "host": clean_host,
+                "port": clean_port,
                 "online": true,
                 "pingMs": ping_ms,
                 "bytes": len
@@ -46,6 +80,8 @@ pub fn ping_server(host: &str, port: u16) -> serde_json::Value {
         }
         _ => {
             serde_json::json!({
+                "host": clean_host,
+                "port": clean_port,
                 "online": false,
                 "pingMs": 0,
                 "error": "Timeout"
@@ -125,11 +161,12 @@ pub fn query_live_directory(host: &str, port: u16) -> serde_json::Value {
 
     let socket = match UdpSocket::bind("0.0.0.0:0") {
         Ok(s) => s,
-        Err(_) => return serde_json::json!({ "online": false, "pingMs": 0, "error": "Bind failed", "data": null }),
+        Err(_) => return serde_json::json!({ "host": clean_host, "port": clean_port, "online": false, "pingMs": 0, "error": "Bind failed", "data": null }),
     };
 
-    if socket.set_read_timeout(Some(Duration::from_millis(1200))).is_err() {
-        return serde_json::json!({ "online": false, "pingMs": 0, "error": "Timeout set failed", "data": null });
+    let timeout_ms = if is_loopback_host(clean_host) { 300 } else { 1200 };
+    if socket.set_read_timeout(Some(Duration::from_millis(timeout_ms))).is_err() {
+        return serde_json::json!({ "host": clean_host, "port": clean_port, "online": false, "pingMs": 0, "error": "Timeout set failed", "data": null });
     }
 
     let start_instant = Instant::now();
@@ -154,6 +191,8 @@ pub fn query_live_directory(host: &str, port: u16) -> serde_json::Value {
                 if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&buf[5..len]) {
                     let ping_ms = start_instant.elapsed().as_millis() as u64;
                     return serde_json::json!({
+                        "host": clean_host,
+                        "port": clean_port,
                         "online": true,
                         "pingMs": ping_ms,
                         "fallback": false,
@@ -169,11 +208,13 @@ pub fn query_live_directory(host: &str, port: u16) -> serde_json::Value {
     if ping.get("online").and_then(|v| v.as_bool()).unwrap_or(false) {
         let ping_ms = ping.get("pingMs").and_then(|v| v.as_u64()).unwrap_or(0);
         return serde_json::json!({
+            "host": clean_host,
+            "port": clean_port,
             "online": true,
             "pingMs": ping_ms,
             "fallback": true,
             "data": {
-                "name": "TruckRoad Europe 1",
+                "name": if is_loopback_host(clean_host) { "Yerel Sunucu" } else { "TruckRoad Europe 1" },
                 "version": "v0.3.13",
                 "players_online": 0,
                 "max_players": 128,
@@ -190,6 +231,8 @@ pub fn query_live_directory(host: &str, port: u16) -> serde_json::Value {
     }
 
     serde_json::json!({
+        "host": clean_host,
+        "port": clean_port,
         "online": false,
         "pingMs": 0,
         "fallback": false,
@@ -222,6 +265,28 @@ pub fn start_local_server(root_dir: &Path) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_host_port() {
+        assert_eq!(
+            parse_host_port("127.0.0.1:24699", 24699),
+            Some(("127.0.0.1".to_string(), 24699))
+        );
+        assert_eq!(
+            parse_host_port("  127.0.0.1:24700  ", 24699),
+            Some(("127.0.0.1".to_string(), 24700))
+        );
+        assert_eq!(
+            parse_host_port("olivia.hidencloud.com", 24699),
+            Some(("olivia.hidencloud.com".to_string(), 24699))
+        );
+        assert_eq!(parse_host_port("", 24699), None);
+        assert_eq!(parse_host_port("   ", 24699), None);
+        assert_eq!(parse_host_port(":24699", 24699), None);
+        assert_eq!(parse_host_port("127.0.0.1:0", 24699), None);
+        assert_eq!(parse_host_port("127.0.0.1:70000", 24699), None);
+        assert_eq!(parse_host_port("127.0.0.1:abc", 24699), None);
+    }
 
     #[test]
     fn test_ping_packet_structure() {

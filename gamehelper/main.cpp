@@ -439,10 +439,13 @@ SharedSessionHandles SetupSharedSession(const LaunchConfig& cfg) {
         if (launcherProvided) {
             if (writable) {
                 // Launcher alanları doldurdu - SADECE eksik alanları tamamla, mevcut
-                // ticket'a DOKUNMA.
+                // ticket'a ve v3 broker alanlarına (requested_host, requested_port,
+                // request_seq, response_seq, ticket_status, status_detail) DOKUNMA.
                 if (pData->magic != TRMP_MAGIC) {
                     pData->magic = TRMP_MAGIC;
-                    pData->version = 2;
+                    pData->version = TRMP_SESSION_VERSION;
+                } else if (pData->version < TRMP_SESSION_VERSION) {
+                    pData->version = TRMP_SESSION_VERSION;
                 }
                 if (pData->username[0] == '\0') {
                     WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
@@ -456,34 +459,44 @@ SharedSessionHandles SetupSharedSession(const LaunchConfig& cfg) {
                 if (pData->server_port == 0) {
                     pData->server_port = cfg.serverPort;
                 }
+                if (pData->language[0] == '\0') {
+                    wchar_t envLang[16] = { 0 };
+                    if (GetEnvironmentVariableW(L"TRMP_LANG", envLang, 16) > 0 && _wcsicmp(envLang, L"en") == 0) {
+                        strcpy_s(pData->language, sizeof(pData->language), "en");
+                    } else {
+                        strcpy_s(pData->language, sizeof(pData->language), "tr");
+                    }
+                }
                 // Clear stale CLIENT_READ bit from a previous game session while keeping active|verified
                 pData->flags = (pData->flags & ~TRMP_FLAG_CLIENT_READ) | TRMP_FLAG_ACTIVE | TRMP_FLAG_RUST_VERIFIED;
             }
             if (hasTicket) {
-                HelperLog(L"[SharedMem] Session data provided by launcher (shared memory).");
+                HelperLog(L"[SharedMem] Session data provided by launcher (shared memory v3).");
             } else {
-                // Eşleme var ama ticket yok - eski launcher yolu (komut satırı /
-                // ortam değişkeni) denenir.
+                // Eşleme var ama başlangıçta ticket boş: SharedMem v3 dinamik lobi broker
+                // mimarisinde ticket oyun içi lobide sunucu seçildiğinde üretilir.
                 if (writable && !cfg.sessionTicket.empty()) {
                     WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
                     HelperLog(L"[SharedMem] Ticket, eski launcher kanalindan alindi (legacy).");
                 } else {
-                    HelperLog(L"[SharedMem Warning] Hicbir kanaldan ticket alinamadi - oyun kimlik dogrulamadan baglanacak.");
+                    HelperLog(L"[SharedMem] SharedMem v3 dynamic ticket broker active (ticket will be minted on lobby server selection).");
                 }
             }
         } else {
             // Geriye dönük uyumluluk yolu: launcher paylaşılan belleği yazmadı.
             ZeroMemory(pData, sizeof(TruckRoadSharedSession));
             pData->magic = TRMP_MAGIC;
-            pData->version = 2;
+            pData->version = TRMP_SESSION_VERSION;
             pData->steam_id = cfg.steamId;
             pData->server_port = cfg.serverPort;
             pData->flags = TRMP_FLAG_ACTIVE | TRMP_FLAG_RUST_VERIFIED;
+            strcpy_s(pData->language, sizeof(pData->language), "tr");
+            pData->ticket_status = cfg.sessionTicket.empty() ? TRMP_TICKET_STATUS_IDLE : TRMP_TICKET_STATUS_OK;
 
             WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
             WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
             WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
-            HelperLog(L"[SharedMem] Session data written by gamehelper (legacy fallback).");
+            HelperLog(L"[SharedMem] Session data written by gamehelper (legacy fallback v3).");
         }
 
         // Also duplicate to Local\TruckRoadMP_LaunchConfig
