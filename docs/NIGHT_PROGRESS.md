@@ -5,12 +5,14 @@
 
 ## Hat Durumu
 
-- [ ] **HAT 1 — Motor-Native 3B Tır, Modifiye, Konum/Rotasyon Denetimi & Kutu Çizimini Öldürme** (`hat1-native3d`)
+- [x] **[DONE] HAT 1 — Motor-Native 3B Tır, Modifiye, Konum/Rotasyon Denetimi & Kutu Çizimini Öldürme** (`f12acc3`: binary-doğrulamalı roll işareti düzeltmesi, `/home` VFS kök neden düzeltmesi, `is_world_ready` export kapısı, 55 blokluk sıfır-DLC vanilya `scania.s_2016` yedeği, MinGW+MSVC SEH & sahne değişim koruması, ImGui kutu çizimi kalıcı olarak kaldırıldı — `test_actor_probe` 97/97, `test_interp_ghost` 28/28, `test_dlc_fallback` 70/70, `test_cheat_invoke` 64/64, `test_sii_sanitize` 23/23)
 - [x] **[DONE] HAT 2 — Gerçek Prism3D Aktif Kamera Matrisi (ETS2 + ATS `count == 1`, 0 Kayma)** (`55bedad`, `test_camera_probe` 88/88, `test_vehicle_render` 16/16, `test_world_events` 971/971)
-- [ ] **HAT 3 — Gerçek Yollarda Giden 3B Senkronlu AI Trafik (`roads.bin` Sunucu + Native 3B İstemci)** (`hat3-ai-traffic` — Faz 3A birleştiriliyor)
+- [ ] **HAT 3 — Gerçek Yollarda Giden 3B Senkronlu AI Trafik (`roads.bin` Sunucu + Native 3B İstemci)** (`hat3-ai-traffic` — **Faz 3A `[DONE]`** `5d69973`: 112.492 segment `roads.bin`, `cargo test` 214/214, `test_native_ai` 202/202, `server-deploy-vds/roads.bin`; **Faz 3B istemci bağlantısı devam ediyor**)
 - [ ] **HAT 4 — Tam Doğrulama, Paketleme & `v0.3.12` Yayını**
 
 ## Checkpoint Günlüğü
 
 - *2026-11-22 05:06:* Başlangıç dosyaları okundu, 3 paralel swarm işçisi (`hat1-native3d`, `hat2-camera-re`, `hat3-ai-traffic`) başlatılıyor.
 - *2026-11-22 14:49:* **HAT 2 (`[DONE]`)** `master`'a birleştirildi (`55bedad`), ETS2+ATS 6/6 tekil kamera imzası & 88/88 `test_camera_probe` doğrulandı, `ETS2_ENGINE_RE_NOTES.md` güncellendi.
+- *2026-11-22 14:52:* **HAT 3 Faz 3A (`[DONE]`)** `master`'a birleştirildi (`5d69973`), `cargo test --workspace` 214/214 + `test_native_ai` 202/202 yeşil, `origin/master`'a push edildi.
+- *2026-11-22 14:53:* **HAT 1 (`[DONE]`)** `master`'a birleştirildi (`f12acc3`), tüm C++ testleri geçti (97/97, 28/28, 70/70, 64/64, 23/23), `origin/master`'a push ediliyor ve **HAT 3 Faz 3B** başlatılıyor.
