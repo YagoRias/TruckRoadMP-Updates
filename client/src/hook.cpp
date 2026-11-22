@@ -214,18 +214,20 @@ static float s_cursor_y = 540.0f;
 
 /// True while the mod's own UI owns the mouse.
 ///
-/// The mouse is only taken away from the game WHILE DRIVING. In the menus the
-/// game needs the mouse: its menu cursor is driven by the same raw input, and
-/// a swallowed delta freezes it - the menu items (Kariyere Devam Et, ...) could
-/// not be clicked at all.
-///
-/// The connection panel is the exception: it is a normal ImGui window with
-/// buttons of its own, and it can appear outside of a driving session (the
-/// server connection drops in the main menu as well). Without the mouse the
-/// "Simdi Baglan" button would be dead.
+/// - While the fullscreen Welcome / ServerSelect lobby is visible in the main
+///   menu (!in_game), ImGui MUST own 100% of mouse events so clicks never leak
+///   to ETS 2 behind it.
+/// - The instant the lobby transitions to Dismissed, mouse ownership immediately
+///   returns to ETS 2's main menu (unless the connection panel is open).
+/// - While driving (in_game), the lobby is always dismissed and cursor_mode
+///   drives mouse ownership (TAB RMB / Chat / Modals / Connection panel).
 static bool UiOwnsMouse() {
-    return g_gui.is_cursor_mode() &&
-           (g_telemetry_data.in_game || g_gui.is_connection_panel_open());
+    lobby::MouseOwnershipInput in{};
+    in.in_game = g_telemetry_data.in_game;
+    in.lobby_open = g_gui.is_lobby_open(g_telemetry_data.in_game);
+    in.connection_panel_open = g_gui.is_connection_panel_open();
+    in.cursor_mode = g_gui.is_cursor_mode();
+    return lobby::ComputeUiOwnsMouse(in);
 }
 
 // Puts the ImGui cursor exactly on the system cursor.
@@ -263,6 +265,7 @@ static auto s_last_esc_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f12_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f10_toggle_time = std::chrono::steady_clock::time_point{};
 static auto s_last_f3_toggle_time = std::chrono::steady_clock::time_point{};
+static auto s_last_f9_toggle_time = std::chrono::steady_clock::time_point{};
 
 // Key-release latch shared by EVERY input layer (WndProc, RawInput and hardware polling).
 //
@@ -281,6 +284,7 @@ enum HotkeySlot {
     HK_CHAT_GLOBAL= 'Y',      // 0x59
     HK_ESCAPE     = VK_ESCAPE,
     HK_F3         = VK_F3,
+    HK_F9         = VK_F9,
     HK_F10        = VK_F10,
     HK_F12        = VK_F12,
     HK_SLOT_COUNT = 256
@@ -297,6 +301,7 @@ static int ResolveHotkeySlot(USHORT vkey, USHORT scan) {
     if (vkey == 'Y'  || vkey == 'y'  || scan == 0x15) return HK_CHAT_GLOBAL;
     if (vkey == VK_ESCAPE || scan == 0x01) return HK_ESCAPE;
     if (vkey == VK_F3)  return HK_F3;
+    if (vkey == VK_F9 || scan == 0x43) return HK_F9;
     if (vkey == VK_F10) return HK_F10;
     if (vkey == VK_F12) return HK_F12;
     return -1;
@@ -321,7 +326,7 @@ static void TriggerTabToggle() {
     }
     s_last_tab_toggle_time = now;
 
-    if (g_gui.is_chat_open()) {
+    if (g_gui.is_chat_open() || g_gui.is_lobby_open(g_telemetry_data.in_game)) {
         return;
     }
 
@@ -390,7 +395,8 @@ static void TriggerChatOpen(int channel) {
     }
     s_last_chat_toggle_time = now;
 
-    if (g_gui.is_chat_open() || g_gui.is_tab_open() || g_gui.is_modal_open()) return;
+    if (g_gui.is_chat_open() || g_gui.is_tab_open() || g_gui.is_modal_open() ||
+        g_gui.is_lobby_open(g_telemetry_data.in_game)) return;
 
     g_gui.set_chat_channel(channel);
     g_gui.set_chat_open(true);
@@ -410,6 +416,11 @@ static void TriggerEscapeClose() {
     }
     s_last_esc_toggle_time = now;
 
+    if (g_gui.is_lobby_open(g_telemetry_data.in_game)) {
+        g_gui.handle_lobby_escape(g_telemetry_data.in_game);
+        return;
+    }
+
     if (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open()) {
         g_gui.set_tab_open(false);
         g_gui.set_chat_open(false);
@@ -419,6 +430,33 @@ static void TriggerEscapeClose() {
         ClipCursor(nullptr);
         while (ShowCursor(FALSE) >= 0);
     }
+}
+
+static void TriggerLobbyReopen() {
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last_f9_toggle_time).count() < 300) {
+        return;
+    }
+    s_last_f9_toggle_time = now;
+
+    if (!g_telemetry_data.in_game && !g_gui.is_lobby_open(false)) {
+        g_gui.reopen_lobby(false, lobby::LobbyState::Welcome);
+        HookLog("[UI] Main menu lobby reopened via F9 / button.");
+    }
+}
+
+static bool TryReopenLobbyFromCursorClick() {
+    if (g_telemetry_data.in_game || g_gui.is_lobby_open(false) || !g_hwnd) {
+        return false;
+    }
+    POINT pt{};
+    if (!GetCursorPos(&pt)) return false;
+    ScreenToClient(g_hwnd, &pt);
+    if (g_gui.hit_test_lobby_reopen_pill(static_cast<float>(pt.x), static_cast<float>(pt.y))) {
+        TriggerLobbyReopen();
+        return true;
+    }
+    return false;
 }
 
 static void TriggerStreamerToggle() {
@@ -505,9 +543,22 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
             bool is_key_down = !(raw->data.keyboard.Flags & RI_KEY_BREAK);
             // F9 = VK_F9 (0x78) veya DIK_F9 ScanCode (0x43)
             if (vkey == VK_F9 || scan == 0x43) {
-                if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+                const bool ctrl_held =
+                    (GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
                     (GetAsyncKeyState(VK_LCONTROL) & 0x8000) ||
-                    (GetAsyncKeyState(VK_RCONTROL) & 0x8000)) {
+                    (GetAsyncKeyState(VK_RCONTROL) & 0x8000);
+                if (ctrl_held) {
+                    raw->data.keyboard.VKey = 0;
+                    raw->data.keyboard.MakeCode = 0;
+                    raw->data.keyboard.Flags |= RI_KEY_BREAK;
+                } else if (!g_telemetry_data.in_game) {
+                    if (is_key_down) {
+                        if (PressHotkey(HK_F9)) {
+                            TriggerLobbyReopen();
+                        }
+                    } else {
+                        ReleaseHotkey(HK_F9);
+                    }
                     raw->data.keyboard.VKey = 0;
                     raw->data.keyboard.MakeCode = 0;
                     raw->data.keyboard.Flags |= RI_KEY_BREAK;
@@ -547,9 +598,9 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
             } else if (vkey == VK_ESCAPE || scan == 0x01) {
-                // Close TAB or Chat on Escape
+                // Close TAB, Chat, or navigate Lobby back on Escape
                 if (is_key_down) {
-                    if (PressHotkey(HK_ESCAPE) && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                    if (PressHotkey(HK_ESCAPE) && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
                         TriggerEscapeClose();
                         raw->data.keyboard.VKey = 0;
                         raw->data.keyboard.MakeCode = 0;
@@ -558,8 +609,8 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 } else {
                     ReleaseHotkey(HK_ESCAPE);
                 }
-            } else if (g_initialized && (g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
-                // Swallow raw keystrokes while typing in chat so truck controls don't fire
+            } else if (g_initialized && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_chat_open() || ImGui::GetIO().WantTextInput)) {
+                // Swallow raw keystrokes while lobby or chat owns keyboard focus
                 raw->data.keyboard.VKey = 0;
                 raw->data.keyboard.MakeCode = 0;
                 raw->data.keyboard.Flags |= RI_KEY_BREAK;
@@ -611,6 +662,11 @@ static UINT WINAPI HookedGetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LP
                 raw->data.mouse.lLastY = 0;
                 raw->data.mouse.usButtonFlags = 0;
                 raw->data.mouse.usButtonData = 0;
+            } else if (g_initialized && !g_telemetry_data.in_game && !g_gui.is_lobby_open(false) &&
+                       (raw->data.mouse.usButtonFlags & 0x0001 /*RI_MOUSE_LEFT_BUTTON_DOWN*/) &&
+                       TryReopenLobbyFromCursorClick()) {
+                // Swallow ONLY the click inside the compact top-left reopen pill
+                raw->data.mouse.usButtonFlags &= ~0x0001;
             } else if (g_gui.is_tab_open()) {
                 // The TAB menu owns the mouse: swallow the right click so the game does not
                 // recenter the camera while the player is working in the menu.
@@ -677,6 +733,11 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     pri->data.mouse.lLastY = 0;
                     pri->data.mouse.usButtonFlags = 0;
                     pri->data.mouse.usButtonData = 0;
+                } else if (g_initialized && !g_telemetry_data.in_game && !g_gui.is_lobby_open(false) &&
+                           (pri->data.mouse.usButtonFlags & 0x0001 /*RI_MOUSE_LEFT_BUTTON_DOWN*/) &&
+                           TryReopenLobbyFromCursorClick()) {
+                    // Swallow ONLY the click inside the compact top-left reopen pill
+                    pri->data.mouse.usButtonFlags &= ~0x0001;
                 } else if (g_gui.is_tab_open()) {
                     // The TAB menu owns the mouse: swallow the right click so the game does
                     // not recenter the camera while the player is working in the menu.
@@ -712,7 +773,7 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
                 } else if (vkey == VK_ESCAPE || scan == 0x01) {
                     if (is_key_down) {
-                        if (PressHotkey(HK_ESCAPE) && (g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
+                        if (PressHotkey(HK_ESCAPE) && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_tab_open() || g_gui.is_chat_open() || g_gui.is_modal_open() || g_gui.is_settings_open())) {
                             TriggerEscapeClose();
                             pri->data.keyboard.VKey = 0;
                             pri->data.keyboard.MakeCode = 0;
@@ -721,7 +782,7 @@ static UINT WINAPI HookedGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, UINT 
                     } else {
                         ReleaseHotkey(HK_ESCAPE);
                     }
-                } else if (g_initialized && (g_gui.is_chat_open() || io.WantTextInput)) {
+                } else if (g_initialized && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_chat_open() || io.WantTextInput)) {
                     pri->data.keyboard.VKey = 0;
                     pri->data.keyboard.MakeCode = 0;
                     pri->data.keyboard.Flags |= RI_KEY_BREAK;
@@ -738,6 +799,14 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         if (uMsg == WM_MOUSEMOVE) {
             s_cursor_x = static_cast<float>(GET_X_LPARAM(lParam));
             s_cursor_y = static_cast<float>(GET_Y_LPARAM(lParam));
+        }
+        if (uMsg == WM_LBUTTONDOWN && !UiOwnsMouse() && !g_telemetry_data.in_game && !g_gui.is_lobby_open(false)) {
+            const float cx = static_cast<float>(GET_X_LPARAM(lParam));
+            const float cy = static_cast<float>(GET_Y_LPARAM(lParam));
+            if (g_gui.hit_test_lobby_reopen_pill(cx, cy)) {
+                TriggerLobbyReopen();
+                return true;
+            }
         }
 
         // Alt-Tab / Focus loss handling: Ensure cursor is unclipped when game loses focus
@@ -842,10 +911,15 @@ LRESULT CALLBACK HookedWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
                 // ESC closes the in-game world map as well - the remote blips must
                 // disappear together with the map.
                 g_gui.set_world_map_open(false);
-                if (first_press && (g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
+                if (first_press && (g_gui.is_lobby_open(g_telemetry_data.in_game) || g_gui.is_tab_open() || g_gui.is_modal_open() || g_gui.is_chat_open() || g_gui.is_settings_open())) {
                     TriggerEscapeClose();
                     return true;
                 }
+            } else if (wParam == VK_F9 && !(GetKeyState(VK_CONTROL) & 0x8000) && !g_telemetry_data.in_game) {
+                if (first_press) {
+                    TriggerLobbyReopen();
+                }
+                return true;
             } else if (wParam == VK_F12) {
                 if (first_press) {
                     TriggerStreamerToggle();
@@ -1092,6 +1166,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
                 ImGui_ImplWin32_Init(g_hwnd);
                 ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context);
+                g_gui.on_dx11_device_init(g_d3d_device);
             } else {
                 // DEVICE RECOVERY: the ImGui context and the overlay (fonts, theme) stay
                 // alive - only the renderer backend has to be re-bound to the NEW device.
@@ -1102,6 +1177,8 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 ImGui_ImplDX11_Shutdown();
                 if (!ImGui_ImplDX11_Init(g_d3d_device, g_d3d_context)) {
                     HookLog("DirectXHook: ImGui_ImplDX11_Init failed after device recovery.");
+                } else {
+                    g_gui.on_dx11_device_init(g_d3d_device);
                 }
             }
 
@@ -1211,6 +1288,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
 
             HookLog("Session info: PlayerName=" + playerName + ", SteamID=" + std::to_string(steamId) + ", Target=" + serverHost + ":" + std::to_string(serverPort) + ", Language=" + lang + ", Ticket=" + (sessionTicket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
             g_gui.set_driver_name(playerName);
+            g_gui.set_player_identity(playerName, steamId);
             g_gui.set_server_target(serverHost, serverPort);
             g_gui.set_telemetry_reader(&g_telemetry_reader);
 
@@ -1726,6 +1804,19 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
             } else {
                 ReleaseHotkey(HK_F3);
             }
+
+            // 7. F9 (without Ctrl): Reopen Lobby in Main Menu
+            const bool f9_down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+            const bool ctrl_down = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) ||
+                                   ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0) ||
+                                   ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0);
+            if (f9_down && !ctrl_down && !g_telemetry_data.in_game) {
+                if (PressHotkey(HK_F9)) {
+                    TriggerLobbyReopen();
+                }
+            } else if (!f9_down) {
+                ReleaseHotkey(HK_F9);
+            }
         }
 
         ImGui_ImplDX11_NewFrame();
@@ -1798,6 +1889,7 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         HRESULT reason = g_d3d_device ? g_d3d_device->GetDeviceRemovedReason() : hr;
         HookLog("DirectX device removed/lost: 0x" + std::to_string(reason));
+        g_gui.on_dx11_device_lost();
         CleanupRenderTarget();
         if (g_initialized && ImGui::GetCurrentContext()) {
             ImGui_ImplDX11_InvalidateDeviceObjects();
@@ -1976,6 +2068,8 @@ void DirectXHook::uninstall() {
     // the game window would keep pointing into this DLL and the next mouse/keyboard
     // event would jump into freed memory once the DLL is unloaded.
     RestoreOriginalWndProc();
+
+    g_gui.shutdown();
 
     if (g_imgui_context_created) {
         ImGui_ImplDX11_Shutdown();

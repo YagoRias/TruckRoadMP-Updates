@@ -61,6 +61,8 @@ enum class PacketType : uint8_t {
     RoadEventSync     = 0x14,
     RoadEventDespawn  = 0x15,
     RegionalWeatherSync = 0x16,
+    LiveDirectoryQuery  = 0x17,
+    LiveDirectoryResponse = 0x18,
     Unknown           = 0xFF
 };
 
@@ -431,6 +433,22 @@ struct RegionalWeatherSyncPacket {
 
 static_assert(sizeof(RegionalWeatherSyncPacket) == 469,
               "RegionalWeatherSyncPacket layout must match shared/src/packet.rs (469 bytes)");
+
+// ---------------------------------------------------------------------------
+// Live Server Status & Directory Query (0x17 / 0x18)
+// ---------------------------------------------------------------------------
+// Unauthenticated query over existing UDP port 24699.
+// Request (17 bytes): [magic u32 LE = 0x504D5254][type u8 = 0x17][sequence u32 LE][timestamp_ms u64 LE]
+// Response: [magic u32 LE = 0x504D5254][type u8 = 0x18][UTF-8 JSON snapshot]
+struct LiveDirectoryQueryPacket {
+    uint32_t magic;        // 0x504D5254 ("TRMP")
+    uint8_t  packet_type;  // 0x17 (LiveDirectoryQuery)
+    uint32_t sequence;
+    uint64_t timestamp_ms;
+};
+
+static_assert(sizeof(LiveDirectoryQueryPacket) == 17,
+              "LiveDirectoryQueryPacket layout must match shared/src/packet.rs (17 bytes)");
 
 #pragma pack(pop)
 

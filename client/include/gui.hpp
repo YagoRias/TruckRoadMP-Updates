@@ -4,6 +4,7 @@
 #include "telemetry.hpp"
 #include "voice_chat.hpp"
 #include "map_projection.hpp"
+#include "lobby_ui.hpp"
 #include "imgui.h"
 
 #include <string>
@@ -47,7 +48,21 @@ public:
     ~GuiOverlay();
 
     void initialize();
+    void on_dx11_device_init(ID3D11Device* device);
+    void on_dx11_device_lost();
+    void shutdown();
     void render(NetworkClient& net, const VehicleTelemetryData& telemetry);
+
+    bool is_lobby_open(bool in_game) const { return m_lobby.is_lobby_open(in_game); }
+    bool is_lobby_open() const { return m_lobby.is_lobby_open(m_last_in_game); }
+    bool handle_lobby_escape(bool in_game) { return m_lobby.handle_escape(in_game); }
+    bool reopen_lobby(bool in_game, lobby::LobbyState target = lobby::LobbyState::Welcome) {
+        return m_lobby.reopen_lobby(in_game, target);
+    }
+    bool hit_test_lobby_reopen_pill(float x, float y) const {
+        return m_lobby.hit_test_reopen_pill(x, y);
+    }
+    void set_player_identity(const std::string& name, uint64_t steam_id);
 
     bool is_tab_open() const { return m_show_tab; }
     void set_tab_open(bool open) {
@@ -441,6 +456,11 @@ private:
 
     // Localization
     std::string m_language = "tr";
+
+    // Fullscreen Welcome & Server Selection Lobby (DX11 ImGui)
+    lobby::LobbyUiRuntime m_lobby;
+    lobby::LobbyFonts m_lobby_fonts{};
+    bool m_last_in_game = false;
 };
 
 } // namespace TruckRoad

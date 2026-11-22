@@ -235,6 +235,56 @@ void NetworkClient::stop() {
     WorldEventsManager::get().on_disconnect();
 }
 
+bool NetworkClient::switch_server(const std::string& host, uint16_t port) {
+    if (host.empty() || port == 0) {
+        return false;
+    }
+
+    std::string current_host;
+    uint16_t current_port = 0;
+    std::string player_name;
+    uint64_t steam_id = 0;
+    std::string session_ticket;
+    {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        current_host = m_host;
+        current_port = m_port;
+        player_name = m_player_name;
+        steam_id = m_steam_id;
+        session_ticket = m_session_ticket;
+    }
+
+    const ConnectionState st = m_connection_state.load();
+    const bool same_target = (current_host == host && current_port == port);
+    if (same_target && m_running.load()) {
+        if (m_connected.load() || st == ConnectionState::Connecting || st == ConnectionState::Reconnecting) {
+            return true;
+        }
+        force_reconnect();
+        return true;
+    }
+
+    NetLog("Switching server target from " + current_host + ":" + std::to_string(current_port) +
+           " to " + host + ":" + std::to_string(port));
+
+    stop();
+
+    {
+        std::lock_guard<std::mutex> lock(m_players_mutex);
+        m_players.clear();
+        m_player_histories.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_ai_mutex);
+        m_ai_vehicles.clear();
+    }
+
+    if (player_name.empty()) {
+        player_name = "Trucker_01";
+    }
+    return start(host, port, player_name, steam_id, session_ticket);
+}
+
 bool NetworkClient::send_handshake() {
     // The launcher refreshes the signed ticket in the shared memory while the
     // game runs - read it again before every handshake so a reconnect uses a

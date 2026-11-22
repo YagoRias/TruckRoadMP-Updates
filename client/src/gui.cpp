@@ -261,27 +261,51 @@ void GuiOverlay::initialize() {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    // Load Windows TrueType font with full Turkish glyph support (Ğ, ğ, İ, ı, Ş, ş, Ç, ç, Ö, ö, Ü, ü)
-    static const ImWchar turkish_glyph_ranges[] = {
-        0x0020, 0x00FF, // Basic Latin + Latin Supplement
-        0x0100, 0x017F, // Latin Extended-A (Turkish characters)
-        0,
-    };
+    // Load Windows TrueType Regular + Bold fonts with full Turkish glyph support
+    // (0x0020..0x017F: ğ, Ğ, ı, İ, ş, Ş, ç, Ç, ö, Ö, ü, Ü + arrows/bullets)
+    static ImWchar turkish_glyph_ranges[sizeof(lobby::kTurkishGlyphRanges) / sizeof(lobby::kTurkishGlyphRanges[0])] = { 0 };
+    for (size_t i = 0; i < sizeof(lobby::kTurkishGlyphRanges) / sizeof(lobby::kTurkishGlyphRanges[0]); ++i) {
+        turkish_glyph_ranges[i] = static_cast<ImWchar>(lobby::kTurkishGlyphRanges[i]);
+    }
+
     char winDir[MAX_PATH] = { 0 };
     if (GetWindowsDirectoryA(winDir, sizeof(winDir)) == 0) {
         strcpy_s(winDir, "C:\\Windows");
     }
-    std::string segoePath = std::string(winDir) + "\\Fonts\\segoeui.ttf";
-    std::string tahomaPath = std::string(winDir) + "\\Fonts\\tahoma.ttf";
-    std::string arialPath = std::string(winDir) + "\\Fonts\\arial.ttf";
+    const std::string fontsDir = std::string(winDir) + "\\Fonts\\";
+    auto pick_existing_font = [&](const char* a, const char* b, const char* c) -> std::string {
+        const char* candidates[3] = { a, b, c };
+        for (const char* name : candidates) {
+            if (!name) continue;
+            std::string full = fontsDir + name;
+            if (GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                return full;
+            }
+        }
+        return "";
+    };
 
-    if (GetFileAttributesA(segoePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        io.Fonts->AddFontFromFileTTF(segoePath.c_str(), 15.0f, nullptr, turkish_glyph_ranges);
-    } else if (GetFileAttributesA(tahomaPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        io.Fonts->AddFontFromFileTTF(tahomaPath.c_str(), 15.0f, nullptr, turkish_glyph_ranges);
-    } else if (GetFileAttributesA(arialPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        io.Fonts->AddFontFromFileTTF(arialPath.c_str(), 15.0f, nullptr, turkish_glyph_ranges);
+    const std::string regularPath = pick_existing_font("segoeui.ttf", "tahoma.ttf", "arial.ttf");
+    const std::string boldPath    = pick_existing_font("segoeuib.ttf", "tahomabd.ttf", "arialbd.ttf");
+    const std::string boldOrReg   = !boldPath.empty() ? boldPath : regularPath;
+
+    if (!regularPath.empty()) {
+        m_lobby_fonts.regular = io.Fonts->AddFontFromFileTTF(regularPath.c_str(), 16.0f, nullptr, turkish_glyph_ranges);
     }
+    if (!m_lobby_fonts.regular) {
+        m_lobby_fonts.regular = io.Fonts->AddFontDefault();
+    }
+
+    if (!boldOrReg.empty()) {
+        m_lobby_fonts.bold    = io.Fonts->AddFontFromFileTTF(boldOrReg.c_str(), 16.0f, nullptr, turkish_glyph_ranges);
+        m_lobby_fonts.heading = io.Fonts->AddFontFromFileTTF(boldOrReg.c_str(), 26.0f, nullptr, turkish_glyph_ranges);
+        m_lobby_fonts.hero    = io.Fonts->AddFontFromFileTTF(boldOrReg.c_str(), 36.0f, nullptr, turkish_glyph_ranges);
+    }
+    if (!m_lobby_fonts.bold)    m_lobby_fonts.bold    = m_lobby_fonts.regular;
+    if (!m_lobby_fonts.heading) m_lobby_fonts.heading = m_lobby_fonts.bold;
+    if (!m_lobby_fonts.hero)    m_lobby_fonts.hero    = m_lobby_fonts.heading;
+
+    m_lobby.initialize(m_lobby_fonts);
 
     // Modern TruckRoad dark theme
     ImGuiStyle& style = ImGui::GetStyle();
@@ -333,6 +357,22 @@ void GuiOverlay::initialize() {
     load_map_calibration();
 }
 
+void GuiOverlay::on_dx11_device_init(ID3D11Device* device) {
+    m_lobby.on_device_init(device);
+}
+
+void GuiOverlay::on_dx11_device_lost() {
+    m_lobby.on_device_lost();
+}
+
+void GuiOverlay::shutdown() {
+    m_lobby.shutdown();
+}
+
+void GuiOverlay::set_player_identity(const std::string& name, uint64_t steam_id) {
+    m_lobby.set_player_identity(name, steam_id);
+}
+
 void GuiOverlay::set_driver_name(const std::string& name) {
     if (!name.empty()) {
         if (name.front() == '[') {
@@ -352,6 +392,7 @@ void GuiOverlay::set_driver_name(const std::string& name) {
             strncpy_s(m_raw_player_name, name.c_str(), sizeof(m_raw_player_name) - 1);
         }
         strncpy_s(m_driver_name, name.c_str(), sizeof(m_driver_name) - 1);
+        m_lobby.set_player_identity(m_raw_player_name, 0);
         load_custom_tag_preferences();
     }
 }
@@ -449,6 +490,9 @@ void GuiOverlay::set_server_target(const std::string& host, uint16_t port) {
     }
     if (port > 0) {
         m_server_port = static_cast<int>(port);
+    }
+    if (!host.empty() && port > 0) {
+        m_lobby.set_initial_server_target(host, port);
     }
 }
 
@@ -558,9 +602,24 @@ uint32_t GuiOverlay::get_repair_cooldown_remaining_sec() const {
 
 void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetry) {
     m_active_telemetry = const_cast<VehicleTelemetryData*>(&telemetry);
+    m_last_in_game = telemetry.in_game;
 
     // Verify a pending in-game repair (the game executes "cheat repair" itself).
     update_repair_status(net, telemetry);
+
+    // Fullscreen Welcome & Server Selection Lobby (only while !telemetry.in_game).
+    // Automatically dismisses when player enters driving.
+    if (!m_streamer_mode) {
+        m_lobby.render(net, telemetry, is_english());
+        if (m_lobby.is_lobby_open(telemetry.in_game)) {
+            if (net.is_kicked() || net.is_banned()) {
+                render_connection_panel(net);
+            } else {
+                m_connection_panel_open = false;
+            }
+            return;
+        }
+    }
 
     // F12 Streamer / Cinematic Mode: Hides all multiplayer UI for 100% clean video & screenshots
     if (m_streamer_mode) {
@@ -808,9 +867,9 @@ void GuiOverlay::render_watermark(NetworkClient& net, const VehicleTelemetryData
                              ImGuiWindowFlags_NoNav;
 
     if (ImGui::Begin("##TruckRoadWatermark", nullptr, flags)) {
-        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "TruckRoadMP");
+        ImGui::TextColored(ImVec4(0.96f, 0.62f, 0.04f, 1.0f), "TruckRoadMP");
         ImGui::SameLine();
-        ImGui::TextDisabled("v0.3.12 [Official Steam / VAC]");
+        ImGui::TextDisabled("v0.3.13 [Official Steam / VAC]");
         ImGui::SameLine();
         ImGui::Text("|");
         ImGui::SameLine();

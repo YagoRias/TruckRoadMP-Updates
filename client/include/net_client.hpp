@@ -160,6 +160,17 @@ public:
 
     bool start(const std::string& host, uint16_t port, const std::string& player_name, uint64_t steam_id = 76561198000000000ULL, const std::string& session_ticket = "");
     void stop();
+    /// Switches the target server cleanly. If already connected or connecting to
+    /// the same host:port, keeps the existing session intact.
+    bool switch_server(const std::string& host, uint16_t port);
+    std::string get_host() const {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        return m_host;
+    }
+    uint16_t get_port() const {
+        std::lock_guard<std::mutex> lock(m_auth_mutex);
+        return m_port;
+    }
 
     bool is_connected() const { return m_connected.load(); }
     bool is_reconnecting() const { return m_reconnecting.load(); }

@@ -12,6 +12,7 @@ endif()
 
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/imgui/backends
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/minhook/include
@@ -37,6 +38,7 @@ set(CLIENT_SOURCES
     src/main.cpp
     src/hook.cpp
     src/gui.cpp
+    src/lobby_ui.cpp
     src/net_client.cpp
     src/telemetry.cpp
     src/vehicle_manager.cpp
