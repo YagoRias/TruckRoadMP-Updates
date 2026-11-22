@@ -44,8 +44,12 @@ foreach ($repo in $Repos) {
     } catch { $existing = $null }
 
     if ($existing) {
-        Write-Host "  Release $Version already exists (id $($existing.id)) - updating assets in place." -ForegroundColor Yellow
+        Write-Host "  Release $Version already exists (id $($existing.id)) - updating body & assets in place." -ForegroundColor Yellow
         $releaseId = $existing.id
+        $patchBody = @{ body = $notes; name = "TruckRoadMP $Version" } | ConvertTo-Json -Depth 5
+        $patchBytes = [System.Text.Encoding]::UTF8.GetBytes($patchBody)
+        Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$releaseId" -Headers $headers -Method Patch -Body $patchBytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 60 | Out-Null
+        Write-Host "  Release body updated." -ForegroundColor Green
         foreach ($assetPath in $AssetPaths) {
             $fileName = Split-Path $assetPath -Leaf
             $already = $existing.assets | Where-Object { $_.name -eq $fileName } | Select-Object -First 1
