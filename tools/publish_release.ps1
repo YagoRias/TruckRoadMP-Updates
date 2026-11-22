@@ -55,15 +55,27 @@ foreach ($repo in $Repos) {
             }
         }
     } else {
+        # The release must point at a commit that actually carries the tag, so
+        # resolve the repository's default branch (master for the main repo,
+        # main for the updates mirror) instead of hard-coding one.
+        $defaultBranch = "master"
+        try {
+            $repoInfo = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo" -Headers $headers -TimeoutSec 30
+            if ($repoInfo.default_branch) { $defaultBranch = $repoInfo.default_branch }
+        } catch { }
         $body = @{
             tag_name         = $Version
-            target_commitish = 'master'
+            target_commitish = $defaultBranch
             name             = "TruckRoadMP $Version"
             body             = $notes
             draft            = $false
             prerelease       = $false
         } | ConvertTo-Json -Depth 5
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases" -Headers $headers -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 60
+        # PowerShell 5.1 sends a string body in the default ANSI code page, which
+        # corrupts the UTF-8 Turkish characters in the notes and makes GitHub
+        # answer "Problems parsing JSON". Send explicit UTF-8 bytes instead.
+        $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases" -Headers $headers -Method Post -Body $bodyBytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 60
         $releaseId = $rel.id
         Write-Host "  Created release id=$releaseId url=$($rel.html_url)" -ForegroundColor Green
     }
