@@ -19,15 +19,15 @@
   - Haberler sekmesi + Canlı Harita sekmesi (Canvas 2D, `0x17/0x18` UDP sorgusu sadece pencere görünürken) + Ayarlar & Destek sekmesi
   - Çevrimdışı tek başına çalışan paketlenmiş UI (`src/` ve `launcher-gui/src/` senkron) + `TR`/`EN` dil desteği
 
-- [IN PROGRESS] **HAT 3 — Oyun İçi Tam Ekran Karşılama & Sunucu Seçim Lobisi** (`client/`, `tools/test_lobby_ui.cpp`)
-  - `client/third_party/stb_image.h` + DX11 `ID3D11ShaderResourceView` görsel yükleyici (eksik dosya güvenli fallback)
-  - ImGui font atlasında tam Türkçe karakter destekli (`0x0020..0x017F`) Regular + Bold TTF
-  - Ekran 1: Tam ekran Karşılama & Hesap Paneli (arka plan seçici + kalıcı kayıt + Oyundan Çık)
+- [DONE] **HAT 3 — Oyun İçi Tam Ekran Karşılama & Sunucu Seçim Lobisi** (`client/`, `tools/test_lobby_ui.cpp`) — *Commit `51ae05f`, `truckroad.dll` temiz derlendi, 6/6 yeni lobi + 17 mevcut C++ testi yeşil*
+  - `client/third_party/stb_image.h` (v2.34) + DX11 `ID3D11ShaderResourceView` görsel yükleyici (eksik dosya güvenli prosedürel koyu-amber fallback)
+  - ImGui font atlasında tam Türkçe karakter destekli (`0x0020..0x017F`) 4 katmanlı Segoe UI Regular + Bold TTF
+  - Ekran 1: Tam ekran Karşılama & Hesap Paneli (arka plan seçici + `%APPDATA%\truckroad-launcher\lobby_prefs.json` kalıcı kayıt + Oyundan Çık onayı)
   - Ekran 2: Tam ekran "Bir Sunucu Seç" (Europe 1 canlı `0x17/0x18` sorgusu, Konvoy & Etkinlik pasif, opsiyonel Yerel Test)
-  - `UiOwnsMouse()` %100 fare kilidi + ana menü `Lobi / Sunucu Değiştir` kısayolu + `in_game == true` iken lobi asla açılmaz
-  - C++ birim testleri (`tools/test_lobby_ui.cpp`)
+  - `UiOwnsMouse()` %100 fare kilidi + ana menü `Lobi / Sunucu Değiştir [F9]` kısayolu + `in_game == true` iken lobi asla açılmaz
+  - C++ birim testleri (`tools/test_lobby_ui.cpp`: 6/6 yeşil)
 
-- [PENDING] **HAT 4 — Tam Doğrulama, CPU Ölçümü, Paketleme & `v0.3.13` Yayını**
+- [IN PROGRESS] **HAT 4 — Tam Doğrulama, CPU Ölçümü, Paketleme & `v0.3.13` Yayını**
   - Tüm Rust (`cargo test --workspace`) + C++ (15 mevcut + `test_lobby_ui`) + `python tools\sync_test.py` testleri
   - `TruckRoadLauncher.exe` boşta `<%1` CPU smoke ölçümü + `hideForGame` uyku doğrulaması
   - `v0.3.13` sürüm damgaları, Windows + Linux musl (`arm64`, `x64`) derlemeleri
