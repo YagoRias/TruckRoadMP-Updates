@@ -243,6 +243,16 @@ a {
   justify-content: center;
   margin-bottom: 22px;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+/* The real TRUCKROAD MP monogram (white TR + red slash) on the dark plate. */
+.sidebar-emblem-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
+}
 }
 
 .sidebar-nav {
@@ -741,9 +751,136 @@ a {
   );
 }
 
+/* ============================================================================
+   Cinematic hero treatment (v0.3.15)
+
+   The truck hero art is rendered like a film frame: a slow Ken-Burns drift, a
+   specular sweep that crosses the image, fine grain and letterbox bars.
+
+   IDLE BUDGET: nothing here animates while the launcher idles. The Ken-Burns
+   only runs while the showcase stage is on screen, the sweep only runs on
+   hover, and every animation is switched off completely when the window is
+   suspended for the game (hideForGame / zero-load mode) or when the user
+   asked for reduced motion.
+   ========================================================================== */
+
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+
+.cine-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.cine-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+/* Overscan the frame so the Ken-Burns drift never exposes an edge. */
+.cine-root .cine-bg {
+  inset: -3%;
+}
+
+.cine-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+.cine-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: linear-gradient(
+    102deg,
+    rgba(255, 255, 255, 0) 36%,
+    rgba(255, 246, 228, 0.11) 47%,
+    rgba(255, 255, 255, 0) 58%
+  );
+  transform: translate3d(-60%, 0, 0);
+}
+
+/* Letterbox bars - the frame reads as a widescreen shot. */
+.cine-bars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: inset 0 22px 0 -20px rgba(6, 8, 11, 0.95),
+              inset 0 -22px 0 -20px rgba(6, 8, 11, 0.95);
+}
+@keyframes cine-kenburns {
+  0% {
+    transform: scale(1.00) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.085) translate3d(-1.1%, -0.9%, 0);
+  }
+}
+
+@keyframes cine-sweep-run {
+  0%,
+  10% {
+    transform: translate3d(-60%, 0, 0);
+    opacity: 0;
+  }
+  26% {
+    opacity: 1;
+  }
+  64%,
+  100% {
+    transform: translate3d(60%, 0, 0);
+    opacity: 0;
+  }
+}
+
+/* Ken-Burns: showcase stage only (the selector cards stay perfectly still at
+   idle so the launcher keeps its near-zero CPU budget). */
+.games-stage.active .showcase-bg-layer.cine-bg {
+  animation: cine-kenburns 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Sweep: hover only. */
+.game-card-split:hover .cine-sweep,
+.game-showcase:hover .cine-sweep {
+  animation: cine-sweep-run 3.2s ease-in-out;
+}
+
+/* Zero-load mode: no animation of any kind while the game is running. */
+.trmp-suspended .cine-bg,
+.trmp-suspended .cine-sweep,
+.trmp-suspended .cine-grain {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cine-bg,
+  .cine-sweep {
+    animation: none !important;
+  }
+}
+
 .showcase-content {
   position: relative;
-  z-index: 2;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

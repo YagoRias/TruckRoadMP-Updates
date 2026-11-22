@@ -269,7 +269,7 @@ function renderCuratedModsGrid() {
         return `
             <div class="curated-mod-card" id="card-${m.id}">
                 <div class="curated-card-thumb-wrap">
-                    <img src="${m.thumbnail || 'assets/truck_scania_branded.jpg'}" class="curated-card-thumb" alt="${m.name}" onerror="this.src='assets/truck_convoy.jpg'">
+                    <img src="${m.thumbnail || 'assets/truck_scania_branded.webp'}" class="curated-card-thumb" alt="${m.name}" onerror="this.src='assets/truck_convoy.webp'">
                     <div class="curated-card-badge-row">
                         <span class="curated-badge-cat">${m.category}</span>
                         <span class="curated-badge-ver">${m.version}</span>

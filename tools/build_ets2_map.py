@@ -39,9 +39,14 @@ OUT_DIRS = [
 # Exact Linear Calibration Bounds (1:1 Aspect Ratio Square: 160 km x 160 km)
 # Covers all 112,492 ETS 2 roads, all 1,161 NCZ zones, UK -> Turkey/Istanbul,
 # Oslo/Finland -> Greece/Sicily, and Madrid/Barcelona with comfortable margin.
-# ---------------------------------------------------------------------------
-MAP_WIDTH = 4096
-MAP_HEIGHT = 4096
+#
+# RASTER SIZE: 2048x2048 instead of 4096x4096. The launcher window is 1380 px
+# wide at device-scale 1, so a 2048 px raster is still wider than the canvas.
+# The WebView2 GPU process however holds ONE DECODED bitmap per image: 4096
+# costs 64 MB of RAM, 2048 costs 16 MB for the exact same picture on screen.
+# The city / NCZ / road data stays at full precision, only the raster halves.
+MAP_WIDTH = 2048
+MAP_HEIGHT = 2048
 MIN_X = -76000.0
 MAX_X = 84000.0
 MIN_Z = -74000.0

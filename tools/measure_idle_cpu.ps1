@@ -63,6 +63,51 @@ $proc.Refresh()
 $totalWsMB = [math]::Round($proc.WorkingSet64 / 1MB, 2)
 $totalPrivMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 2)
 
+# ── WebView2 tree RAM ────────────────────────────────────────────────────────
+# WebView2 spawns a browser process, a GPU process, a renderer per webview and
+# several utility processes. They are SIBLINGS of the launcher (children of the
+# webview host), not children of the launcher process itself, so they have to
+# be resolved through the whole process tree instead of ParentProcessId.
+function Get-WebView2Tree {
+    param([int]$RootPid)
+    $all = @(Get-CimInstance Win32_Process)
+    $ids = New-Object System.Collections.Generic.HashSet[int]
+    [void]$ids.Add($RootPid)
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        foreach ($p in $all) {
+            if ($ids.Contains([int]$p.ParentProcessId) -and -not $ids.Contains([int]$p.ProcessId)) {
+                [void]$ids.Add([int]$p.ProcessId); $changed = $true
+            }
+        }
+    }
+    $rows = @()
+    foreach ($id in $ids) {
+        $gp = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $gp) { continue }
+        $rows += [pscustomobject]@{
+            Id = $id; Name = $gp.ProcessName
+            WS = [math]::Round($gp.WorkingSet64 / 1MB, 2)
+            Priv = [math]::Round($gp.PrivateMemorySize64 / 1MB, 2)
+            Threads = $gp.Threads.Count
+        }
+    }
+    return $rows
+}
+
+$tree = Get-WebView2Tree -RootPid $proc.Id
+$wvRows = @($tree | Where-Object { $_.Name -like '*WebView2*' -or $_.Name -like 'msedge*' })
+$wvWsMB = [math]::Round((($wvRows | Measure-Object -Property WS -Sum).Sum), 2)
+$wvPrivMB = [math]::Round((($wvRows | Measure-Object -Property Priv -Sum).Sum), 2)
+
+Write-Host ""
+Write-Host "--- WEBVIEW2 PROCESS TREE ---" -ForegroundColor Cyan
+foreach ($r in ($tree | Sort-Object -Property WS -Descending)) {
+    Write-Host ("  {0,-26} ws={1,8} MB  priv={2,8} MB  threads={3}" -f $r.Name, $r.WS, $r.Priv, $r.Threads)
+}
+Write-Host ("  WebView2 TOTAL working set : {0} MB   private: {1} MB" -f $wvWsMB, $wvPrivMB)
+
 $oneCorePct = [math]::Round(($totalCpuDelta / $elapsed) * 100, 3)
 $systemPct = [math]::Round(($totalCpuDelta / $elapsed) * 100 / $logicalCores, 3)
 
@@ -73,6 +118,7 @@ Write-Host ("Total CPU delta : {0:N3}s" -f $totalCpuDelta)
 Write-Host ("Idle CPU (1 core): {0:N3} %" -f $oneCorePct)
 Write-Host ("Idle CPU (system, $logicalCores cores): {0:N3} %" -f $systemPct)
 Write-Host ("Launcher RAM     : {0} MB working set / {1} MB private" -f $totalWsMB, $totalPrivMB)
+Write-Host ("TOTAL RAM (launcher + WebView2 tree): {0} MB working set / {1} MB private" -f ([math]::Round($totalWsMB + $wvWsMB, 2)), ([math]::Round($totalPrivMB + $wvPrivMB, 2)))
 
 try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
 

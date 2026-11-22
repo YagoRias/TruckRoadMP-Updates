@@ -220,8 +220,8 @@ def main():
 
     # ---------------------------------------------------------------- C
     section("C. Bounds correctness (independently derived world extent)")
-    check("bounds.width == 4096 and bounds.height == 4096",
-          MAP_W == 4096 and MAP_H == 4096, f"{MAP_W}x{MAP_H}")
+    check("bounds.width == bounds.height == raster size",
+          MAP_W == MAP_H and MAP_W in (1024, 2048, 4096), f"{MAP_W}x{MAP_H}")
     check("square aspect (spanX == spanZ)", abs(SPAN_X - SPAN_Z) < 1e-6,
           f"spanX={SPAN_X} spanZ={SPAN_Z}")
 
@@ -382,7 +382,7 @@ def main():
         head = f.read(16)
     check("WebP RIFF/WEBP magic", head[:4] == b"RIFF" and head[8:12] == b"WEBP",
           head[:12].hex())
-    check("webp size ~432 KB (packaging budget)", wsize < 500 * 1024,
+    check("webp size ~190 KB (packaging budget)", wsize < 260 * 1024,
           f"{wsize:,} bytes = {wsize / 1024:.1f} KB")
 
     try:
@@ -391,7 +391,7 @@ def main():
         img.load()
         check("Pillow decodes europe_base.webp", True,
               f"format={img.format} mode={img.mode} size={img.size}")
-        check("webp resolution is exactly 4096x4096", img.size == (4096, 4096), str(img.size))
+        check("webp resolution matches the calibrated bounds", img.size == (MAP_W, MAP_H), str(img.size))
         rgb = img.convert("RGB")
         # WebP is a LOSSY codec: exact RGB values shift by +/- a few levels.
         # Compare with a tolerance so the theme check measures intent, not codec noise.
@@ -410,9 +410,10 @@ def main():
         colours = rgb.getcolors(maxcolors=1 << 22) or []
         colours.sort(reverse=True)
         print(f"  distinct colours in image: {len(colours)}")
+        total_px = MAP_W * MAP_H
         for cnt, col in colours[:6]:
             print(f"    #{col[0]:02X}{col[1]:02X}{col[2]:02X}  x{cnt:,} "
-                  f"({100.0 * cnt / (4096 * 4096):.2f}%)")
+                  f"({100.0 * cnt / total_px:.2f}%)")
 
         sea_px = sum(cnt for cnt, col in colours if near(col, SEA, 1))
         land_px = sum(cnt for cnt, col in colours if near(col, LAND, 1))
@@ -422,11 +423,11 @@ def main():
         check("land theme colour #141D26 == (20,29,38) present", land_px > 0,
               f"pixels={land_px:,}")
         check("base map is not a flat blob (roads/urban rendered)",
-              len(colours) > 200 and road_px > 200_000 and land_px > 200_000,
+              len(colours) > 200 and road_px > total_px * 0.01 and land_px > total_px * 0.01,
               f"colours={len(colours)} roadish_px={road_px:,} sea={sea_px:,} land={land_px:,}")
-        print(f"  pixel budget: sea={sea_px:,} ({100.0*sea_px/(4096*4096):.1f}%) "
-              f"land={land_px:,} ({100.0*land_px/(4096*4096):.1f}%) "
-              f"road/urban={road_px:,} ({100.0*road_px/(4096*4096):.1f}%)")
+        print(f"  pixel budget: sea={sea_px:,} ({100.0*sea_px/total_px:.1f}%) "
+              f"land={land_px:,} ({100.0*land_px/total_px:.1f}%) "
+              f"road/urban={road_px:,} ({100.0*road_px/total_px:.1f}%)")
 
         # Sample real city positions -> must be on land/road, not open sea.
         # Cities flagged backed=false have no ETS 2 road content in this extract,
@@ -516,8 +517,8 @@ def main():
           m_land.group(0) if m_land else "not found")
     m_w = re.search(r"MAP_WIDTH\s*=\s*(\d+)", bsrc)
     m_h = re.search(r"MAP_HEIGHT\s*=\s*(\d+)", bsrc)
-    check("builder MAP_WIDTH/HEIGHT == 4096",
-          bool(m_w) and bool(m_h) and m_w.group(1) == "4096" and m_h.group(1) == "4096",
+    check("builder MAP_WIDTH/HEIGHT == the calibrated raster size",
+          bool(m_w) and bool(m_h) and int(m_w.group(1)) == MAP_W and int(m_h.group(1)) == MAP_H,
           f"{m_w.group(1) if m_w else '?'}x{m_h.group(1) if m_h else '?'}")
     for bound_name, val in (("MIN_X", MIN_X), ("MAX_X", MAX_X),
                             ("MIN_Z", MIN_Z), ("MAX_Z", MAX_Z)):

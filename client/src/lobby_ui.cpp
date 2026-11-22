@@ -356,6 +356,7 @@ void LobbyUiRuntime::on_device_init(ID3D11Device* device) {
     release_textures();
     m_device = device;
     if (device) {
+        load_brand_logo(device);
         scan_and_load_backgrounds(device);
     } else {
         m_ctrl.set_backgrounds({});
@@ -415,29 +416,12 @@ bool LobbyUiRuntime::hit_test_reopen_pill(float x, float y) const {
 // DX11 Texture Loader (stb_image -> ID3D11ShaderResourceView*)
 // ============================================================================
 
-void LobbyUiRuntime::release_textures() {
-    for (auto& tex : m_textures) {
-        if (tex.srv) {
-            tex.srv->Release();
-            tex.srv = nullptr;
-        }
-    }
-    m_textures.clear();
-}
-
-bool LobbyUiRuntime::load_dx11_texture_from_file(ID3D11Device* device, const std::string& path,
-                                                 LoadedBackgroundTexture& out_tex) {
-    out_tex = LoadedBackgroundTexture{};
-    if (!device || path.empty()) return false;
-
-    int w = 0;
-    int h = 0;
-    int channels = 0;
-    unsigned char* pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
-    if (!pixels || w <= 0 || h <= 0 || w > 8192 || h > 8192) {
-        if (pixels) stbi_image_free(pixels);
-        return false;
-    }
+// Builds an immutable RGBA texture + shader resource view from raw pixels.
+// Shared by the wallpaper loader and the embedded brand mark.
+bool CreateDx11TextureFromRgba(ID3D11Device* device, const unsigned char* rgba, int w, int h,
+                               ID3D11ShaderResourceView*& out_srv) {
+    out_srv = nullptr;
+    if (!device || !rgba || w <= 0 || h <= 0) return false;
 
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = static_cast<UINT>(w);
@@ -450,13 +434,11 @@ bool LobbyUiRuntime::load_dx11_texture_from_file(ID3D11Device* device, const std
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
     D3D11_SUBRESOURCE_DATA initData{};
-    initData.pSysMem = pixels;
+    initData.pSysMem = rgba;
     initData.SysMemPitch = static_cast<UINT>(w * 4);
 
     ID3D11Texture2D* texture = nullptr;
     HRESULT hr = device->CreateTexture2D(&desc, &initData, &texture);
-    stbi_image_free(pixels);
-
     if (FAILED(hr) || !texture) {
         return false;
     }
@@ -473,11 +455,86 @@ bool LobbyUiRuntime::load_dx11_texture_from_file(ID3D11Device* device, const std
     if (FAILED(hr) || !srv) {
         return false;
     }
+    out_srv = srv;
+    return true;
+}
+
+void LobbyUiRuntime::release_textures() {
+    for (auto& tex : m_textures) {
+        if (tex.srv) {
+            tex.srv->Release();
+            tex.srv = nullptr;
+        }
+    }
+    m_textures.clear();
+    if (m_brand_logo_srv) {
+        m_brand_logo_srv->Release();
+        m_brand_logo_srv = nullptr;
+        m_brand_logo_w = 0;
+        m_brand_logo_h = 0;
+    }
+}
+
+bool LobbyUiRuntime::load_dx11_texture_from_file(ID3D11Device* device, const std::string& path,
+                                                 LoadedBackgroundTexture& out_tex) {
+    out_tex = LoadedBackgroundTexture{};
+    if (!device || path.empty()) return false;
+
+    int w = 0;
+    int h = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
+    if (!pixels || w <= 0 || h <= 0 || w > 8192 || h > 8192) {
+        if (pixels) stbi_image_free(pixels);
+        return false;
+    }
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    const bool ok = CreateDx11TextureFromRgba(device, pixels, w, h, srv);
+    stbi_image_free(pixels);
+    if (!ok) return false;
 
     out_tex.path = path;
     out_tex.srv = srv;
     out_tex.width = w;
     out_tex.height = h;
+    return true;
+}
+
+// ============================================================================
+// Brand Mark (embedded RCDATA -> stb_image -> ID3D11ShaderResourceView)
+// ============================================================================
+
+bool LobbyUiRuntime::load_brand_logo(ID3D11Device* device) {
+    if (!device) return false;
+    if (m_brand_logo_srv) return true;
+
+    HRSRC hRes = FindResourceA(nullptr, MAKEINTRESOURCEA(1), RT_RCDATA);
+    if (!hRes) return false;
+    HGLOBAL hGlob = LoadResource(nullptr, hRes);
+    if (!hGlob) return false;
+    const void* data = LockResource(hGlob);
+    const size_t size = SizeofResource(nullptr, hRes);
+    if (!data || size == 0) return false;
+
+    int w = 0;
+    int h = 0;
+    int channels = 0;
+    unsigned char* pixels =
+        stbi_load_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(size), &w, &h, &channels, 4);
+    if (!pixels || w <= 0 || h <= 0) {
+        if (pixels) stbi_image_free(pixels);
+        return false;
+    }
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    const bool ok = CreateDx11TextureFromRgba(device, pixels, w, h, srv);
+    stbi_image_free(pixels);
+    if (!ok) return false;
+
+    m_brand_logo_srv = srv;
+    m_brand_logo_w = w;
+    m_brand_logo_h = h;
     return true;
 }
 
@@ -1140,25 +1197,34 @@ void LobbyUiRuntime::draw_brand_header(ImDrawList* draw, float x, float y, bool 
                                        bool is_english, bool& out_back_clicked) {
     out_back_clicked = false;
 
-    // Original TruckRoadMP geometric amber emblem badge
+    // Real TRUCKROAD MP brand mark (embedded in the DLL). Falls back to the
+    // procedural emblem only when the resource could not be decoded.
     const float badge = 36.0f;
     const ImVec2 b0(x, y);
     const ImVec2 b1(x + badge, y + badge);
-    draw->AddRectFilled(b0, b1, kColOrange, 8.0f);
-    draw->AddRectFilled(ImVec2(x + 2.0f, y + 2.0f), ImVec2(x + badge - 2.0f, y + badge * 0.55f),
-                        IM_COL32(245, 158, 11, 210), 6.0f);
-    draw->AddRect(b0, b1, IM_COL32(255, 255, 255, 65), 8.0f, 0, 1.0f);
+    if (m_brand_logo_srv && m_brand_logo_w > 0 && m_brand_logo_h > 0) {
+        draw->AddImageRounded(reinterpret_cast<ImTextureID>(m_brand_logo_srv), b0, b1,
+                              ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(255, 255, 255, 255), 6.0f);
+        // A faint dark plate behind the mark keeps the white TR readable on
+        // bright wallpapers.
+        draw->AddRect(b0, b1, IM_COL32(255, 255, 255, 28), 6.0f, 0, 1.0f);
+    } else {
+        draw->AddRectFilled(b0, b1, kColOrange, 8.0f);
+        draw->AddRectFilled(ImVec2(x + 2.0f, y + 2.0f), ImVec2(x + badge - 2.0f, y + badge * 0.55f),
+                            IM_COL32(245, 158, 11, 210), 6.0f);
+        draw->AddRect(b0, b1, IM_COL32(255, 255, 255, 65), 8.0f, 0, 1.0f);
 
-    // Stylized road-chevron "TR" mark inside emblem
-    const float cx = x + badge * 0.5f;
-    const float cy = y + badge * 0.5f;
-    draw->AddTriangleFilled(
-        ImVec2(cx, y + 8.0f),
-        ImVec2(x + badge - 8.0f, y + badge - 9.0f),
-        ImVec2(x + 8.0f, y + badge - 9.0f),
-        IM_COL32(11, 13, 17, 235));
-    draw->AddLine(ImVec2(cx, y + 14.0f), ImVec2(cx, y + badge - 9.0f), kColAmberLight, 2.2f);
-    (void)cy;
+        // Stylized road-chevron "TR" mark inside emblem
+        const float cx = x + badge * 0.5f;
+        const float cy = y + badge * 0.5f;
+        draw->AddTriangleFilled(
+            ImVec2(cx, y + 8.0f),
+            ImVec2(x + badge - 8.0f, y + badge - 9.0f),
+            ImVec2(x + 8.0f, y + badge - 9.0f),
+            IM_COL32(11, 13, 17, 235));
+        draw->AddLine(ImVec2(cx, y + 14.0f), ImVec2(cx, y + badge - 9.0f), kColAmberLight, 2.2f);
+        (void)cy;
+    }
 
     // Wordmark + subtitle
     PushOptionalFont(m_fonts.heading ? m_fonts.heading : m_fonts.bold);

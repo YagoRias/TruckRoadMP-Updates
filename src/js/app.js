@@ -90,23 +90,23 @@
     pendingUpdate: null,
     changelog: [],
     diagnostics: null,
-    selectedBackground: localStorage.getItem('trmp_showcase_bg') || 'backgrounds/ets2_sunset.jpg',
+    selectedBackground: localStorage.getItem('trmp_showcase_bg') || 'assets/truck_scania_branded.webp',
     isLaunching: false,
     inGame: false
   };
 
   const BUILTIN_BACKGROUNDS = [
-    { name: 'ETS 2 Sunset', url: 'backgrounds/ets2_sunset.jpg', fallback: 'assets/truck_scania_branded.jpg' },
-    { name: 'Scania V8', url: 'assets/truck_scania_branded.jpg', fallback: 'assets/truck_scania_branded.jpg' },
-    { name: 'Gece Konvoyu', url: 'assets/truck_convoy.jpg', fallback: 'assets/truck_convoy.jpg' },
-    { name: 'Klasik Dorse', url: 'assets/truckroadmp_classic_trailer.jpg', fallback: 'assets/truck_scania_branded.jpg' }
+    { name: 'ETS 2 Sunset', url: 'backgrounds/ets2_sunset.jpg', fallback: 'assets/truck_scania_branded.webp' },
+    { name: 'Scania V8', url: 'assets/truck_scania_branded.webp', fallback: 'assets/truck_scania_branded.webp' },
+    { name: 'Gece Konvoyu', url: 'assets/truck_convoy.webp', fallback: 'assets/truck_convoy.webp' },
+    { name: 'Klasik Dorse', url: 'assets/truckroadmp_classic_trailer.webp', fallback: 'assets/truck_scania_branded.webp' }
   ];
 
   const ANNOUNCEMENTS = [
     {
       id: 'v0313-engine',
       date: '22.11.2026',
-      image: 'assets/cargo_servers.jpg',
+      image: 'assets/cargo_servers.webp',
       titleTr: 'Sıfır Yük Oyun Modu ve Yerel Win32 Optimizasyonu',
       titleEn: 'Zero-Load In-Game Mode & Native Win32 Optimization',
       excerptTr: 'tasklist.exe ve netstat.exe çağrıları tamamen kaldırıldı; ETS 2 açıkken başlatıcı CPU yükü sıfıra indirildi.',
@@ -117,7 +117,7 @@
     {
       id: 'roads-bin-ai',
       date: '18.11.2026',
-      image: 'assets/cargo_car_transporter.jpg',
+      image: 'assets/cargo_car_transporter.webp',
       titleTr: '60 Hz Sunucu-Otoriter roads.bin AI Trafik',
       titleEn: '60 Hz Server-Authoritative roads.bin AI Traffic',
       excerptTr: 'Tüm sürücüler için aynı zaman, aynı hava durumu ve roads.bin harita grafiği üzerinde senkronize yapay zeka araçları.',
@@ -128,7 +128,7 @@
     {
       id: 'convoys',
       date: '14.11.2026',
-      image: 'assets/cargo_excavator.jpg',
+      image: 'assets/cargo_excavator.webp',
       titleTr: 'Topluluk Konvoyları & Oyun İçi Lobi',
       titleEn: 'Community Convoys & In-Game Lobby',
       excerptTr: 'Oyun içi F9 lobi ekranından sunucu seçin, canlı haritadan konvoy arkadaşlarını takip edin.',
@@ -207,6 +207,10 @@
     overlay.classList.add('splash-hiding');
     setTimeout(() => {
       overlay.classList.add('splash-hidden');
+      // Detach the splash artwork: a hidden <img> keeps its decoded bitmap in
+      // the WebView2 GPU process for the whole launcher lifetime.
+      const hero = document.getElementById('splashHeroImg');
+      if (hero && hero.parentElement) hero.parentElement.removeChild(hero);
     }, 300);
   }
 
@@ -257,9 +261,10 @@
     applyAudioSettingLabels();
     populateSettingsUI();
     updateGameDetectionUI();
-    renderAnnouncements();
     renderChangelogModalContent();
-    loadBackgroundChoices();
+    // The announcements grid and the background picker hold heavy art. They are
+    // rendered on demand (news / settings tab) so the WebView2 GPU process does
+    // not decode them while the launcher is showing the game selector.
     applyShowcaseBackground(appState.selectedBackground);
 
     // Check updates & live directory (bounded timeout so splash never hangs offline)
@@ -275,7 +280,9 @@
           }
           if (res && res.releaseNotes && res.releaseNotes.trim()) {
             const desc = document.getElementById('newsHeroDesc');
-            if (desc) desc.textContent = res.releaseNotes.slice(0, 260);
+            // The release notes arrive as markdown; strip the markup so the hero
+            // shows a clean sentence instead of '## ...' headings and bullets.
+            if (desc) desc.textContent = stripMarkdown(res.releaseNotes).slice(0, 260);
           }
         }).catch(() => {})
       );
@@ -326,6 +333,45 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Deferred background mounting
+  //
+  // WebView2 keeps ONE DECODED bitmap per image URL for as long as the element
+  // exists in the DOM. A background that is present but hidden still costs RAM
+  // (a 3840x2143 source is 31 MB decoded, a 1376x768 one is 4 MB). Every heavy
+  // art layer therefore carries its URL in a data-bg attribute and is only
+  // mounted when its panel actually becomes visible.
+  // ---------------------------------------------------------------------------
+
+  // Turns a markdown blob (release notes, changelog) into a plain sentence.
+  function stripMarkdown(md) {
+    return String(md || '')
+      .replace(/^\s{0,3}#{1,6}\s*/gm, '')      // headings
+      .replace(/^\s{0,3}[-*+]\s+/gm, '')        // list bullets
+      .replace(/^\s{0,3}\d+\.\s+/gm, '')        // ordered list markers
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')     // images
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')   // links -> label
+      .replace(/[*_`>#]/g, '')                  // emphasis / code / quotes
+      .replace(/\r?\n{2,}/g, ' ')                // paragraph breaks
+      .replace(/\s*\r?\n\s*/g, ' ')              // line breaks
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  function mountDeferredBackgrounds(scope) {
+    const root = scope || document;
+    root.querySelectorAll('[data-bg]').forEach((el) => {
+      if (el.dataset.bgMounted === '1') return;
+      const url = el.getAttribute('data-bg');
+      if (!url) return;
+      const fallback = el.getAttribute('data-bg-fallback');
+      el.style.backgroundImage = fallback ? `url('${url}'), url('${fallback}')` : `url('${url}')`;
+      el.dataset.bgMounted = '1';
+    });
+  }
+
+  let announcementsRendered = false;
+  let backgroundChoicesLoaded = false;
+
   function switchTab(tab) {
     playSwitch();
     appState.activeTab = tab;
@@ -343,6 +389,19 @@
     if (tab === 'support') {
       refreshDiagnosticsUI();
     }
+    if (tab === 'news') {
+      // The news art is only decoded when the news tab is opened.
+      const newsPanel = document.getElementById('view-news');
+      if (newsPanel) mountDeferredBackgrounds(newsPanel);
+      if (!announcementsRendered) {
+        announcementsRendered = true;
+        renderAnnouncements();
+      }
+    }
+    if (tab === 'settings' && !backgroundChoicesLoaded) {
+      backgroundChoicesLoaded = true;
+      loadBackgroundChoices();
+    }
     updateTitlebarTabLabel();
   }
   window.switchTab = switchTab;
@@ -353,6 +412,12 @@
     appState.gamesStage = 'showcase';
     document.getElementById('gamesStageSelector')?.classList.remove('active');
     document.getElementById('gamesStageShowcase')?.classList.add('active');
+
+    // Mount the showcase art only now that the stage is on screen (the
+    // WebView2 GPU process would otherwise decode a 8 MB bitmap for a hidden
+    // panel for the whole launcher lifetime).
+    const showcaseStage = document.getElementById('gamesStageShowcase');
+    if (showcaseStage) mountDeferredBackgrounds(showcaseStage);
 
     const logoImg = document.getElementById('showcaseLogoImg');
     const titleFallback = document.getElementById('showcaseTitleFallback');
@@ -648,18 +713,18 @@
   // --------------------------------------------------------------------------
   function applyShowcaseBackground(url) {
     const bgEl = document.getElementById('showcaseBgLayer');
-    const selEts2 = document.getElementById('selectorEts2Bg');
-    if (!url) url = 'assets/truck_scania_branded.jpg';
+    const target = url || 'assets/truck_scania_branded.webp';
 
-    const probe = new Image();
-    probe.onload = () => {
-      if (bgEl) bgEl.style.backgroundImage = `url('${url}')`;
-      if (selEts2 && url.includes('ets2')) selEts2.style.backgroundImage = `url('${url}')`;
-    };
-    probe.onerror = () => {
-      if (bgEl) bgEl.style.backgroundImage = `url('assets/truck_scania_branded.jpg')`;
-    };
-    probe.src = url;
+    // Do NOT probe the image with an <img> here: a probe decodes the full
+    // bitmap immediately even though the showcase is not on screen yet. The art
+    // is mounted lazily when the showcase actually opens.
+    //
+    // The selector cards keep their own cinematic hero art - the showcase
+    // background is a separate choice and must not overwrite them.
+    if (bgEl) {
+      bgEl.setAttribute('data-bg', target);
+      bgEl.dataset.bgMounted = '0';
+    }
   }
 
   async function loadBackgroundChoices() {
@@ -673,7 +738,7 @@
         if (res && Array.isArray(res.backgrounds)) {
           res.backgrounds.forEach((b) => {
             if (!list.some((x) => x.url === b.url)) {
-              list.push({ name: b.name.replace(/\.[^.]+$/, ''), url: b.url, fallback: 'assets/truck_scania_branded.jpg' });
+              list.push({ name: b.name.replace(/\.[^.]+$/, ''), url: b.url, fallback: 'assets/truck_scania_branded.webp' });
             }
           });
         }
@@ -683,11 +748,12 @@
     grid.innerHTML = list.map((item) => {
       const active = appState.selectedBackground === item.url ? ' active' : '';
       return `
-        <button class="bg-choice${active}" style="background-image:url('${item.url}'), url('${item.fallback}');" onclick="selectShowcaseBg('${item.url}')">
+        <button class="bg-choice${active}" data-bg="${item.url}" data-bg-fallback="${item.fallback}" onclick="selectShowcaseBg('${item.url}')">
           <span>${window.escapeHtml ? window.escapeHtml(item.name) : item.name}</span>
         </button>
       `;
     }).join('');
+    mountDeferredBackgrounds(grid);
   }
 
   window.selectShowcaseBg = function (url) {
@@ -696,6 +762,11 @@
     localStorage.setItem('trmp_showcase_bg', url);
     applyShowcaseBackground(url);
     loadBackgroundChoices();
+    // Re-mount immediately when the showcase is already on screen.
+    if (appState.gamesStage === 'showcase') {
+      const showcaseStage = document.getElementById('gamesStageShowcase');
+      if (showcaseStage) mountDeferredBackgrounds(showcaseStage);
+    }
     showToast('Vitrin arka planı güncellendi.');
   };
 
@@ -1101,7 +1172,7 @@
     const isEn = window.getCurrentLanguage && window.getCurrentLanguage() === 'en';
     grid.innerHTML = ANNOUNCEMENTS.map((a) => `
       <article class="announce-card" onclick="openNewsDetail('${a.id}')">
-        <div class="announce-thumb" style="background-image:url('${a.image}');"></div>
+        <div class="announce-thumb" data-bg="${a.image}"></div>
         <div class="announce-body">
           <div class="announce-date">${a.date}</div>
           <div class="announce-title">${isEn ? a.titleEn : a.titleTr}</div>
@@ -1109,6 +1180,7 @@
         </div>
       </article>
     `).join('');
+    mountDeferredBackgrounds(grid);
   }
 
   window.openNewsDetail = function (id) {
@@ -1238,7 +1310,7 @@
     updateGameDetectionUI();
     updateTitlebarTabLabel();
     updateLaunchButtonState();
-    renderAnnouncements();
+    if (announcementsRendered) renderAnnouncements();
     renderChangelogModalContent();
     handleLiveDirectoryUpdate(appState.directory);
     if (window.LiveMap && window.LiveMap.refreshLabels) {

@@ -196,6 +196,14 @@ fn main() {
         // DevTools konsolunda renderer'a açık olan tüm IPC'ler (ve dolayısıyla
         // hassas veriler) çağrılabilirdi.
         .with_devtools(false)
+        // NOT: WebView2 tarayici bayraklari (--renderer-process-limit=1,
+        // --disable-gpu) denendi ve OLÇÜLDÜ:
+        //   * --renderer-process-limit=1 -> WebView2 yok sayiyor, iki renderer
+        //     sureci yine ayakta, RAM degismiyor.
+        //   * --disable-gpu              -> private RAM 262 MB -> 122 MB duser,
+        //     AMA bosta CPU 0,036% -> 0,757%'ye cikiyor (yazilim render) ve
+        //     sinematik Ken-Burns animasyonu tirsar. Sifir-yuk sozunu bozdugu
+        //     icin UYGULANMADI. Varsayilan WebView2 bayraklari korunuyor.
         .with_initialization_script(&init_script)
         .with_custom_protocol("truckroad".into(), move |_id, request| {
             let path = request.uri().path();

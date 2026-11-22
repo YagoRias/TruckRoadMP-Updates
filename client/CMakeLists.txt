@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(truckroad LANGUAGES C CXX)
+# RC (Windows resource compiler) is required so the real TRUCKROAD MP brand
+# mark can be embedded into the DLL as RCDATA - the DLL is injected into the
+# ETS 2 / ATS folder where no asset directory can be relied on.
+project(truckroad LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +56,7 @@ set(CLIENT_SOURCES
     src/vehicle_customization.cpp
     src/road_network.cpp
     src/world_events.cpp
+    resources/truckroad_brand.rc
     ${IMGUI_SOURCES}
     ${MINHOOK_SOURCES}
 )

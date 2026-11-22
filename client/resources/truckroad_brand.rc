@@ -1,0 +1,7 @@
+// TruckRoadMP brand mark, embedded into the client DLL.
+//
+// The in-game DX11 lobby draws the real TRUCKROAD MP monogram instead of a
+// procedural placeholder emblem. The PNG is embedded as RCDATA so the logo is
+// ALWAYS available - the DLL is injected into the ETS 2 / ATS folder, where no
+// asset directory can be relied on.
+1 RCDATA "truckroad_brand_logo.png"

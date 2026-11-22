@@ -15,7 +15,7 @@
        ====================================================================== -->
   <div id="splashOverlay" class="splash-overlay">
     <div class="splash-hero">
-      <img id="splashHeroImg" class="splash-hero-img" src="backgrounds/ets2_sunset.jpg" alt="TruckRoadMP" onerror="this.onerror=null;this.src='assets/truck_scania_branded.jpg';">
+      <img id="splashHeroImg" class="splash-hero-img" src="backgrounds/ets2_sunset.jpg" alt="TruckRoadMP" onerror="this.onerror=null;this.src='assets/truck_scania_branded.webp';">
       <div class="splash-hero-scrim"></div>
     </div>
     <div class="splash-body">
@@ -50,17 +50,7 @@
     <!-- Left Slim Vertical Icon Sidebar -->
     <aside class="trmp-sidebar">
       <div class="sidebar-emblem" title="TruckRoadMP">
-        <svg width="26" height="26" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="trmpIconGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#F59E0B"/>
-              <stop offset="100%" stop-color="#EA580C"/>
-            </linearGradient>
-          </defs>
-          <path d="M8 34L14.5 6H25.5L32 34H25.2L22.4 21H17.6L14.8 34H8Z" fill="url(#trmpIconGrad)"/>
-          <rect x="18.6" y="10" width="2.8" height="6" rx="1.2" fill="#0B0D11"/>
-          <rect x="18.6" y="24" width="2.8" height="6.5" rx="1.2" fill="#0B0D11"/>
-        </svg>
+        <img class="sidebar-emblem-img" src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
       </div>
 
       <nav class="sidebar-nav" aria-label="Ana Menü">
@@ -106,6 +96,7 @@
       <!-- Custom Frameless Top Titlebar -->
       <header class="trmp-titlebar">
         <div class="titlebar-brand">
+          <img class="brand-mark" src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
           <span class="brand-wordmark">TruckRoad<span class="accent">MP</span></span>
           <span id="titlebarVersionBadge" class="version-badge">v0.3.15</span>
         </div>
@@ -144,7 +135,11 @@
             <div class="game-selector-grid">
               <!-- Euro Truck Simulator 2 -->
               <div class="game-card-split game-active">
-                <div id="selectorEts2Bg" class="game-card-bg" style="background-image:url('assets/truck_scania_branded.jpg');"></div>
+                <div class="cine-root">
+                  <div id="selectorEts2Bg" class="game-card-bg cine-bg" style="background-image:url('assets/cinematic_ets2.webp');"></div>
+                  <div class="cine-grain"></div>
+                  <div class="cine-sweep"></div>
+                </div>
                 <div class="game-card-scrim"></div>
                 <div class="game-card-content">
                   <img class="game-logo-img" src="assets/ets2_logo.png" alt="Euro Truck Simulator 2" onerror="this.style.display='none';">
@@ -161,7 +156,11 @@
 
               <!-- American Truck Simulator -->
               <div id="selectorAtsCard" class="game-card-split game-muted">
-                <div id="selectorAtsBg" class="game-card-bg" style="background-image:url('assets/truck_convoy.jpg');"></div>
+                <div class="cine-root">
+                  <div id="selectorAtsBg" class="game-card-bg cine-bg" style="background-image:url('assets/cinematic_ats.webp');"></div>
+                  <div class="cine-grain"></div>
+                  <div class="cine-sweep"></div>
+                </div>
                 <div class="game-card-scrim"></div>
                 <div class="game-card-content">
                   <div class="game-emblem-sub">AMERICAN TRUCK</div>
@@ -182,8 +181,10 @@
           <!-- Stage B: Selected Game Showcase -->
           <div id="gamesStageShowcase" class="games-stage">
             <div class="game-showcase">
-              <div id="showcaseBgLayer" class="showcase-bg-layer" style="background-image:url('assets/truck_scania_branded.jpg');"></div>
+              <div id="showcaseBgLayer" class="showcase-bg-layer cine-bg" data-bg="assets/truck_scania_branded.webp"></div>
               <div class="showcase-scrim"></div>
+              <div class="cine-grain"></div>
+              <div class="cine-bars"></div>
 
               <div class="showcase-content">
                 <img id="showcaseLogoImg" class="game-logo-img" src="assets/ets2_logo.png" alt="Euro Truck Simulator 2" onerror="this.style.display='none';">
@@ -273,7 +274,7 @@
 
             <!-- Hero Update Card -->
             <article class="news-hero-card" onclick="openAboutModal()">
-              <div class="news-hero-bg" style="background-image:url('assets/truck_convoy.jpg');"></div>
+              <div class="news-hero-bg" data-bg="assets/truck_convoy.webp"></div>
               <div class="news-hero-scrim"></div>
               <div class="news-hero-content">
                 <span class="pill-tag amber" data-i18n="tag_update">GÜNCELLEME</span>
@@ -287,7 +288,7 @@
             <!-- 3 Quick-Access Cards -->
             <div class="quick-cards-grid">
               <div class="quick-card" onclick="openExternalSafe('https://discord.gg/truckroadmp')">
-                <div class="quick-card-bg" style="background-image:url('assets/truckroadmp_classic_trailer.jpg');"></div>
+                <div class="quick-card-bg" data-bg="assets/truckroadmp_classic_trailer.webp"></div>
                 <div class="quick-card-scrim"></div>
                 <div class="quick-card-body">
                   <span class="pill-tag amber" data-i18n="tag_community">TOPLULUK</span>
@@ -297,7 +298,7 @@
               </div>
 
               <div class="quick-card" onclick="switchTab('map')">
-                <div class="quick-card-bg" style="background-image:url('assets/truck_scania_branded.jpg');"></div>
+                <div class="quick-card-bg" data-bg="assets/truck_scania_branded.webp"></div>
                 <div class="quick-card-scrim"></div>
                 <div class="quick-card-body">
                   <span class="pill-tag emerald" data-i18n="tag_live">CANLI</span>
@@ -307,7 +308,7 @@
               </div>
 
               <div class="quick-card" onclick="openNewsDetail('convoys')">
-                <div class="quick-card-bg" style="background-image:url('assets/cargo_car_transporter.jpg');"></div>
+                <div class="quick-card-bg" data-bg="assets/cargo_car_transporter.webp"></div>
                 <div class="quick-card-scrim"></div>
                 <div class="quick-card-body">
                   <span class="pill-tag slate" data-i18n="tag_events">ETKİNLİK</span>

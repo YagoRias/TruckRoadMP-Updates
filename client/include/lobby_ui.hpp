@@ -1695,6 +1695,7 @@ private:
 
     void release_textures();
     void scan_and_load_backgrounds(ID3D11Device* device);
+    bool load_brand_logo(ID3D11Device* device);
     bool load_dx11_texture_from_file(ID3D11Device* device, const std::string& path,
                                      LoadedBackgroundTexture& out_tex);
     const LoadedBackgroundTexture* find_loaded_texture(const std::string& path) const;
@@ -1723,6 +1724,12 @@ private:
     ID3D11Device* m_device = nullptr;
     NetworkClient* m_active_net = nullptr;
     std::vector<LoadedBackgroundTexture> m_textures;
+    // Real TRUCKROAD MP brand mark, embedded into the DLL as RCDATA and decoded
+    // with stb_image. The DLL is injected into the ETS 2 / ATS folder, so no
+    // asset directory can be relied on - the mark has to travel with the binary.
+    ID3D11ShaderResourceView* m_brand_logo_srv = nullptr;
+    int m_brand_logo_w = 0;
+    int m_brand_logo_h = 0;
     char m_custom_addr_buf[128] = {0};
     bool m_is_ats = false;
     bool m_focus_custom_input = false;
