@@ -954,11 +954,11 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
                 "rawMarkdown": raw_md,
                 "entries": [
                     {
-                        "version": "v0.3.13",
+                        "version": "v0.3.14",
                         "date": "2026-11-22",
                         "badge": "YENİ",
-                        "titleTr": "TruckRoadMP v0.3.13 — Yeni Masaüstü Başlatıcı, Canlı Harita ve Oyun İçi Lobi",
-                        "titleEn": "TruckRoadMP v0.3.13 — Modern Desktop Launcher, Live Map & In-Game Lobby",
+                        "titleTr": "TruckRoadMP v0.3.14 — Yeni Masaüstü Başlatıcı, Canlı Harita ve Oyun İçi Lobi",
+                        "titleEn": "TruckRoadMP v0.3.14 — Modern Desktop Launcher, Live Map & In-Game Lobby",
                         "summaryTr": "Sıfır yük arka plan modu (Win32 yerel süreç kontrolü), 0x17/0x18 canlı harita dizini, 60 Hz roads.bin AI trafik ve yenilenen oyun içi lobi deneyimi.",
                         "summaryEn": "Zero-load background mode (native Win32 process check), 0x17/0x18 live map directory, 60 Hz roads.bin AI traffic, and redesigned in-game lobby.",
                         "highlightsTr": [
@@ -1257,7 +1257,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.13 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.14 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!({ "success": true, "path": logs_dir.to_string_lossy().to_string() }));

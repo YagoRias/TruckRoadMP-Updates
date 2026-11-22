@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipArchive;
 
-const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.13";
+const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.14";
 
 pub fn get_current_version(root_dir: &Path) -> String {
     let ver_file = root_dir.join("version.json");
@@ -41,7 +41,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
 
     for url in endpoints {
         let req = ureq::get(url)
-            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.13")
+            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.14")
             .header("Accept", "application/vnd.github.v3+json");
 
         if let Ok(res) = req.call() {
@@ -130,7 +130,7 @@ where
     progress_fn(5);
 
     let res = match ureq::get(download_url)
-        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.13")
+        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.14")
         .call()
     {
         Ok(r) => r,

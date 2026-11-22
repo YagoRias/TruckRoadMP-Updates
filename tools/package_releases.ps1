@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 # Native build tools (cargo / cmake / g++) write their progress to stderr. With
 # $ErrorActionPreference = "Stop" PowerShell turns those stderr lines into terminating
@@ -24,7 +24,7 @@ function Invoke-NativeCommand {
 }
 
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
-$releaseVersion = "v0.3.13"
+$releaseVersion = "v0.3.14"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
 $vjJson = ($vj | ConvertTo-Json)
 [IO.File]::WriteAllText("D:\TruckRoadMP\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))

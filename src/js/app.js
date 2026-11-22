@@ -1,4 +1,4 @@
-// TruckRoadMP Modern Desktop Launcher — Master UI Controller (v0.3.13)
+// TruckRoadMP Modern Desktop Launcher — Master UI Controller (v0.3.14)
 // Zero-Load Suspension Mode · 2-Stage Games Flow · LiveDirectoryQuery (0x17/0x18) · Offline Ready
 (function () {
   // Track any intervals/RAFs so __trmp_setSuspended(true) guarantees ZERO background ticks
@@ -55,7 +55,7 @@
 
   // App State
   const appState = {
-    version: window.__TRMP_VERSION__ || 'v0.3.13',
+    version: window.__TRMP_VERSION__ || 'v0.3.14',
     activeTab: 'games',
     gamesStage: 'selector', // 'selector' | 'showcase'
     selectedGame: 'ets2',   // 'ets2' | 'ats'
@@ -106,8 +106,8 @@
       titleEn: 'Zero-Load In-Game Mode & Native Win32 Optimization',
       excerptTr: 'tasklist.exe ve netstat.exe çağrıları tamamen kaldırıldı; ETS 2 açıkken başlatıcı CPU yükü sıfıra indirildi.',
       excerptEn: 'Eliminated all tasklist.exe/netstat.exe spawns and dropped launcher CPU load to near-zero while driving.',
-      bodyTr: 'TruckRoadMP v0.3.13 ile başlatıcı süreç denetimi tamamen Win32 CreateToolhelp32Snapshot çekirdek API\'sine taşındı. ETS 2 açıldığında pencere gizlenir, işlem önceliği BELOW_NORMAL_CLASS düzeyine düşürülür, canlı harita sorguları ve tüm CSS/Canvas işlemleri anında duraklatılır. Paylaşılan bellek (246 B) ve Ed25519 tek kullanımlık bilet yenilemesi ise arka planda kesintisiz çalışmaya devam eder.',
-      bodyEn: 'With TruckRoadMP v0.3.13, process tracking uses native Win32 CreateToolhelp32Snapshot directly with zero child process spawns. When ETS 2 launches, the window hides, process priority lowers to BELOW_NORMAL_CLASS, and all live directory polling & animations suspend cleanly while 246 B SharedMem Ed25519 ticket refresh stays active.'
+      bodyTr: 'TruckRoadMP v0.3.14 ile başlatıcı süreç denetimi tamamen Win32 CreateToolhelp32Snapshot çekirdek API\'sine taşındı. ETS 2 açıldığında pencere gizlenir, işlem önceliği BELOW_NORMAL_CLASS düzeyine düşürülür, canlı harita sorguları ve tüm CSS/Canvas işlemleri anında duraklatılır. Paylaşılan bellek (246 B) ve Ed25519 tek kullanımlık bilet yenilemesi ise arka planda kesintisiz çalışmaya devam eder.',
+      bodyEn: 'With TruckRoadMP v0.3.14, process tracking uses native Win32 CreateToolhelp32Snapshot directly with zero child process spawns. When ETS 2 launches, the window hides, process priority lowers to BELOW_NORMAL_CLASS, and all live directory polling & animations suspend cleanly while 246 B SharedMem Ed25519 ticket refresh stays active.'
     },
     {
       id: 'roads-bin-ai',
@@ -849,7 +849,7 @@
   // Updates, Verification, News & Support
   // --------------------------------------------------------------------------
   function applyVersionLabels() {
-    const v = appState.version || 'v0.3.13';
+    const v = appState.version || 'v0.3.14';
     const t = window.t || ((k) => k);
     const tb = document.getElementById('titlebarVersionBadge');
     const ab = document.getElementById('aboutVersionBadge');
@@ -990,11 +990,11 @@
     const isEn = window.getCurrentLanguage && window.getCurrentLanguage() === 'en';
     const entries = appState.changelog.length > 0 ? appState.changelog : [
       {
-        version: 'v0.3.13',
+        version: 'v0.3.14',
         date: '2026-11-22',
         badge: 'YENİ',
-        titleTr: 'TruckRoadMP v0.3.13 — Yeni Masaüstü Başlatıcı & Canlı Harita',
-        titleEn: 'TruckRoadMP v0.3.13 — Modern Desktop Launcher & Live Map',
+        titleTr: 'TruckRoadMP v0.3.14 — Yeni Masaüstü Başlatıcı & Canlı Harita',
+        titleEn: 'TruckRoadMP v0.3.14 — Modern Desktop Launcher & Live Map',
         summaryTr: 'Sıfır yük oyun modu, Win32 yerel süreç kontrolü, 0x17/0x18 canlı harita dizini ve yenilenen oyun içi lobi.',
         summaryEn: 'Zero-load in-game mode, native Win32 process checks, 0x17/0x18 live map directory, and redesigned in-game lobby.'
       }
