@@ -592,10 +592,14 @@ void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleRender
                   return da > db;
               });
 
+    const bool native_ready =
+        NativeActorRuntime::get().is_enabled() && NativeActorRuntime::get().are_bindings_valid();
+
     for (const RemoteVehicleRenderState& v : vehicles) {
-        // When the engine-native 3D actor is active and mounted for this player,
-        // skip the ImGui polygon fallback so the truck is never drawn twice.
-        if (!v.is_ai_traffic && NativeActorRuntime::get().is_player_active_native(v.player_id)) {
+        // When engine-native 3D spawning is enabled and all 35/35 bindings resolved,
+        // skip the ImGui 2D/box fallback for remote players so they render purely as
+        // real Prism3D 3D trucks (no mismatched floating boxes when orbiting the camera).
+        if (!v.is_ai_traffic && (native_ready || NativeActorRuntime::get().is_player_active_native(v.player_id))) {
             continue;
         }
         // The AI traffic is drawn here as well: the server owns the traffic and
@@ -724,13 +728,21 @@ void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCam
     }
 
     // ── The filled polygons ───────────────────────────────────────────────
+    const float max_x = cam.center_x * 4.0f;
+    const float min_x = -cam.center_x * 2.0f;
+    const float max_y = cam.center_y * 4.0f;
+    const float min_y = -cam.center_y * 2.0f;
+    constexpr float kHardNearPlaneM = 2.0f;
+
     ImVec2 pts[4];
     for (const auto& f : model.faces) {
         bool visible = true;
         float depth_sum = 0.0f;
         for (int i = 0; i < f.count; ++i) {
             const vrm::Projected p = vrm::project_point(camera, model, f.v[i]);
-            if (!p.valid) {           // a vertex is behind the camera
+            if (!p.valid || p.depth < kHardNearPlaneM ||
+                !std::isfinite(p.x) || !std::isfinite(p.y) ||
+                p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y) {
                 visible = false;
                 break;
             }
@@ -747,7 +759,14 @@ void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCam
     for (const auto& l : model.lines) {
         const vrm::Projected pa = vrm::project_point(camera, model, l.a);
         const vrm::Projected pb = vrm::project_point(camera, model, l.b);
-        if (!pa.valid || !pb.valid) continue;
+        if (!pa.valid || !pb.valid ||
+            pa.depth < kHardNearPlaneM || pb.depth < kHardNearPlaneM ||
+            !std::isfinite(pa.x) || !std::isfinite(pa.y) ||
+            !std::isfinite(pb.x) || !std::isfinite(pb.y) ||
+            pa.x < min_x || pa.x > max_x || pa.y < min_y || pa.y > max_y ||
+            pb.x < min_x || pb.x > max_x || pb.y < min_y || pb.y > max_y) {
+            continue;
+        }
         draw->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y),
                       pack_color(l.cr, l.cg, l.cb, l.ca), l.thickness);
     }

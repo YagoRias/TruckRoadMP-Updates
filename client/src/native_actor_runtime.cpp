@@ -4,6 +4,7 @@
 #include "loaded_module.hpp"
 #include "ncz_zones.hpp"
 #include "protocol.hpp"
+#include "vehicle_customization.hpp"
 #include "vehicle_manager.hpp"
 #include "world_access.hpp"
 
@@ -966,6 +967,14 @@ void NativeActorRuntime::tick(double delta_time_sec,
     void* scene = read_live_scene(world);
     void* unit_sys = read_default_unit_system();
     if (!world || !scene || !unit_sys) {
+        static auto s_last_null_log = std::chrono::steady_clock::time_point{};
+        const auto now_diag = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::seconds>(now_diag - s_last_null_log).count() >= 10) {
+            s_last_null_log = now_diag;
+            LogNative("Waiting for live engine pointers (world=" + std::string(world ? "ok" : "null") +
+                      ", scene=" + std::string(scene ? "ok" : "null") +
+                      ", unit_sys=" + std::string(unit_sys ? "ok" : "null") + ").");
+        }
         if (!m_entries.empty()) {
             teardown_all_entries();
         }
@@ -1045,6 +1054,49 @@ void NativeActorRuntime::tick(double delta_time_sec,
             it = m_entries.erase(it);
         } else {
             ++it;
+        }
+    }
+
+    // 3b. Immediate real-3D fallback: if an in-AOI remote player has not delivered
+    // a 0x12 VehicleDefinition yet (e.g. packet loss or just entered AOI), seed
+    // them with the local player's guaranteed-valid `/home/exported_truck.sii`
+    // so a real Prism3D 3D truck spawns immediately instead of an ImGui box.
+    // As soon as their real 0x12 definition arrives, `on_staged_definition` hot-swaps it.
+    {
+        static bool s_checked_fallback = false;
+        static bool s_has_exported_truck = false;
+        static auto s_last_fallback_check = std::chrono::steady_clock::time_point{};
+        if (!s_checked_fallback ||
+            (!s_has_exported_truck &&
+             std::chrono::duration_cast<std::chrono::seconds>(now - s_last_fallback_check).count() >= 3)) {
+            s_checked_fallback = true;
+            s_last_fallback_check = now;
+            const std::string home = get_game_home_dir();
+            if (!home.empty()) {
+                std::error_code ec;
+                const std::string exp_path = home + "\\exported_truck.sii";
+                s_has_exported_truck =
+                    std::filesystem::exists(exp_path, ec) &&
+                    std::filesystem::file_size(exp_path, ec) > 64;
+            }
+        }
+
+        if (s_has_exported_truck) {
+            for (const auto& rkv : remote_map) {
+                const uint32_t pid = rkv.first;
+                const RemoteVehicleState& st = *rkv.second;
+                const double dx = st.pos_x - local_telemetry.pos_x;
+                const double dz = st.pos_z - local_telemetry.pos_z;
+                if (std::hypot(dx, dz) > interp::kNativeAoiDespawnMeters) continue;
+
+                auto& e = m_entries[pid];
+                if (e.player_id == 0) e.player_id = pid;
+                if (e.truck_vfs_path.empty() && e.truck_phase == LoadPhase::None) {
+                    e.truck_vfs_path = "/home/exported_truck.sii";
+                    LogNative("Using immediate fallback '/home/exported_truck.sii' for player #" +
+                              std::to_string(pid) + " until their 0x12 definition arrives.");
+                }
+            }
         }
     }
 

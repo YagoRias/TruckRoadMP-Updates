@@ -42,9 +42,9 @@ struct VehicleTelemetryData;
 struct RemoteVehicleState;
 
 /// Default state when neither `TRMP_NATIVE_SPAWN` nor `native_spawn.cfg` sets
-/// an explicit preference. Kept false for zero-risk baseline stability; flip
-/// live in-game with `/nativespawn on` or set `TRMP_NATIVE_SPAWN=1`.
-constexpr bool kDefaultNativeSpawnEnabled = false;
+/// an explicit preference. Enabled by default because all 35/35 ETS2 & ATS
+/// engine bindings are verified; toggle live via `/nativespawn off|on`.
+constexpr bool kDefaultNativeSpawnEnabled = true;
 
 class NativeActorRuntime {
 public:

@@ -24,7 +24,7 @@ function Invoke-NativeCommand {
 }
 
 # Stamp version.json with the real release version + build time (UTC) so the updater and users see a fresh build
-$releaseVersion = "v0.3.10"
+$releaseVersion = "v0.3.11"
 $vj = [ordered]@{ version = $releaseVersion; name = "TruckRoadMP"; updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z") }
 $vjJson = ($vj | ConvertTo-Json)
 [IO.File]::WriteAllText("D:\TruckRoadMP\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
@@ -32,7 +32,7 @@ if (Test-Path "D:\TruckRoadMP\launcher-dist\resources\app") {
     [IO.File]::WriteAllText("D:\TruckRoadMP\launcher-dist\resources\app\version.json", $vjJson, (New-Object Text.UTF8Encoding $false))
 }
 
-Write-Host "Creating Release Packages for v0.3.10 (Native Rust AAA Launcher + Zero-Dependency GameHelper + GPS Radar)..." -ForegroundColor Cyan
+Write-Host "Creating Release Packages for v0.3.11 (Native Rust AAA Launcher + Zero-Dependency GameHelper + GPS Radar)..." -ForegroundColor Cyan
 
 $stageRoot = "D:\TruckRoadMP\target\packaging_stage"
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
@@ -119,9 +119,9 @@ $gppExit = Invoke-NativeCommand -FilePath "g++" -Arguments @("-O3", "-municode",
 if ($gppExit -ne 0) { throw "GameHelper build failed with code $gppExit" }
 
 # -------------------------------------------------------------
-# 4. Package Full Client v0.3.10 ZIP (Pure Native Rust - Zero Electron!)
+# 4. Package Full Client v0.3.11 ZIP (Pure Native Rust - Zero Electron!)
 # -------------------------------------------------------------
-Write-Host "Staging Full Client v0.3.10 package..." -ForegroundColor Yellow
+Write-Host "Staging Full Client v0.3.11 package..." -ForegroundColor Yellow
 $clientStage = "$stageRoot\full\TruckRoadMP"
 New-Item -ItemType Directory -Path "$clientStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$clientStage\src" -Force | Out-Null
@@ -166,8 +166,8 @@ Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$clientStage\bin\" -F
 Copy-Item "D:\TruckRoadMP\tools\standalone_test_bot.py" -Destination "$clientStage\tools\" -Force
 Copy-Item "D:\TruckRoadMP\tools\Start-TestBot.bat" -Destination "$clientStage\tools\" -Force
 
-$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.3.10.zip"
-$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.3.10.zip"
+$clientZipDest = "$env:USERPROFILE\Desktop\TruckRoadMP-Client-v0.3.11.zip"
+$clientZipLocal = "D:\TruckRoadMP\TruckRoadMP-Client-v0.3.11.zip"
 if (Test-Path $clientZipDest) { Remove-Item $clientZipDest -Force }
 if (Test-Path $clientZipLocal) { Remove-Item $clientZipLocal -Force }
 
@@ -177,9 +177,9 @@ $clientSizeMb = [math]::Round((Get-Item $clientZipDest).Length / 1MB, 2)
 Write-Host "[OK] Created $clientZipDest and $clientZipLocal (Size: $clientSizeMb MB)" -ForegroundColor Green
 
 # -------------------------------------------------------------
-# 5. Package Patch v0.3.10 ZIP (For Native Auto-Updater)
+# 5. Package Patch v0.3.11 ZIP (For Native Auto-Updater)
 # -------------------------------------------------------------
-Write-Host "Staging Patch v0.3.10 package..." -ForegroundColor Yellow
+Write-Host "Staging Patch v0.3.11 package..." -ForegroundColor Yellow
 $patchStage = "$stageRoot\patch"
 New-Item -ItemType Directory -Path "$patchStage\bin" -Force | Out-Null
 New-Item -ItemType Directory -Path "$patchStage\src" -Force | Out-Null
@@ -205,8 +205,8 @@ Copy-Item "D:\TruckRoadMP\bin\ncz_zones.txt" -Destination "$patchStage\bin\" -Fo
 # native Rust launcher (wry + WebView2) dağıtılır. Eski "launcher-dist"
 # klasörünü doldurmaya gerek yok.
 
-$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.10.zip"
-$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.10.zip"
+$patchZipTarget = "D:\TruckRoadMP\target\TruckRoadMP-Patch-v0.3.11.zip"
+$patchZipDesktop = "$env:USERPROFILE\Desktop\TruckRoadMP-Patch-v0.3.11.zip"
 if (Test-Path $patchZipTarget) { Remove-Item $patchZipTarget -Force }
 if (Test-Path $patchZipDesktop) { Remove-Item $patchZipDesktop -Force }
 
@@ -260,7 +260,7 @@ foreach ($desktopInstall in $desktopInstalls) {
         if (Test-Path "$desktopInstall\launcher-dist") {
             Remove-Item "$desktopInstall\launcher-dist" -Recurse -Force -ErrorAction SilentlyContinue
         }
-        Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.10 at $desktopInstall!" -ForegroundColor Green
+        Write-Host "[OK] Desktop installation successfully updated to Native Rust v0.3.11 at $desktopInstall!" -ForegroundColor Green
     }
 }
 
@@ -271,7 +271,7 @@ Remove-Item $stageRoot -Recurse -Force
 python -c "import ctypes; ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, 0, 0)" 2>$null
 
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host "Zero-Dependency Packaging Complete for v0.3.10!" -ForegroundColor Green
+Write-Host "Zero-Dependency Packaging Complete for v0.3.11!" -ForegroundColor Green
 Write-Host "Full Client ZIP Size: $clientSizeMb MB" -ForegroundColor Green
 Write-Host "Patch ZIP Size:       $patchSizeMb MB" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

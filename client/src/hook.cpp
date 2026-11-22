@@ -1355,10 +1355,11 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
         //     not - the definition paths are used as they are).
         {
             static uint64_t last_definition_send = 0;
+            static uint64_t last_periodic_rebroadcast = 0;
             static size_t last_definition_bytes = 0;
 
             uint64_t def_tick = GetTickCount64();
-            if (g_net_client.is_connected() && (def_tick - last_definition_send) > 15000) {
+            if (g_net_client.is_connected() && (def_tick - last_definition_send) > 5000) {
                 last_definition_send = def_tick;
 
                 std::string truck_def = VehicleCustomizationSync::read_exported_definition(
@@ -1367,8 +1368,10 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                     VEHICLE_DEFINITION_STREAM_TRAILER);
 
                 size_t total = truck_def.size() + trailer_def.size();
-                if (total > 0 && total != last_definition_bytes) {
+                const bool periodic_due = (def_tick - last_periodic_rebroadcast) > 20000;
+                if (total > 0 && (total != last_definition_bytes || periodic_due)) {
                     last_definition_bytes = total;
+                    last_periodic_rebroadcast = def_tick;
                     if (!truck_def.empty()) {
                         auto chunks = VehicleCustomizationSync::build_definition_chunks(
                             truck_def, VEHICLE_DEFINITION_STREAM_TRUCK, g_net_client.get_local_player_id());
