@@ -1282,3 +1282,24 @@ SCS'nin kendi bagimsiz spawn yolu (`0x141335850` ve `replay_preview_game_actor` 
 #### 5.4 SCS Telemetri `in_service` / Park / Garaj Ofset Doğrulaması
 * `bin/scs-telemetry.dll` (89 kanal) ve `scsTelemetryMap_s` (14 bölge) içinde doğrudan `in_service` veya `in_garage` boolean kanalı **yoktur**.
 * Yalnızca `has_scs_coords` (`scsTelemetryMap_s`) dalında `m_mapped_size` sınır kontrolüyle okunabilen doğrulanmış ofsetler: `0` `sdkActive`, `4` `paused` (servis/garaj/ESC menüleri), `64` `common_ui.time_abs`, `700` `common_f.scale` (`3.0f` şehir/depo/servis/durgun vs `15/19/20` otoyol), `1566` `parkBrake`, `1575` `electricEnabled`, `1576` `engineEnabled`, `1577` `wipers`, `4306` `special_b.ferry`, `4307` `train`, `4308` `refuel` (`client/src/telemetry.cpp`, `client/include/ncz_zones.hpp`). MOZA v4 (`has_v4_coords`) ve legacy düzenleri bu alanları içermez.
+
+---
+
+### 6. PRISM3D AKTİF KAMERA MATRİSİ RE (`hat2-camera-re` — ETS2 `1.62.3.3s` & ATS `1.62.2.2s`, 6/6 `count == 1`)
+
+* **Tekil imza çözümlemesi (`client/include/camera_probe.hpp`, `tools/test_camera_probe.cpp` 88/88, sıfır sabit adres):**
+  * `g_world`: ETS2 `0x143714FB0` / ATS `0x14371BD28`
+  * `base_ctrl_u::render_main_view` aktif kamera alımı: ETS2 `0x14048B65D` / ATS `0x14048C38D`
+  * `camera_manager_u::get_camera`: ETS2 `0x14050D140` / ATS `0x14050DE80`
+  * `core_camera_u::update_proj` (`vt+0x80`): ETS2 `0x1407825BF` / ATS `0x1407832FF`
+  * `core_camera_u::fill_draw_context` (`vt+0x88`): ETS2 `0x14078280A` / ATS `0x14078354A`
+* **Ortak işaretçi zinciri (ETS2 & ATS birebir aynı, dinamik çözülür):**
+  * `[g_world] + 0x960` → `camera_manager_u*`
+  * Override yığını (fotoğraf modu / ara sahne): `*(uint64_t*)(cam_mgr + 0x70) > 0` ise aktif `core_camera_u*` = `(*(cam_mgr + 0x68))[count - 1]`
+  * Standart kameralar (Cam 0..8, 27 alt sınıfın tamamı `core_camera_u` kalıtır): `mode = *(int32_t*)(cam_mgr + 0x10)`, `count = *(uint64_t*)(cam_mgr + 0x40)`, `cam = (*(cam_mgr + 0x38))[mode]`
+* **`core_camera_u` bellek düzeni:**
+  * `+0x20` float `fov`, `+0x24` `near`, `+0x28` `far`, `+0x2C` u8 `fov_mode`, `+0x38` `fov_h` (deg), `+0x3C` `fov_v` (deg)
+  * `+0x40` `position_t` (`local[3]` + `grid[2] * 512.0f`)
+  * `+0x50` `quat_t {w, x, y, z}` kamera-dünya yönelimi (`quat_to_mat4` ETS2 `0x140167720`, `build_frustum` `0x14053CA10`: sütunlar Sağ +X, Yukarı +Y, Geri +Z; kamera `-Z_cam` yönüne bakar)
+  * `+0x60` 4x4 satır-büyük sağ-el OpenGL projeksiyon matrisi (`P[0]=1/tan(fov_h/2)`, `P[5]=1/tan(fov_v/2)`, `P[14]=-1.0f`; `+0xA0` ters projeksiyon)
+* **Sıfır kayma & kırpma:** Kamera-göreli 64-bit fark `(world - cam_pos)` büyük harita koordinatlarında float titremesini yok eder; `z_cam > 0.5f` + 3B near-plane & 2B Sutherland-Hodgman viewport kırpması (`vehicle_render_math.hpp`, `gui.cpp`, `world_events.cpp`) ekran dışı siyah poligon patlamalarını kalıcı olarak engeller.
