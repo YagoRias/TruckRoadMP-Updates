@@ -5,10 +5,13 @@
 //   g++ -std=c++17 -I client/include -o test_dlc_fallback.exe tools/test_dlc_fallback.cpp
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <unordered_set>
 
 #include "dlc_fallback.hpp"
+#include "vehicle_customization.hpp"
 
 using namespace TruckRoad;
 using namespace TruckRoad::vrm;
@@ -284,12 +287,83 @@ static void test_full_4tier_multiblock_truck_and_trailer() {
     printf("  [ok] full 4-tier multi-block truck + b-double + slave_trailer + 1.54 cargo pipeline\n");
 }
 
+static void test_vanilla_fallback_truck_template() {
+    const std::string raw = vanilla_fallback_truck_sii();
+    check(!raw.empty(), "vanilla_fallback_truck_sii() is non-empty");
+
+    // 1. Must pass sii_sanitize directly.
+    const SiiDefinition san = sanitize_sii_definition(raw, "truckroad_fallback_truck");
+    check(san.ok, "vanilla fallback truck passes sii_sanitize");
+    check(san.block_type == "vehicle", "vanilla fallback root block is 'vehicle'");
+    check(san.block_name == "truckroad_fallback_truck", "vanilla fallback root block name preserved");
+    check(san.blocks.size() == 56, "vanilla fallback has root + 55 verified accessory blocks");
+
+    // 2. Must pass 4-tier dlc_fallback on a zero-DLC vanilla client with ZERO substitutions/strips!
+    auto is_vanilla_only = [](const std::string& p) {
+        return dlc_family_of(p).empty();
+    };
+    auto is_hookup_vanilla = [](const std::string&) { return true; };
+
+    const FourTierResolveResult res = resolve_sii_4tier(
+        raw, "truckroad_fallback_truck", is_vanilla_only, is_hookup_vanilla, false);
+    check(res.ok, "vanilla fallback passes 4-tier dlc_fallback on zero-DLC client");
+    check(res.stats.tier1_substituted == 0 && res.stats.tier2_substituted == 0 &&
+              res.stats.tier3_substituted == 0 && res.stats.tier4_blocks_stripped == 0 &&
+              res.stats.tier4_hookups_pruned == 0,
+          "vanilla fallback needs zero DLC substitutions or strips");
+
+    const auto paths = collect_definition_paths(res.definition.text);
+    check(paths.size() == 55, "vanilla fallback references 55 /def/vehicle/ paths");
+    bool all_non_dlc = true;
+    for (const auto& p : paths) {
+        if (!dlc_family_of(p).empty() || !is_safe_path(p)) {
+            all_non_dlc = false;
+            printf("  [FAIL] unexpected non-vanilla or unsafe path: %s\n", p.c_str());
+        }
+    }
+    check(all_non_dlc, "all 55 vanilla fallback paths are safe base-game (non-DLC) paths");
+
+    // 3. If ETS2 def.scs and tools/scs_hashfs.py exist on disk, verify every single
+    //    referenced path actually exists inside real def.scs!
+    const char* ets2_def_scs = "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\def.scs";
+    std::error_code ec;
+    if (std::filesystem::exists(ets2_def_scs, ec) &&
+        std::filesystem::exists("tools\\scs_hashfs.py", ec)) {
+        // Verify SCS# HashFS v2 header first
+        FILE* f = std::fopen(ets2_def_scs, "rb");
+        char magic[4] = {0};
+        if (f) {
+            std::fread(magic, 1, 4, f);
+            std::fclose(f);
+        }
+        check(magic[0] == 'S' && magic[1] == 'C' && magic[2] == 'S' && magic[3] == '#',
+              "ETS2 def.scs has valid SCS# HashFS header");
+
+        // Cross-check all 55 paths against real def.scs via scs_hashfs.py
+        const std::string cmd =
+            "python -c \"import re,sys; sys.path.insert(0,'tools'); import scs_hashfs as h; "
+            "a=h.HashFsV2(r'D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\def.scs'); "
+            "txt=open('client/include/vehicle_customization.hpp','r',encoding='utf-8').read(); "
+            "s=txt.find('vanilla_fallback_truck_sii'); "
+            "paths=re.findall(r'/def/vehicle/[a-z0-9_./-]+\\.sii', txt[s:]); "
+            "missing=[p for p in paths if h.cityhash64(p.lstrip('/')) not in a.entries]; "
+            "sys.exit(0 if (len(paths)==55 and len(missing)==0) else 1)\"";
+        const int rc = std::system(cmd.c_str());
+        check(rc == 0, "all 55 vanilla fallback paths exist in real ETS2 def.scs");
+    } else {
+        printf("  [skip] real ETS2 def.scs path check (archive not present at default Steam path)\n");
+    }
+
+    printf("  [ok] vanilla SCS base-game fallback truck .sii template\n");
+}
+
 int main() {
     printf("dlc_fallback tests (Hat D2)\n");
     test_dlc_table_precision();
     test_tier_classification_and_fallbacks();
     test_slot_hookup_pair_compaction();
     test_full_4tier_multiblock_truck_and_trailer();
+    test_vanilla_fallback_truck_template();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

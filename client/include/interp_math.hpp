@@ -103,12 +103,18 @@ inline Quat4 normalize_quat(Quat4 q) {
     return Quat4{q.w * inv, q.x * inv, q.y * inv, q.z * inv};
 }
 
-/// Right-handed Prism3D orientation quaternion from compass heading, pitch, roll (deg).
+/// Right-handed Prism3D orientation quaternion from TruckRoadMP compass heading
+/// (0=North -Z, 90=East +X, CW deg), pitch (+nose up, CCW around +X, deg), and
+/// roll (+CCW around +Z, matching Prism3D `quat_to_euler` `0x1413CF580`, deg).
+/// Formula: `q = Qy(-heading) * Qx(+pitch) * Qz(+roll)` in `{w, x, y, z}` order.
 inline Quat4 euler_deg_to_quat(float heading_deg, float pitch_deg, float roll_deg) {
+    if (!std::isfinite(heading_deg)) heading_deg = 0.0f;
+    if (!std::isfinite(pitch_deg))   pitch_deg = 0.0f;
+    if (!std::isfinite(roll_deg))    roll_deg = 0.0f;
     constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
     const float hy = -heading_deg * kDegToRad * 0.5f;
     const float hp =  pitch_deg   * kDegToRad * 0.5f;
-    const float hr = -roll_deg    * kDegToRad * 0.5f;
+    const float hr =  roll_deg    * kDegToRad * 0.5f;
 
     const float cy = std::cos(hy), sy = std::sin(hy);
     const float cp = std::cos(hp), sp = std::sin(hp);

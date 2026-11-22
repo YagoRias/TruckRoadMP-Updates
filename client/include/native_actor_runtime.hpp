@@ -72,6 +72,11 @@ public:
     /// True when all 31 required engine primitives uniquely resolved in memory.
     bool are_bindings_valid() const { return m_bindings.valid; }
 
+    /// Thread-safe: true when the game is actively in the driving world with
+    /// valid live `g_world`, `scene_t`, `physics_scene_t` (`world+0x2D90`), and
+    /// `unit_system_t` pointers (false in main menu / loading / ferry).
+    bool is_world_ready() const { return m_world_ready.load(std::memory_order_relaxed); }
+
     /// Diagnostic summary string for HUD / `/nativespawn status` / logs.
     std::string get_status_summary() const;
 
@@ -153,6 +158,7 @@ private:
 
     // Main-thread engine helpers (strictly pre-validated via VirtualQuery)
     void* read_live_world() const;
+    void* read_live_phys_scene(void* world) const;
     void* read_live_scene(void* world) const;
     void* read_default_unit_system() const;
 
@@ -175,6 +181,7 @@ private:
     void teardown_trailer(NativeVehicleEntry& entry, void* scene);
     void teardown_entry(NativeVehicleEntry& entry, void* scene);
     void teardown_all_entries();
+    void drop_stale_entries_after_world_change();
 
     void refresh_active_id_cache();
     bool read_initial_enabled_setting() const;
@@ -183,7 +190,14 @@ private:
     bool m_initialized = false;
     std::atomic<bool> m_enabled{kDefaultNativeSpawnEnabled};
     std::atomic<bool> m_teardown_all_requested{false};
+    std::atomic<bool> m_world_ready{false};
     std::atomic<int>  m_overlapping_vehicle_count{0};
+
+    // Bound engine scene identity (main-thread only). Any pointer change means
+    // the engine rebuilt/unloaded the world (quick travel, F7, ferry, menu).
+    void* m_bound_world = nullptr;
+    void* m_bound_scene = nullptr;
+    void* m_bound_phys_scene = nullptr;
 
     // Main-thread owned map of live native actors
     std::unordered_map<uint32_t, NativeVehicleEntry> m_entries;

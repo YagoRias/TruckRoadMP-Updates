@@ -388,7 +388,10 @@ constexpr int kGridMax = 32767;
 /// lost.
 inline Position pack_position(double x, double y, double z, float scale) {
     Position position{};
-    if (!(scale > 0.0f)) {
+    if (!std::isfinite(x)) x = 0.0;
+    if (!std::isfinite(y)) y = 0.0;
+    if (!std::isfinite(z)) z = 0.0;
+    if (!(scale > 0.0f) || !std::isfinite(scale)) {
         position.local[0] = static_cast<float>(x);
         position.local[1] = static_cast<float>(y);
         position.local[2] = static_cast<float>(z);
@@ -447,19 +450,32 @@ inline Quat normalize_quat(Quat q) {
 }
 
 /// Converts TruckRoadMP compass heading (0=North -Z, 90=East +X, CW degrees),
-/// pitch (+nose up, degrees), and roll (+right down, degrees) into a Prism3D
-/// right-handed unit quaternion (`q = q_y(-heading) * q_x(pitch) * q_z(-roll)`).
+/// pitch (+nose up, CCW around +X, degrees), and roll (+CCW around +Z / left
+/// bank, matching SCS Telemetry SDK & Prism3D `quat_to_euler`, degrees) into a
+/// Prism3D right-handed unit quaternion (`q = q_y(-heading) * q_x(+pitch) * q_z(+roll)`).
+///
+/// Binary-verified against ETS2 1.62.3.3s:
+///   - `placement_compose` (`0x1413D0570`): `{w, x, y, z}` Hamilton product `q * v * q*`
+///   - `quat_to_mat4` (`0x140167720`) & `quat_to_euler` (`0x1413CF580`):
+///       pitch = asin(-M[1][2]), roll = atan2(M[1][0], M[1][1]),
+///       heading_ccw = atan2(M[0][2], M[2][2])
+///   - `0x141694B00`: SCS telemetry turns = euler_rad / (2*pi); `telemetry.cpp`
+///     maps `heading = (1 - scs_heading) * 360`, `pitch = scs_pitch * 360`,
+///     `roll = scs_roll * 360`.
 inline Quat euler_deg_to_quat(float heading_deg, float pitch_deg, float roll_deg) {
+    if (!std::isfinite(heading_deg)) heading_deg = 0.0f;
+    if (!std::isfinite(pitch_deg))   pitch_deg = 0.0f;
+    if (!std::isfinite(roll_deg))    roll_deg = 0.0f;
     constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
     const float hy = -heading_deg * kDegToRad * 0.5f;
     const float hp =  pitch_deg   * kDegToRad * 0.5f;
-    const float hr = -roll_deg    * kDegToRad * 0.5f;
+    const float hr =  roll_deg    * kDegToRad * 0.5f;
 
     const float cy = std::cos(hy), sy = std::sin(hy);
     const float cp = std::cos(hp), sp = std::sin(hp);
     const float cr = std::cos(hr), sr = std::sin(hr);
 
-    // Intrinsic Y-X-Z multiplication: Qy * Qx * Qz
+    // Intrinsic Y-X-Z multiplication: Qy(-heading) * Qx(+pitch) * Qz(+roll)
     Quat q;
     q.w = cy * cp * cr + sy * sp * sr;
     q.x = cy * sp * cr + sy * cp * sr;
@@ -535,6 +551,7 @@ namespace offsets {
     // Prism3D unit_t base & intrusive refcount
     constexpr uint32_t kUnitRefCount        = 0x0008;
     constexpr uint32_t kUnitSceneNode       = 0x0010;
+    constexpr uint32_t kRefAliveBit         = 0x80000000u; // Verified at 0x140642104 & 0x140873C3A
     constexpr uint32_t kRefOwnerToggleMask  = 0x60000000u;
     constexpr uint32_t kRefOwnerAddValue    = 0x20000001u;
     constexpr uint32_t kRefCountMask        = 0x01FFFFFFu;

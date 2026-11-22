@@ -12,42 +12,6 @@
 
 namespace TruckRoad {
 
-namespace {
-
-/// The distance (metres) at which the renderer switches to the reduced model.
-constexpr float kDetailNearDistance = 45.0f;
-constexpr float kDetailMediumDistance = 140.0f;
-
-/// Vehicles closer than this are not drawn (the projection would blow up).
-constexpr float kMinimumDrawDistance = 1.2f;
-
-/// The blink phase of the indicators (1.4 Hz, like a real truck).
-float blinker_phase() {
-    static const auto start = std::chrono::steady_clock::now();
-    const auto now = std::chrono::steady_clock::now();
-    const float t = std::chrono::duration<float>(now - start).count();
-    return 0.55f + 0.45f * std::sin(t * 8.8f);   // 0.1 .. 1.0
-}
-
-/// Animated windshield wiper sweep phase (radians, ~1.1 Hz cycle).
-float wiper_phase() {
-    static const auto start = std::chrono::steady_clock::now();
-    const auto now = std::chrono::steady_clock::now();
-    const float t = std::chrono::duration<float>(now - start).count();
-    return t * 6.9f;
-}
-
-/// Packs a colour into the ImGui ABGR format.
-inline ImU32 pack_color(float r, float g, float b, float a) {
-    auto channel = [](float v) -> int {
-        const float clamped = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-        return static_cast<int>(clamped * 255.0f + 0.5f);
-    };
-    return IM_COL32(channel(r), channel(g), channel(b), channel(a));
-}
-
-} // namespace
-
 void RemoteVehicleManager::initialize() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_vehicles.clear();
@@ -575,201 +539,35 @@ void RemoteVehicleManager::collect_render_states(std::vector<RemoteVehicleRender
 }
 
 void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleRenderCamera& cam) {
-    if (!draw || !cam.enabled) return;
-    const float lod = (std::min)(cam.lod_distance, (std::max)(m_render_lod_distance, 10.0f));
-
-    // A snapshot of the (interpolated) remote vehicles. The buffer is reused
-    // between the frames - the render path must not allocate every frame.
-    static std::vector<RemoteVehicleRenderState> vehicles;
-    collect_render_states(vehicles);
-    if (vehicles.empty()) return;
-
-    // Painter's algorithm between the vehicles: the far ones are drawn first.
-    std::sort(vehicles.begin(), vehicles.end(),
-              [&](const RemoteVehicleRenderState& a, const RemoteVehicleRenderState& b) {
-                  const float da = vrm::horizontal_distance(a.pos_x, a.pos_z, cam.pos_x, cam.pos_z);
-                  const float db = vrm::horizontal_distance(b.pos_x, b.pos_z, cam.pos_x, cam.pos_z);
-                  return da > db;
-              });
-
-    const bool native_ready =
-        NativeActorRuntime::get().is_enabled() && NativeActorRuntime::get().are_bindings_valid();
-
-    for (const RemoteVehicleRenderState& v : vehicles) {
-        // When engine-native 3D spawning is enabled and all 35/35 bindings resolved,
-        // skip the ImGui 2D/box fallback for remote players so they render purely as
-        // real Prism3D 3D trucks (no mismatched floating boxes when orbiting the camera).
-        if (!v.is_ai_traffic && (native_ready || NativeActorRuntime::get().is_player_active_native(v.player_id))) {
-            continue;
-        }
-        // The AI traffic is drawn here as well: the server owns the traffic and
-        // the native traffic of the game is switched off (`uset g_traffic "0.0"`),
-        // so this is the only place where it can appear.
-        const float distance = vrm::horizontal_distance(v.pos_x, v.pos_z, cam.pos_x, cam.pos_z);
-        if (distance > lod) continue;
-
-        draw_vehicle(draw, cam, v);
-    }
+    // ImGui 2D/3D box & polygon vehicle rendering is permanently disabled for
+    // BOTH remote players and AI vehicles: all 3D vehicles are rendered natively
+    // by the Prism3D engine (`NativeActorRuntime`), never as ImGui boxes or ribbons.
+    (void)draw;
+    (void)cam;
 }
 
 void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleTelemetryData& telemetry,
                                            float camera_yaw_offset) {
-    render_vehicles(draw, telemetry, camera_yaw_offset, vrm::StandInStyle::LikeTheOriginal);
+    (void)draw;
+    (void)telemetry;
+    (void)camera_yaw_offset;
 }
 
 void RemoteVehicleManager::render_vehicles(ImDrawList* draw, const VehicleTelemetryData& telemetry,
                                            float camera_yaw_offset,
                                            vrm::StandInStyle stand_in_style) {
-    if (!draw || !telemetry.in_game || telemetry.game_paused) return;
-
-    const ImGuiIO& io = ImGui::GetIO();
-    if (io.DisplaySize.x < 100.0f || io.DisplaySize.y < 100.0f) return;
-
-    VehicleRenderCamera cam;
-    cam.pos_x = telemetry.pos_x;
-    cam.pos_y = telemetry.pos_y;
-    cam.pos_z = telemetry.pos_z;
-    cam.heading_deg = telemetry.heading + camera_yaw_offset;
-    cam.fov_scale = io.DisplaySize.x * 0.85f;
-    cam.center_x = io.DisplaySize.x * 0.5f;
-    cam.center_y = io.DisplaySize.y * 0.5f;
-    cam.lod_distance = m_render_lod_distance;
-    cam.enabled = true;
-
-    // The style of the accessories whose DLC is missing locally.
+    (void)draw;
+    (void)telemetry;
+    (void)camera_yaw_offset;
     m_stand_in_style = stand_in_style;
-
-    render_vehicles(draw, cam);
 }
 
 void RemoteVehicleManager::draw_vehicle(ImDrawList* draw, const VehicleRenderCamera& cam,
                                         const RemoteVehicleRenderState& state) const {
-    // The projection camera (the same maths the nametag uses).
-    vrm::Camera camera;
-    camera.pos_x = cam.pos_x;
-    camera.pos_y = cam.pos_y;
-    camera.pos_z = cam.pos_z;
-    camera.heading_deg = cam.heading_deg;
-    camera.fov_scale = cam.fov_scale;
-    camera.center_x = cam.center_x;
-    camera.center_y = cam.center_y;
-    vrm::prepare_camera(camera);
-
-    // The vehicle itself.
-    //
-    // The interpolated state is `kInterpolationDelayMs` in the past (that is
-    // what removes the stepping at the server rate). The nametag of the
-    // remote driver is drawn at the CURRENT time (the nametag code in gui.cpp
-    // extrapolates the newest state forward), so the vehicle is extrapolated
-    // by exactly the same delay - a linear extrapolation of a smooth state
-    // stays smooth and the vehicle lands exactly where its nametag is.
-    const float delay_s = static_cast<float>(interp::kInterpolationDelayMs) / 1000.0f;
-    const float speed_mps = state.speed_kph / 3.6f;
-    const float heading_rad = state.heading * vrm::kDegToRad;
-    const double extrap_x = state.pos_x + std::sin(heading_rad) * speed_mps * delay_s;
-    const double extrap_z = state.pos_z - std::cos(heading_rad) * speed_mps * delay_s;
-
-    vrm::VehicleVisual vis;
-    vis.pose.x = extrap_x;
-    vis.pose.y = state.pos_y;
-    vis.pose.z = extrap_z;
-    vis.pose.yaw_deg = state.heading;
-    vis.pose.pitch_deg = state.pitch;
-    vis.pose.roll_deg = state.roll;
-    vis.wheel_spin_rad = state.wheel_rotation;
-    vis.normalized_steer = state.steer_angle;
-    vis.trailer_articulation_deg = state.trailer_yaw;
-    // The articulation is a MEASURED value (the game reports the real trailer
-    // rotation), but the server could still relay nonsense. It is clamped to
-    // the physical range of a coupled trailer - beyond that the trailer would
-    // have jackknifed completely.
-    if (vis.trailer_articulation_deg > 100.0f) vis.trailer_articulation_deg = 100.0f;
-    if (vis.trailer_articulation_deg < -100.0f) vis.trailer_articulation_deg = -100.0f;
-    vis.has_trailer = (state.flags & FLAG_TRAILER_ATTACHED) != 0 || state.appearance.has_trailer;
-    vis.has_trailer_wire = state.has_extended;
-    vis.trailer_wire_x = state.trailer_pos_x;
-    vis.trailer_wire_y = state.trailer_pos_y;
-    vis.trailer_wire_z = state.trailer_pos_z;
-    vis.lamps = vrm::decode_lamps(state.flags, state.light_state);
-
-    // The paint colour and the visible configuration of the remote truck.
-    vis.paint_r = state.paint_r;
-    vis.paint_g = state.paint_g;
-    vis.paint_b = state.paint_b;
-    vis.appearance = state.appearance;
-    vis.stand_in_style = m_stand_in_style;
-    vis.wiper_phase_rad = wiper_phase();
-
-    // Level of detail: the far vehicles are drawn with less geometry.
-    const float distance = vrm::horizontal_distance(state.pos_x, state.pos_z, cam.pos_x, cam.pos_z);
-    vrm::DetailLevel detail = vrm::DetailLevel::Near;
-    if (distance > kDetailMediumDistance) {
-        detail = vrm::DetailLevel::Far;
-    } else if (distance > kDetailNearDistance) {
-        detail = vrm::DetailLevel::Medium;
-    }
-
-    // The geometry buffer is reused between the frames (it is only used by the
-    // render thread), so the renderer does not allocate every frame.
-    static vrm::RenderModel model;
-    vrm::build_vehicle_model(vis, detail, model);
-    if (model.faces.empty()) return;
-
-    // The faces are drawn from the far one to the near one (painter's algorithm).
-    vrm::sort_faces_by_depth(model, camera);
-
-    // The indicators blink (the remote driver only sends "the blinker is on").
-    const float blink = blinker_phase();
-    for (auto& f : model.faces) {
-        if (f.kind == vrm::FaceKind::Lamp &&
-            (f.lamp == vrm::LampRole::BlinkerLeft || f.lamp == vrm::LampRole::BlinkerRight)) {
-            f.a *= blink;
-        }
-    }
-
-    // ── The filled polygons ───────────────────────────────────────────────
-    const float max_x = cam.center_x * 4.0f;
-    const float min_x = -cam.center_x * 2.0f;
-    const float max_y = cam.center_y * 4.0f;
-    const float min_y = -cam.center_y * 2.0f;
-    constexpr float kHardNearPlaneM = 2.0f;
-
-    ImVec2 pts[4];
-    for (const auto& f : model.faces) {
-        bool visible = true;
-        float depth_sum = 0.0f;
-        for (int i = 0; i < f.count; ++i) {
-            const vrm::Projected p = vrm::project_point(camera, model, f.v[i]);
-            if (!p.valid || p.depth < kHardNearPlaneM ||
-                !std::isfinite(p.x) || !std::isfinite(p.y) ||
-                p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y) {
-                visible = false;
-                break;
-            }
-            pts[i] = ImVec2(p.x, p.y);
-            depth_sum += p.depth;
-        }
-        if (!visible) continue;
-        if (depth_sum / static_cast<float>(f.count) < kMinimumDrawDistance) continue;
-
-        draw->AddConvexPolyFilled(pts, f.count, pack_color(f.r, f.g, f.b, f.a));
-    }
-
-    // ── The wheel spokes (they make the wheel rotation visible) ───────────
-    for (const auto& l : model.lines) {
-        const vrm::Projected pa = vrm::project_point(camera, model, l.a);
-        const vrm::Projected pb = vrm::project_point(camera, model, l.b);
-        if (!pa.valid || !pb.valid ||
-            pa.depth < kHardNearPlaneM || pb.depth < kHardNearPlaneM ||
-            !std::isfinite(pa.x) || !std::isfinite(pa.y) ||
-            !std::isfinite(pb.x) || !std::isfinite(pb.y) ||
-            pa.x < min_x || pa.x > max_x || pa.y < min_y || pa.y > max_y ||
-            pb.x < min_x || pb.x > max_x || pb.y < min_y || pb.y > max_y) {
-            continue;
-        }
-        draw->AddLine(ImVec2(pa.x, pa.y), ImVec2(pb.x, pb.y),
-                      pack_color(l.cr, l.cg, l.cb, l.ca), l.thickness);
-    }
+    // Permanently disabled — see `render_vehicles()`.
+    (void)draw;
+    (void)cam;
+    (void)state;
 }
 
 } // namespace TruckRoad

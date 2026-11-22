@@ -54,6 +54,20 @@ static void test_cubic_hermite_and_slerp() {
     // Verify interpolation delay lies inside 67..100 ms design band
     check(kInterpolationDelayMs >= 67 && kInterpolationDelayMs <= 100,
           "interpolation delay is within 67..100 ms band");
+
+    // Verify Prism3D right-handed quaternion sign conventions (ETS2 0x1413CF580):
+    //   +90 deg compass heading (East) -> q_y(-90 deg) -> y < 0
+    //   +15 deg pitch (nose up)        -> q_x(+15 deg) -> x > 0
+    //   +15 deg roll (CCW around +Z)   -> q_z(+15 deg) -> z > 0
+    const Quat4 q_east  = euler_deg_to_quat(90.0f, 0.0f, 0.0f);
+    const Quat4 q_pitch = euler_deg_to_quat(0.0f, 15.0f, 0.0f);
+    const Quat4 q_roll  = euler_deg_to_quat(0.0f, 0.0f, 15.0f);
+    check(q_east.w > 0.7f && q_east.y < -0.7f && std::fabs(q_east.x) < 1e-5f && std::fabs(q_east.z) < 1e-5f,
+          "heading +90 deg East produces right-handed q_y(-90 deg)");
+    check(q_pitch.w > 0.99f && q_pitch.x > 0.13f && std::fabs(q_pitch.y) < 1e-5f && std::fabs(q_pitch.z) < 1e-5f,
+          "pitch +15 deg nose-up produces positive q_x(+15 deg)");
+    check(q_roll.w > 0.99f && q_roll.z > 0.13f && std::fabs(q_roll.x) < 1e-5f && std::fabs(q_roll.y) < 1e-5f,
+          "roll +15 deg matches Prism3D positive q_z(+15 deg) sign convention");
     printf("  [ok] Cubic Hermite spline + Quaternion SLERP\n");
 }
 

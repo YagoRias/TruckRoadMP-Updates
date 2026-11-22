@@ -173,16 +173,44 @@ void CollectSaveDefPaths(const std::string& text, std::vector<std::string>& truc
     }
 }
 
+/// Resolves the game's user data directory (`Documents\<Game>`), where
+/// `profiles/`, `steam_profiles/`, and `mod/` live. On modern ETS2/ATS
+/// `get_game_home_dir()` IS already `Documents\<Game>`; if a custom `-homedir`
+/// points to a `...\home` subdir, strip the trailing `\home` so callers find
+/// sibling folders cleanly.
+std::string GetGameUserDataDir(const std::string& home) {
+    if (home.empty()) return std::string();
+    std::string trimmed = home;
+    while (!trimmed.empty() && (trimmed.back() == '\\' || trimmed.back() == '/')) {
+        trimmed.pop_back();
+    }
+    const size_t slash = trimmed.find_last_of("\\/");
+    if (slash != std::string::npos) {
+        const std::string leaf = ToLower(trimmed.substr(slash + 1));
+        if (leaf == "home") {
+            return trimmed.substr(0, slash);
+        }
+    }
+    return trimmed;
+}
+
+uint64_t GetFileWriteTime64(const std::string& path) {
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fad)) {
+        return 0;
+    }
+    if ((fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) return 0;
+    return (static_cast<uint64_t>(fad.ftLastWriteTime.dwHighDateTime) << 32) |
+           static_cast<uint64_t>(fad.ftLastWriteTime.dwLowDateTime);
+}
+
 /// Finds the most recent save file (quicksave / autosave) of the active
 /// profile. Returns false when the player never saved the game.
 bool ReadLatestSave(std::string& out) {
     const std::string home = get_game_home_dir();
     if (home.empty()) return false;
 
-    // The profiles live next to the "home" folder.
-    std::string base = home;
-    const size_t slash = base.find_last_of("\\/");
-    if (slash != std::string::npos) base = base.substr(0, slash);
+    const std::string base = GetGameUserDataDir(home);
 
     std::string best;
     std::filesystem::file_time_type best_time{};
@@ -259,10 +287,29 @@ std::string get_game_home_dir() {
     char docs[MAX_PATH] = { 0 };
     if (SUCCEEDED(SHGetFolderPathA(nullptr, CSIDL_PERSONAL, nullptr, 0, docs))) {
         std::string base(docs);
-        const char* games[] = { "Euro Truck Simulator 2", "American Truck Simulator" };
+        // Prefer the actively running game module (ETS2 vs ATS).
+        const bool is_ats = (GetModuleHandleA("amtrucks.exe") != nullptr &&
+                             GetModuleHandleA("eurotrucks2.exe") == nullptr);
+        const char* games[2] = {
+            is_ats ? "American Truck Simulator" : "Euro Truck Simulator 2",
+            is_ats ? "Euro Truck Simulator 2" : "American Truck Simulator"
+        };
+        // Prism3D mounts VFS `/home/` directly to `Documents\<Game>` (verified
+        // in game.log.txt: `[ufs] Home directory: 'C:/Users/.../Documents/Euro Truck Simulator 2'`
+        // and `CHEAT - truck exported to '/home/exported_truck.sii'`).
+        for (const char* game : games) {
+            std::string candidate = base + "\\" + game;
+            DWORD attrs = GetFileAttributesA(candidate.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                cached = candidate;
+                return cached;
+            }
+        }
+        // Fallback for legacy/custom layouts where a `home` subdir exists.
         for (const char* game : games) {
             std::string candidate = base + "\\" + game + "\\home";
-            if (GetFileAttributesA(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            DWORD attrs = GetFileAttributesA(candidate.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
                 cached = candidate;
                 return cached;
             }
@@ -272,28 +319,102 @@ std::string get_game_home_dir() {
 }
 
 void VehicleCustomizationSync::request_export() {
+    request_export(NativeActorRuntime::get().is_world_ready(), false);
+}
+
+void VehicleCustomizationSync::request_export(bool world_ready, bool has_trailer) {
     // The retail game does NOT expose the developer "cheat" commands through
-    // the console - the cheat sub command table of the retail build is empty,
-    // so the console answers "unknown command". The mod calls the sub handler
-    // directly instead (client/include/cheat_invoke.hpp), and the export is
-    // only attempted a few times per session - otherwise the log would be
-    // flooded with rejected commands.
-    uint64_t now = GetTickCount64();
+    // the console - the mod calls the sub handlers directly (cheat_invoke.hpp).
+    // Never fire in the main menu / loading screen: doing so fails with
+    // "truck export failed!" and wastes the cooldown right before world entry.
+    const uint64_t now = GetTickCount64();
+    bool do_truck = false;
+    bool do_trailer = false;
+
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_last_export_request != 0 && (now - m_last_export_request) < 120000) {
+        if (!world_ready) {
+            m_was_world_ready = false;
+            m_exported_since_world_entry = false;
+            m_last_has_trailer = false;
             return;
         }
-        m_last_export_request = now;
+
+        const std::string home = get_game_home_dir();
+        const std::string truck_path = home.empty() ? std::string() : (home + "\\exported_truck.sii");
+        const uint64_t cur_mtime = truck_path.empty() ? 0 : GetFileWriteTime64(truck_path);
+
+        if (!m_was_world_ready) {
+            // Fresh world entry: export immediately!
+            m_was_world_ready = true;
+            m_world_entry_export_mtime = cur_mtime;
+            m_exported_since_world_entry = false;
+            m_last_export_request = now;
+            m_last_trailer_export_request = now;
+            m_last_has_trailer = has_trailer;
+            do_truck = true;
+            do_trailer = true;
+        } else {
+            if (!m_exported_since_world_entry && cur_mtime != 0 &&
+                (cur_mtime > m_world_entry_export_mtime ||
+                 (m_world_entry_export_mtime == 0 && FileExists(truck_path)))) {
+                m_exported_since_world_entry = true;
+            }
+
+            // Retry every 5 s until the first post-entry export succeeds, then
+            // refresh every 30 s so garage/service upgrades propagate promptly.
+            const uint64_t interval_ms = m_exported_since_world_entry ? 30000ULL : 5000ULL;
+            if (m_last_export_request == 0 || (now - m_last_export_request) >= interval_ms) {
+                m_last_export_request = now;
+                m_last_trailer_export_request = now;
+                do_truck = true;
+                do_trailer = true;
+            } else if (has_trailer && !m_last_has_trailer &&
+                       (m_last_trailer_export_request == 0 ||
+                        (now - m_last_trailer_export_request) >= 2000ULL)) {
+                // Trailer just coupled -> export trailer immediately!
+                m_last_trailer_export_request = now;
+                do_trailer = true;
+            }
+            m_last_has_trailer = has_trailer;
+        }
     }
 
-    // The game writes the COMPLETE vehicle definition (<home>/exported_truck.sii)
-    // - with the definition path of every single selected modification.
-    //
-    // The command carries the family name ("cheat export_truck"): the first
-    // word selects the cheat handler, the second one the sub command.
-    CheatCommand::get().enqueue("cheat export_truck");
-    CheatCommand::get().enqueue("cheat export_trailer");
+    if (do_truck) {
+        CheatCommand::get().enqueue("cheat export_truck");
+    }
+    if (do_trailer) {
+        CheatCommand::get().enqueue("cheat export_trailer");
+    }
+}
+
+std::string VehicleCustomizationSync::ensure_vanilla_fallback_truck_staged() {
+    // Verified vanilla ETS2 `scania.s_2016` base-game template is in ETS2 `def.scs`.
+    if (GetModuleHandleA("amtrucks.exe") != nullptr &&
+        GetModuleHandleA("eurotrucks2.exe") == nullptr) {
+        return std::string();
+    }
+
+    const std::string home = get_game_home_dir();
+    if (home.empty()) return std::string();
+
+    constexpr const char* kFallbackFile = "truckroad_fallback_truck.sii";
+    const std::string disk_path = home + "\\" + kFallbackFile;
+
+    std::error_code ec;
+    if (std::filesystem::exists(disk_path, ec) && std::filesystem::file_size(disk_path, ec) > 256) {
+        return std::string("/home/") + kFallbackFile;
+    }
+
+    const SiiDefinition clean =
+        sanitize_sii_definition(vanilla_fallback_truck_sii(), "truckroad_fallback_truck");
+    if (!clean.ok) return std::string();
+
+    std::ofstream ofs(disk_path, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) return std::string();
+    ofs.write(clean.text.data(), static_cast<std::streamsize>(clean.text.size()));
+    if (!ofs.good()) return std::string();
+    return std::string("/home/") + kFallbackFile;
 }
 
 std::string VehicleCustomizationSync::build_local_blob(const VehicleTelemetryData& telemetry) {
@@ -824,11 +945,8 @@ static bool IsStandinPackInstalled() {
     const std::string home = get_game_home_dir();
     if (home.empty()) return false;
 
-    // The game's mod folder sits next to the "home" folder.
-    std::string base = home;
-    const size_t slash = base.find_last_of("\\/");
-    if (slash == std::string::npos) return false;
-    base = base.substr(0, slash);
+    const std::string base = GetGameUserDataDir(home);
+    if (base.empty()) return false;
 
     std::error_code ec;
     for (std::filesystem::directory_iterator it(base + "\\mod", ec), end;

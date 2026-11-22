@@ -9,6 +9,9 @@
 #include "world_access.hpp"
 
 #include <windows.h>
+#if !defined(_MSC_VER) && defined(_WIN32)
+#include <setjmp.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -116,6 +119,200 @@ bool ReadVtableSlot(void* obj, size_t slot_index, uint64_t& out_fn) {
     return true;
 }
 
+/// Validates that a Prism3D `unit_t` (`game_physics_vehicle` / `game_trailer_actor`
+/// / `vehicle_u` / `trailer_u`) is readable, has an executable vtable slot 0, and
+/// still carries its `kRefAliveBit` (`[unit + 0x08] & 0x80000000`, verified at
+/// `0x140642104` and `0x140873C3A`) or non-zero refcount.
+bool IsUnitAlive(void* unit) {
+    if (!unit) return false;
+    const uint64_t addr = reinterpret_cast<uint64_t>(unit);
+    if (addr < 0x10000ULL) return false;
+    uint64_t vtbl = 0;
+    if (!safe_read_live_memory(addr, vtbl) || vtbl < 0x10000ULL) return false;
+    uint64_t fn0 = 0;
+    if (!safe_read_live_memory(vtbl, fn0) || !IsExecutableAddress(fn0)) return false;
+    uint32_t ref_word = 0;
+    if (!safe_read_live_memory(addr + native::offsets::kUnitRefCount, ref_word)) return false;
+    if ((ref_word & native::offsets::kRefAliveBit) == 0 &&
+        (ref_word & native::offsets::kRefCountMask) == 0) {
+        return false;
+    }
+    return true;
+}
+
+/// Validates that a `game_physics_vehicle` or `game_trailer_actor` has completed
+/// async loading (`[veh + 0xC68] >= 6`), is alive, and owns a valid chassis rigid
+/// body (`[veh + 0x30]`, which `gpv::set_placement` / `physics_vehicle::set_placement`
+/// unconditionally dereference at `0x1408576DC` and `0x140642050`).
+bool IsVehicleReadyForPlacement(void* veh) {
+    if (!IsUnitAlive(veh)) return false;
+    const uint64_t addr = reinterpret_cast<uint64_t>(veh);
+    int32_t load_state = 0;
+    if (!safe_read_live_memory(addr + native::offsets::kVehLoadState, load_state) ||
+        load_state < native::offsets::kVehLoadStateReady) {
+        return false;
+    }
+    uint64_t chassis_body = 0;
+    if (!safe_read_live_memory(addr + native::offsets::kVehChassisBody, chassis_body) ||
+        chassis_body < 0x10000ULL) {
+        return false;
+    }
+    uint64_t body_vtbl = 0;
+    uint64_t body_fn0 = 0;
+    if (!safe_read_live_memory(chassis_body, body_vtbl) || body_vtbl < 0x10000ULL ||
+        !safe_read_live_memory(body_vtbl, body_fn0) || !IsExecutableAddress(body_fn0)) {
+        return false;
+    }
+    return true;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Cross-Compiler SEH Guard for Native Engine Calls (MSVC & MinGW-w64 x64)
+//
+//  Every native call into `eurotrucks2.exe` / `amtrucks.exe` runs inside
+//  `SafeNativeCall()` so an unexpected access violation, corrupt `.sii` assert
+//  (`int3`), or world-teardown race NEVER crashes the game process.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void LogNativeFaultRateLimited(const char* op, DWORD code, uintptr_t addr) {
+    static std::atomic<uint64_t> s_last_log_ms{0};
+    const uint64_t now_ms = GetTickCount64();
+    const uint64_t prev = s_last_log_ms.load(std::memory_order_relaxed);
+    if (prev == 0 || (now_ms - prev) >= 1000ULL) {
+        s_last_log_ms.store(now_ms, std::memory_order_relaxed);
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+                 "SEH caught native exception in '%s' (code=0x%08lX, addr=0x%llX) — recovered safely.",
+                 op ? op : "unknown",
+                 static_cast<unsigned long>(code),
+                 static_cast<unsigned long long>(addr));
+        LogNative(buf);
+    }
+}
+
+#if defined(_MSC_VER)
+
+void InstallNativeSehGuard() {}
+void RemoveNativeSehGuard() {}
+
+bool SafeNativeCallRaw(const char* op, void (*thunk)(void*), void* ctx) {
+    DWORD caught_code = 0;
+    uintptr_t caught_addr = 0;
+    __try {
+        thunk(ctx);
+        return true;
+    } __except (caught_code = GetExceptionCode(),
+                caught_addr = reinterpret_cast<uintptr_t>(
+                    (GetExceptionInformation() && GetExceptionInformation()->ExceptionRecord)
+                        ? GetExceptionInformation()->ExceptionRecord->ExceptionAddress
+                        : nullptr),
+                EXCEPTION_EXECUTE_HANDLER) {
+        LogNativeFaultRateLimited(op, caught_code, caught_addr);
+        return false;
+    }
+}
+
+#elif defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+
+struct alignas(16) MinGwSehState {
+    jmp_buf env{};
+    bool active = false;
+    DWORD last_code = 0;
+    uintptr_t last_addr = 0;
+};
+
+thread_local MinGwSehState t_native_seh;
+std::atomic<PVOID> g_native_veh_handle{nullptr};
+
+LONG WINAPI NativeActorVehHandler(EXCEPTION_POINTERS* info) {
+    if (!t_native_seh.active || !info || !info->ExceptionRecord) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    // Catch only hardware faults & engine `int3` asserts; never swallow C++ EH (`0xE06D7363`).
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+        case EXCEPTION_IN_PAGE_ERROR:
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+        case EXCEPTION_PRIV_INSTRUCTION:
+        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
+        case EXCEPTION_FLT_DIVIDE_BY_ZERO:
+        case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        case EXCEPTION_STACK_OVERFLOW:
+        case EXCEPTION_BREAKPOINT:
+        case EXCEPTION_DATATYPE_MISALIGNMENT:
+            break;
+        default:
+            return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    t_native_seh.active = false;
+    t_native_seh.last_code = code;
+    t_native_seh.last_addr =
+        reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
+
+    auto* jb = reinterpret_cast<_JUMP_BUFFER*>(&t_native_seh.env);
+    jb->Frame = 0;
+    longjmp(t_native_seh.env, 1);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void InstallNativeSehGuard() {
+    if (g_native_veh_handle.load(std::memory_order_acquire) != nullptr) return;
+    PVOID h = AddVectoredExceptionHandler(1, NativeActorVehHandler);
+    PVOID expected = nullptr;
+    if (!g_native_veh_handle.compare_exchange_strong(expected, h, std::memory_order_acq_rel)) {
+        if (h) RemoveVectoredExceptionHandler(h);
+    }
+}
+
+void RemoveNativeSehGuard() {
+    PVOID h = g_native_veh_handle.exchange(nullptr, std::memory_order_acq_rel);
+    if (h) {
+        RemoveVectoredExceptionHandler(h);
+    }
+}
+
+__attribute__((noinline))
+bool SafeNativeCallRaw(const char* op, void (*thunk)(void*), void* ctx) {
+    InstallNativeSehGuard();
+    // Support nested guarded calls cleanly by saving outer state.
+    if (t_native_seh.active) {
+        thunk(ctx);
+        return true;
+    }
+    t_native_seh.last_code = 0;
+    t_native_seh.last_addr = 0;
+    if (_setjmp(t_native_seh.env, nullptr) == 0) {
+        t_native_seh.active = true;
+        thunk(ctx);
+        t_native_seh.active = false;
+        return true;
+    }
+    t_native_seh.active = false;
+    LogNativeFaultRateLimited(op, t_native_seh.last_code, t_native_seh.last_addr);
+    return false;
+}
+
+#else
+
+void InstallNativeSehGuard() {}
+void RemoveNativeSehGuard() {}
+
+bool SafeNativeCallRaw(const char* op, void (*thunk)(void*), void* ctx) {
+    (void)op;
+    thunk(ctx);
+    return true;
+}
+
+#endif
+
+template <typename Fn>
+bool SafeNativeCall(const char* op, Fn&& fn) {
+    auto thunk = [](void* p) { (*static_cast<Fn*>(p))(); };
+    return SafeNativeCallRaw(op, thunk, &fn);
+}
+
 bool BlinkerPhaseOn() {
     static const auto start = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
@@ -162,6 +359,7 @@ bool NativeActorRuntime::initialize() {
     if (m_initialized) return m_bindings.valid;
     m_initialized = true;
     m_enabled.store(read_initial_enabled_setting(), std::memory_order_relaxed);
+    InstallNativeSehGuard();
 
     LoadedModuleReader reader;
     if (!reader.open_game()) {
@@ -194,6 +392,7 @@ bool NativeActorRuntime::initialize() {
 }
 
 void NativeActorRuntime::shutdown() {
+    m_world_ready.store(false, std::memory_order_relaxed);
     teardown_all_entries();
     {
         std::lock_guard<std::mutex> lock(m_queue_mutex);
@@ -202,6 +401,10 @@ void NativeActorRuntime::shutdown() {
         m_pending_despawns.clear();
         m_active_native_ids.clear();
     }
+    m_bound_world = nullptr;
+    m_bound_scene = nullptr;
+    m_bound_phys_scene = nullptr;
+    RemoveNativeSehGuard();
     m_initialized = false;
 }
 
@@ -285,7 +488,25 @@ void* NativeActorRuntime::read_live_world() const {
     if (!safe_read_live_memory(m_bindings.g_world_va, world) || world < 0x10000ULL) {
         return nullptr;
     }
+    // Verify world object itself is readable committed memory.
+    uint64_t probe = 0;
+    if (!safe_read_live_memory(world, probe)) return nullptr;
     return reinterpret_cast<void*>(static_cast<uintptr_t>(world));
+}
+
+void* NativeActorRuntime::read_live_phys_scene(void* world) const {
+    if (!world) return nullptr;
+    uint64_t phys_scene = 0;
+    if (!safe_read_live_memory(
+            reinterpret_cast<uint64_t>(world) + native::offsets::kWorldPhysicsScene, phys_scene) ||
+        phys_scene < 0x10000ULL) {
+        return nullptr;
+    }
+    uint64_t vtbl = 0;
+    if (!safe_read_live_memory(phys_scene, vtbl) || vtbl < 0x10000ULL) {
+        return nullptr;
+    }
+    return reinterpret_cast<void*>(static_cast<uintptr_t>(phys_scene));
 }
 
 void* NativeActorRuntime::read_live_scene(void* world) const {
@@ -298,6 +519,10 @@ void* NativeActorRuntime::read_live_scene(void* world) const {
     uint64_t scene = 0;
     if (!safe_read_live_memory(holder + native::offsets::kSceneHolderScene, scene) ||
         scene < 0x10000ULL) {
+        return nullptr;
+    }
+    uint64_t head_probe = 0;
+    if (!safe_read_live_memory(scene + native::offsets::kSceneListHead, head_probe)) {
         return nullptr;
     }
     return reinterpret_cast<void*>(static_cast<uintptr_t>(scene));
@@ -314,6 +539,8 @@ void* NativeActorRuntime::read_default_unit_system() const {
         us < 0x10000ULL) {
         return nullptr;
     }
+    uint64_t probe = 0;
+    if (!safe_read_live_memory(us, probe)) return nullptr;
     return reinterpret_cast<void*>(static_cast<uintptr_t>(us));
 }
 
@@ -334,7 +561,9 @@ void NativeActorRuntime::detach_from_scene(void* scene, void* unit) const {
         if (entry_unit == reinterpret_cast<uint64_t>(unit)) {
             void* entry_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(curr));
             auto fn_remove = reinterpret_cast<FnSceneRemove>(static_cast<uintptr_t>(m_bindings.scene_remove_va));
-            fn_remove(scene, &entry_ptr);
+            SafeNativeCall("scene_remove", [&]() {
+                fn_remove(scene, &entry_ptr);
+            });
             return;
         }
         curr = next;
@@ -342,10 +571,12 @@ void NativeActorRuntime::detach_from_scene(void* scene, void* unit) const {
 }
 
 void NativeActorRuntime::destroy_unit(void* unit) const {
-    if (!unit) return;
+    if (!unit || !IsUnitAlive(unit)) return;
     uint64_t uninit_fn = 0;
     if (ReadVtableSlot(unit, native::offsets::kVtUninit, uninit_fn)) {
-        reinterpret_cast<FnUnitUninit>(static_cast<uintptr_t>(uninit_fn))(unit);
+        SafeNativeCall("unit::uninit", [&]() {
+            reinterpret_cast<FnUnitUninit>(static_cast<uintptr_t>(uninit_fn))(unit);
+        });
     }
 
     const uint64_t ref_addr = reinterpret_cast<uint64_t>(unit) + native::offsets::kUnitRefCount;
@@ -354,33 +585,22 @@ void NativeActorRuntime::destroy_unit(void* unit) const {
     LONG prev = InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(static_cast<uintptr_t>(ref_addr)), -1);
     if (((static_cast<uint32_t>(prev - 1)) & native::offsets::kRefCountMask) == 0) {
         if (IsExecutableAddress(m_bindings.unit_destroy_free_va)) {
-            reinterpret_cast<FnUnitDestroyFree>(
-                static_cast<uintptr_t>(m_bindings.unit_destroy_free_va))(unit);
+            SafeNativeCall("unit_destroy_free", [&]() {
+                reinterpret_cast<FnUnitDestroyFree>(
+                    static_cast<uintptr_t>(m_bindings.unit_destroy_free_va))(unit);
+            });
         }
     }
 }
 
 void NativeActorRuntime::teardown_trailer(NativeVehicleEntry& entry, void* scene) {
-    if (entry.trailer_coupled && entry.gpv && IsExecutableAddress(m_bindings.gpv_couple_trailer_va)) {
-        reinterpret_cast<FnGpvCoupleTrailer>(
-            static_cast<uintptr_t>(m_bindings.gpv_couple_trailer_va))(entry.gpv, false, nullptr);
+    if (entry.trailer_coupled && entry.gpv && IsUnitAlive(entry.gpv) &&
+        IsExecutableAddress(m_bindings.gpv_couple_trailer_va)) {
+        SafeNativeCall("gpv::uncouple_trailer", [&]() {
+            reinterpret_cast<FnGpvCoupleTrailer>(
+                static_cast<uintptr_t>(m_bindings.gpv_couple_trailer_va))(entry.gpv, false, nullptr);
+        });
         entry.trailer_coupled = false;
-    }
-
-    // Collect full `slave_trailer` chain (+0x1058) so we detach and destroy tail-to-head.
-    std::vector<void*> chain;
-    if (entry.gta_head) {
-        void* curr = entry.gta_head;
-        for (int depth = 0; depth < 8 && curr != nullptr; ++depth) {
-            chain.push_back(curr);
-            uint64_t next_slave = 0;
-            if (!safe_read_live_memory(
-                    reinterpret_cast<uint64_t>(curr) + native::offsets::kGtaSlaveTrailer,
-                    next_slave) || next_slave < 0x10000ULL) {
-                break;
-            }
-            curr = reinterpret_cast<void*>(static_cast<uintptr_t>(next_slave));
-        }
     }
 
     if (scene) {
@@ -425,15 +645,42 @@ void NativeActorRuntime::teardown_entry(NativeVehicleEntry& entry, void* scene) 
     entry.last_wiper_phase = -1.0f;
 }
 
-void NativeActorRuntime::teardown_all_entries() {
-    void* world = read_live_world();
-    void* scene = read_live_scene(world);
-    for (auto& kv : m_entries) {
-        teardown_entry(kv.second, scene);
+void NativeActorRuntime::drop_stale_entries_after_world_change() {
+    if (!m_entries.empty()) {
+        LogNative("World/scene identity changed — dropping " + std::to_string(m_entries.size()) +
+                  " stale native actor handle(s) without touching old world memory.");
+        m_entries.clear();
     }
-    m_entries.clear();
+    m_bound_world = nullptr;
+    m_bound_scene = nullptr;
+    m_bound_phys_scene = nullptr;
     m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
     refresh_active_id_cache();
+}
+
+void NativeActorRuntime::teardown_all_entries() {
+    void* world = read_live_world();
+    void* phys_scene = read_live_phys_scene(world);
+    void* scene = read_live_scene(world);
+
+    // Only invoke engine teardown (`scene_remove` / `uninit` / `unit_destroy_free`)
+    // if the EXACT same world, scene, and physics scene are still live. If the
+    // engine already unloaded or replaced the world (quick travel, F7, ferry,
+    // main menu), touching old pointers would be a use-after-free.
+    const bool same_live_world =
+        (world != nullptr && scene != nullptr && phys_scene != nullptr &&
+         world == m_bound_world && scene == m_bound_scene && phys_scene == m_bound_phys_scene);
+
+    if (same_live_world) {
+        for (auto& kv : m_entries) {
+            teardown_entry(kv.second, scene);
+        }
+        m_entries.clear();
+        m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
+        refresh_active_id_cache();
+    } else {
+        drop_stale_entries_after_world_change();
+    }
 }
 
 bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit_sys) {
@@ -444,12 +691,14 @@ bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit
     }
 
     void* loaded_veh = nullptr;
+    void** ret = nullptr;
     PrismString path_str{ entry.truck_vfs_path.c_str() };
     auto fn_load = reinterpret_cast<FnLoadUnitTree>(
         static_cast<uintptr_t>(m_bindings.load_unit_tree_vehicle_va));
-    void** ret = fn_load(&loaded_veh, &path_str);
-    if (!ret || !loaded_veh) {
-        LogNative("load_unit_tree<vehicle_u> returned null for '" + entry.truck_vfs_path + "'.");
+    if (!SafeNativeCall("load_unit_tree<vehicle_u>", [&]() {
+            ret = fn_load(&loaded_veh, &path_str);
+        }) || !ret || !loaded_veh || !IsUnitAlive(loaded_veh)) {
+        LogNative("load_unit_tree<vehicle_u> failed or returned null for '" + entry.truck_vfs_path + "'.");
         entry.truck_phase = LoadPhase::Failed;
         return false;
     }
@@ -461,10 +710,12 @@ bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit
                        static_cast<LONG>(native::offsets::kRefOwnerToggleMask));
     }
 
+    void* gpv = nullptr;
     auto fn_factory = reinterpret_cast<FnUnitFactory>(
         static_cast<uintptr_t>(m_bindings.gpv_factory_va));
-    void* gpv = fn_factory(unit_sys);
-    if (!gpv) {
+    if (!SafeNativeCall("gpv::factory", [&]() {
+            gpv = fn_factory(unit_sys);
+        }) || !gpv || !IsUnitAlive(gpv)) {
         destroy_unit(loaded_veh);
         entry.truck_phase = LoadPhase::Failed;
         return false;
@@ -485,7 +736,14 @@ bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit
     }
 
     // Flags 0x801 matches `replay_preview_game_actor` (standalone vehicle without player takeover).
-    reinterpret_cast<FnVehInit>(static_cast<uintptr_t>(init_fn))(gpv, loaded_veh, 0x801u);
+    if (!SafeNativeCall("gpv::init", [&]() {
+            reinterpret_cast<FnVehInit>(static_cast<uintptr_t>(init_fn))(gpv, loaded_veh, 0x801u);
+        })) {
+        destroy_unit(gpv);
+        destroy_unit(loaded_veh);
+        entry.truck_phase = LoadPhase::Failed;
+        return false;
+    }
 
     entry.vehicle_u = loaded_veh;
     entry.gpv = gpv;
@@ -507,7 +765,7 @@ bool NativeActorRuntime::begin_truck_spawn(NativeVehicleEntry& entry, void* unit
 bool NativeActorRuntime::pump_truck_loading(NativeVehicleEntry& entry, void* scene,
                                             const RemoteVehicleState& state,
                                             std::chrono::steady_clock::time_point now) {
-    if (!entry.gpv || !scene) return false;
+    if (!entry.gpv || !scene || !IsUnitAlive(entry.gpv)) return false;
 
     int32_t load_state = 0;
     if (!safe_read_live_memory(
@@ -515,44 +773,66 @@ bool NativeActorRuntime::pump_truck_loading(NativeVehicleEntry& entry, void* sce
         return false;
     }
 
-    if (load_state >= 1 && load_state < native::offsets::kVehLoadStateReady) {
+    if (load_state < native::offsets::kVehLoadStateReady) {
         if (std::chrono::duration_cast<std::chrono::seconds>(now - entry.load_start_tp).count() > 10) {
-            LogNative("Async load timed out for player #" + std::to_string(entry.player_id) + ".");
+            LogNative("Async load timed out (state=" + std::to_string(load_state) +
+                      ") for player #" + std::to_string(entry.player_id) + ".");
             teardown_entry(entry, scene);
             entry.truck_phase = LoadPhase::Failed;
             return false;
         }
-        uint64_t pump_a = 0, pump_b = 0;
-        if (ReadVtableSlot(entry.gpv, native::offsets::kVtPumpA, pump_a)) {
-            reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_a))(entry.gpv);
-        }
-        if (ReadVtableSlot(entry.gpv, native::offsets::kVtPumpB, pump_b)) {
-            reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_b))(entry.gpv);
+        if (load_state >= 1) {
+            uint64_t pump_a = 0, pump_b = 0;
+            bool ok = true;
+            if (ReadVtableSlot(entry.gpv, native::offsets::kVtPumpA, pump_a)) {
+                ok = SafeNativeCall("gpv::pump_a", [&]() {
+                    reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_a))(entry.gpv);
+                });
+            }
+            if (ok && ReadVtableSlot(entry.gpv, native::offsets::kVtPumpB, pump_b)) {
+                ok = SafeNativeCall("gpv::pump_b", [&]() {
+                    reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_b))(entry.gpv);
+                });
+            }
+            if (!ok) {
+                teardown_entry(entry, scene);
+                entry.truck_phase = LoadPhase::Failed;
+            }
         }
         return false;
     }
 
-    if (load_state < native::offsets::kVehLoadStateReady) {
+    if (!IsVehicleReadyForPlacement(entry.gpv)) {
         return false;
     }
 
     // 1. Freeze dynamic physics (`DISABLE_SIMULATION` on BOTH Bullet & PhysX)
     uint64_t sim_fn = 0;
     if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetSimActive, sim_fn)) {
-        reinterpret_cast<FnVehSetSimActive>(static_cast<uintptr_t>(sim_fn))(entry.gpv, false);
+        if (!SafeNativeCall("gpv::set_sim_active", [&]() {
+                reinterpret_cast<FnVehSetSimActive>(static_cast<uintptr_t>(sim_fn))(entry.gpv, false);
+            })) {
+            teardown_entry(entry, scene);
+            entry.truck_phase = LoadPhase::Failed;
+            return false;
+        }
     }
 
     // 2. Start in 10 s Ghost Mode (collision layer 0)
     apply_collision_layer(entry, /*ghost_mode=*/true);
 
     // 3. Apply initial 32-byte `placement_t` BEFORE scene attach
-    const native::Quat rot{state.orientation.w, state.orientation.x,
-                           state.orientation.y, state.orientation.z};
-    const native::Placement pl =
-        native::pack_placement(state.pos_x, state.pos_y, state.pos_z, rot, m_bindings.grid_scale);
-    uint64_t set_pl_fn = 0;
-    if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetPlacement, set_pl_fn)) {
-        reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(set_pl_fn))(entry.gpv, &pl);
+    if (std::isfinite(state.pos_x) && std::isfinite(state.pos_y) && std::isfinite(state.pos_z)) {
+        const native::Quat rot{state.orientation.w, state.orientation.x,
+                               state.orientation.y, state.orientation.z};
+        const native::Placement pl =
+            native::pack_placement(state.pos_x, state.pos_y, state.pos_z, rot, m_bindings.grid_scale);
+        uint64_t set_pl_fn = 0;
+        if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetPlacement, set_pl_fn)) {
+            SafeNativeCall("gpv::set_placement_init", [&]() {
+                reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(set_pl_fn))(entry.gpv, &pl);
+            });
+        }
     }
 
     // 4. Mount into live 3D rendering scene (`scene_add`)
@@ -561,9 +841,16 @@ bool NativeActorRuntime::pump_truck_loading(NativeVehicleEntry& entry, void* sce
         snprintf(name_buf, sizeof(name_buf), "trmp_veh_%u", entry.player_id);
         PrismString scene_name{ name_buf };
         void* scene_node = reinterpret_cast<uint8_t*>(entry.gpv) + native::offsets::kUnitSceneNode;
-        reinterpret_cast<FnSceneAdd>(static_cast<uintptr_t>(m_bindings.scene_add_va))(
-            scene, entry.gpv, scene_node, &scene_name);
-        entry.truck_in_scene = true;
+        if (SafeNativeCall("scene_add_truck", [&]() {
+                reinterpret_cast<FnSceneAdd>(static_cast<uintptr_t>(m_bindings.scene_add_va))(
+                    scene, entry.gpv, scene_node, &scene_name);
+            })) {
+            entry.truck_in_scene = true;
+        } else {
+            teardown_entry(entry, scene);
+            entry.truck_phase = LoadPhase::Failed;
+            return false;
+        }
     }
 
     entry.truck_phase = LoadPhase::Active;
@@ -574,18 +861,20 @@ bool NativeActorRuntime::pump_truck_loading(NativeVehicleEntry& entry, void* sce
 }
 
 bool NativeActorRuntime::begin_trailer_spawn(NativeVehicleEntry& entry, void* unit_sys) {
-    if (entry.trailer_vfs_path.empty() || !unit_sys || !entry.gpv) return false;
+    if (entry.trailer_vfs_path.empty() || !unit_sys || !entry.gpv || !IsUnitAlive(entry.gpv)) return false;
     if (!IsExecutableAddress(m_bindings.load_unit_tree_trailer_va) ||
         !IsExecutableAddress(m_bindings.gta_factory_va)) {
         return false;
     }
 
     void* loaded_trl = nullptr;
+    void** ret = nullptr;
     PrismString path_str{ entry.trailer_vfs_path.c_str() };
     auto fn_load = reinterpret_cast<FnLoadUnitTree>(
         static_cast<uintptr_t>(m_bindings.load_unit_tree_trailer_va));
-    void** ret = fn_load(&loaded_trl, &path_str);
-    if (!ret || !loaded_trl) {
+    if (!SafeNativeCall("load_unit_tree<trailer_u>", [&]() {
+            ret = fn_load(&loaded_trl, &path_str);
+        }) || !ret || !loaded_trl || !IsUnitAlive(loaded_trl)) {
         entry.trailer_phase = LoadPhase::Failed;
         return false;
     }
@@ -596,10 +885,12 @@ bool NativeActorRuntime::begin_trailer_spawn(NativeVehicleEntry& entry, void* un
                        static_cast<LONG>(native::offsets::kRefOwnerToggleMask));
     }
 
+    void* gta = nullptr;
     auto fn_factory = reinterpret_cast<FnUnitFactory>(
         static_cast<uintptr_t>(m_bindings.gta_factory_va));
-    void* gta = fn_factory(unit_sys);
-    if (!gta) {
+    if (!SafeNativeCall("gta::factory", [&]() {
+            gta = fn_factory(unit_sys);
+        }) || !gta || !IsUnitAlive(gta)) {
         destroy_unit(loaded_trl);
         entry.trailer_phase = LoadPhase::Failed;
         return false;
@@ -619,7 +910,14 @@ bool NativeActorRuntime::begin_trailer_spawn(NativeVehicleEntry& entry, void* un
         return false;
     }
 
-    reinterpret_cast<FnVehInit>(static_cast<uintptr_t>(init_fn))(gta, loaded_trl, 0x801u);
+    if (!SafeNativeCall("gta::init", [&]() {
+            reinterpret_cast<FnVehInit>(static_cast<uintptr_t>(init_fn))(gta, loaded_trl, 0x801u);
+        })) {
+        destroy_unit(gta);
+        destroy_unit(loaded_trl);
+        entry.trailer_phase = LoadPhase::Failed;
+        return false;
+    }
 
     entry.trailer_u = loaded_trl;
     entry.gta_head = gta;
@@ -631,7 +929,10 @@ bool NativeActorRuntime::begin_trailer_spawn(NativeVehicleEntry& entry, void* un
 bool NativeActorRuntime::pump_trailer_loading(NativeVehicleEntry& entry, void* scene,
                                               const RemoteVehicleState& state,
                                               std::chrono::steady_clock::time_point now) {
-    if (!entry.gta_head || !entry.gpv || !scene) return false;
+    if (!entry.gta_head || !entry.gpv || !scene ||
+        !IsUnitAlive(entry.gta_head) || !IsUnitAlive(entry.gpv)) {
+        return false;
+    }
 
     int32_t load_state = 0;
     if (!safe_read_live_memory(
@@ -639,46 +940,66 @@ bool NativeActorRuntime::pump_trailer_loading(NativeVehicleEntry& entry, void* s
         return false;
     }
 
-    if (load_state >= 1 && load_state < native::offsets::kVehLoadStateReady) {
+    if (load_state < native::offsets::kVehLoadStateReady) {
         if (std::chrono::duration_cast<std::chrono::seconds>(now - entry.trailer_load_start_tp).count() > 10) {
             teardown_trailer(entry, scene);
             entry.trailer_phase = LoadPhase::Failed;
             return false;
         }
-        uint64_t pump_a = 0, pump_b = 0;
-        if (ReadVtableSlot(entry.gta_head, native::offsets::kVtPumpA, pump_a)) {
-            reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_a))(entry.gta_head);
-        }
-        if (ReadVtableSlot(entry.gta_head, native::offsets::kVtPumpB, pump_b)) {
-            reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_b))(entry.gta_head);
+        if (load_state >= 1) {
+            uint64_t pump_a = 0, pump_b = 0;
+            bool ok = true;
+            if (ReadVtableSlot(entry.gta_head, native::offsets::kVtPumpA, pump_a)) {
+                ok = SafeNativeCall("gta::pump_a", [&]() {
+                    reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_a))(entry.gta_head);
+                });
+            }
+            if (ok && ReadVtableSlot(entry.gta_head, native::offsets::kVtPumpB, pump_b)) {
+                ok = SafeNativeCall("gta::pump_b", [&]() {
+                    reinterpret_cast<FnVehPump>(static_cast<uintptr_t>(pump_b))(entry.gta_head);
+                });
+            }
+            if (!ok) {
+                teardown_trailer(entry, scene);
+                entry.trailer_phase = LoadPhase::Failed;
+            }
         }
         return false;
     }
 
-    if (load_state < native::offsets::kVehLoadStateReady) return false;
+    if (!IsVehicleReadyForPlacement(entry.gta_head) || !IsVehicleReadyForPlacement(entry.gpv)) {
+        return false;
+    }
 
     // Walk full `slave_trailer` (+0x1058) chain: freeze physics, set layer, mount to scene.
     void* curr = entry.gta_head;
     int chain_idx = 0;
-    while (curr && chain_idx < 8) {
+    while (curr && chain_idx < 8 && IsUnitAlive(curr)) {
         uint64_t sim_fn = 0;
         if (ReadVtableSlot(curr, native::offsets::kVtSetSimActive, sim_fn)) {
-            reinterpret_cast<FnVehSetSimActive>(static_cast<uintptr_t>(sim_fn))(curr, false);
+            SafeNativeCall("gta::set_sim_active", [&]() {
+                reinterpret_cast<FnVehSetSimActive>(static_cast<uintptr_t>(sim_fn))(curr, false);
+            });
         }
         uint64_t coll_fn = 0;
         if (ReadVtableSlot(curr, native::offsets::kVtSetCollisionLayer, coll_fn)) {
             const uint32_t layer = entry.is_ghost ? native::offsets::kCollLayerGhostNcz
                                                   : native::offsets::kCollLayerTrailer;
-            reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(coll_fn))(curr, layer, true);
+            SafeNativeCall("gta::set_coll_layer", [&]() {
+                reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(coll_fn))(curr, layer, true);
+            });
         }
         if (IsExecutableAddress(m_bindings.scene_add_va)) {
             char name_buf[48];
             snprintf(name_buf, sizeof(name_buf), "trmp_trl_%u_%d", entry.player_id, chain_idx);
             PrismString scene_name{ name_buf };
             void* scene_node = reinterpret_cast<uint8_t*>(curr) + native::offsets::kUnitSceneNode;
-            reinterpret_cast<FnSceneAdd>(static_cast<uintptr_t>(m_bindings.scene_add_va))(
-                scene, curr, scene_node, &scene_name);
-            entry.trailer_scene_nodes.push_back(curr);
+            if (SafeNativeCall("scene_add_trailer", [&]() {
+                    reinterpret_cast<FnSceneAdd>(static_cast<uintptr_t>(m_bindings.scene_add_va))(
+                        scene, curr, scene_node, &scene_name);
+                })) {
+                entry.trailer_scene_nodes.push_back(curr);
+            }
         }
 
         uint64_t next_slave = 0;
@@ -693,17 +1014,23 @@ bool NativeActorRuntime::pump_trailer_loading(NativeVehicleEntry& entry, void* s
 
     // Couple cables/air lines & align truck + full trailer chain
     if (IsExecutableAddress(m_bindings.gpv_couple_trailer_va)) {
-        reinterpret_cast<FnGpvCoupleTrailer>(
-            static_cast<uintptr_t>(m_bindings.gpv_couple_trailer_va))(entry.gpv, true, entry.gta_head);
-        entry.trailer_coupled = true;
+        if (SafeNativeCall("gpv::couple_trailer", [&]() {
+                reinterpret_cast<FnGpvCoupleTrailer>(
+                    static_cast<uintptr_t>(m_bindings.gpv_couple_trailer_va))(entry.gpv, true, entry.gta_head);
+            })) {
+            entry.trailer_coupled = true;
+        }
     }
-    if (IsExecutableAddress(m_bindings.align_truck_and_trailer_va)) {
+    if (IsExecutableAddress(m_bindings.align_truck_and_trailer_va) &&
+        std::isfinite(state.pos_x) && std::isfinite(state.pos_y) && std::isfinite(state.pos_z)) {
         const native::Quat rot{state.orientation.w, state.orientation.x,
                                state.orientation.y, state.orientation.z};
         const native::Placement pl =
             native::pack_placement(state.pos_x, state.pos_y, state.pos_z, rot, m_bindings.grid_scale);
-        reinterpret_cast<FnAlignTruckTrailer>(
-            static_cast<uintptr_t>(m_bindings.align_truck_and_trailer_va))(entry.gpv, entry.gta_head, &pl);
+        SafeNativeCall("align_truck_and_trailer", [&]() {
+            reinterpret_cast<FnAlignTruckTrailer>(
+                static_cast<uintptr_t>(m_bindings.align_truck_and_trailer_va))(entry.gpv, entry.gta_head, &pl);
+        });
     }
 
     entry.trailer_phase = LoadPhase::Active;
@@ -713,14 +1040,16 @@ bool NativeActorRuntime::pump_trailer_loading(NativeVehicleEntry& entry, void* s
 }
 
 void NativeActorRuntime::apply_collision_layer(NativeVehicleEntry& entry, bool ghost_mode) {
-    if (!entry.gpv) return;
+    if (!entry.gpv || !IsVehicleReadyForPlacement(entry.gpv)) return;
 
     uint64_t coll_fn = 0;
     if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetCollisionLayer, coll_fn)) {
         const uint32_t truck_layer = ghost_mode ? native::offsets::kCollLayerGhostNcz
                                                 : native::offsets::kCollLayerTruckChassis;
-        reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(coll_fn))(
-            entry.gpv, truck_layer, true);
+        SafeNativeCall("gpv::set_coll_layer", [&]() {
+            reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(coll_fn))(
+                entry.gpv, truck_layer, true);
+        });
     }
 
     // Restore cabin's own solid layer (7) when exiting Ghost Mode.
@@ -729,22 +1058,29 @@ void NativeActorRuntime::apply_collision_layer(NativeVehicleEntry& entry, bool g
         if (safe_read_live_memory(
                 reinterpret_cast<uint64_t>(entry.gpv) + native::offsets::kGpvCabinBody, cabin_body) &&
             cabin_body >= 0x10000ULL) {
-            reinterpret_cast<FnPhysSetCollLayer>(
-                static_cast<uintptr_t>(m_bindings.phys_actor_set_coll_layer_va))(
-                reinterpret_cast<void*>(static_cast<uintptr_t>(cabin_body)),
-                native::offsets::kCollLayerTruckCabin);
+            uint64_t cabin_vtbl = 0;
+            if (safe_read_live_memory(cabin_body, cabin_vtbl) && cabin_vtbl >= 0x10000ULL) {
+                SafeNativeCall("phys_actor::set_coll_layer_cabin", [&]() {
+                    reinterpret_cast<FnPhysSetCollLayer>(
+                        static_cast<uintptr_t>(m_bindings.phys_actor_set_coll_layer_va))(
+                        reinterpret_cast<void*>(static_cast<uintptr_t>(cabin_body)),
+                        native::offsets::kCollLayerTruckCabin);
+                });
+            }
         }
     }
 
     // Apply matching collision layer to every trailer in the `slave_trailer` chain.
     void* curr = entry.gta_head;
-    for (int depth = 0; depth < 8 && curr != nullptr; ++depth) {
+    for (int depth = 0; depth < 8 && curr != nullptr && IsUnitAlive(curr); ++depth) {
         uint64_t trl_coll_fn = 0;
         if (ReadVtableSlot(curr, native::offsets::kVtSetCollisionLayer, trl_coll_fn)) {
             const uint32_t trl_layer = ghost_mode ? native::offsets::kCollLayerGhostNcz
                                                   : native::offsets::kCollLayerTrailer;
-            reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(trl_coll_fn))(
-                curr, trl_layer, true);
+            SafeNativeCall("gta::set_coll_layer_chain", [&]() {
+                reinterpret_cast<FnVehSetCollLayer>(static_cast<uintptr_t>(trl_coll_fn))(
+                    curr, trl_layer, true);
+            });
         }
         uint64_t next_slave = 0;
         if (!safe_read_live_memory(
@@ -763,7 +1099,7 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                                                   const RemoteVehicleState& state,
                                                   float dt_sec,
                                                   bool blink_on) {
-    if (!entry.gpv) return;
+    if (!entry.gpv || !IsVehicleReadyForPlacement(entry.gpv)) return;
 
     // 1. Lights (headlights, brake, left/right blinkers, hazard, reverse, beacon, DRL)
     const uint32_t prism_mask =
@@ -773,14 +1109,16 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
     if (IsWritableAddress(light_addr, sizeof(uint32_t))) {
         *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(light_addr)) = prism_mask;
         if (IsExecutableAddress(m_bindings.gpv_apply_lights_va)) {
-            reinterpret_cast<FnGpvApplyLights>(
-                static_cast<uintptr_t>(m_bindings.gpv_apply_lights_va))(entry.gpv, dt_sec);
+            SafeNativeCall("gpv::apply_lights", [&]() {
+                reinterpret_cast<FnGpvApplyLights>(
+                    static_cast<uintptr_t>(m_bindings.gpv_apply_lights_va))(entry.gpv, dt_sec);
+            });
         }
     }
 
     // Mirror brake/blinker/reverse/parking lights onto attached trailer chain
     void* curr_trl = entry.gta_head;
-    for (int depth = 0; depth < 8 && curr_trl != nullptr; ++depth) {
+    for (int depth = 0; depth < 8 && curr_trl != nullptr && IsUnitAlive(curr_trl); ++depth) {
         const uint64_t trl_light_addr =
             reinterpret_cast<uint64_t>(curr_trl) + native::offsets::kVehLightsMask;
         if (IsWritableAddress(trl_light_addr, sizeof(uint32_t))) {
@@ -861,9 +1199,12 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                     IsExecutableAddress(m_bindings.load_anim_pma_va) &&
                     IsExecutableAddress(m_bindings.model_inst_add_anim_va)) {
 
-                    void* cabin_data = reinterpret_cast<FnGetCabinData>(
-                        static_cast<uintptr_t>(m_bindings.get_cabin_data_va))(
-                        reinterpret_cast<void*>(static_cast<uintptr_t>(cabin_holder)));
+                    void* cabin_data = nullptr;
+                    SafeNativeCall("get_cabin_data", [&]() {
+                        cabin_data = reinterpret_cast<FnGetCabinData>(
+                            static_cast<uintptr_t>(m_bindings.get_cabin_data_va))(
+                            reinterpret_cast<void*>(static_cast<uintptr_t>(cabin_holder)));
+                    });
                     const uint64_t cabin_addr = reinterpret_cast<uint64_t>(cabin_data);
                     if (cabin_addr >= 0x10000ULL) {
                         bool is_uk = false;
@@ -875,10 +1216,13 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                             acc_list >= 0x10000ULL &&
                             m_bindings.interior_type_desc_va >= 0x10000ULL &&
                             IsExecutableAddress(m_bindings.find_accessory_by_type_va)) {
-                            void* int_data = reinterpret_cast<FnFindAccByType>(
-                                static_cast<uintptr_t>(m_bindings.find_accessory_by_type_va))(
-                                reinterpret_cast<const void*>(static_cast<uintptr_t>(m_bindings.interior_type_desc_va)),
-                                reinterpret_cast<void*>(static_cast<uintptr_t>(acc_list)));
+                            void* int_data = nullptr;
+                            SafeNativeCall("find_accessory_by_type", [&]() {
+                                int_data = reinterpret_cast<FnFindAccByType>(
+                                    static_cast<uintptr_t>(m_bindings.find_accessory_by_type_va))(
+                                    reinterpret_cast<const void*>(static_cast<uintptr_t>(m_bindings.interior_type_desc_va)),
+                                    reinterpret_cast<void*>(static_cast<uintptr_t>(acc_list)));
+                            });
                             uint8_t uk_flag = 0;
                             if (int_data &&
                                 safe_read_live_memory(
@@ -907,14 +1251,22 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                         }
 
                         if (anim_cstr >= 0x10000ULL && first_ch != 0) {
-                            void* pma = reinterpret_cast<FnLoadAnimPma>(
-                                static_cast<uintptr_t>(m_bindings.load_anim_pma_va))(
-                                reinterpret_cast<const char* const*>(static_cast<uintptr_t>(anim_slot)));
+                            void* pma = nullptr;
+                            SafeNativeCall("load_anim_pma", [&]() {
+                                pma = reinterpret_cast<FnLoadAnimPma>(
+                                    static_cast<uintptr_t>(m_bindings.load_anim_pma_va))(
+                                    reinterpret_cast<const char* const*>(static_cast<uintptr_t>(anim_slot)));
+                            });
                             if (pma) {
-                                entry.wiper_anim_idx = reinterpret_cast<FnModelInstAddAnim>(
-                                    static_cast<uintptr_t>(m_bindings.model_inst_add_anim_va))(
-                                    reinterpret_cast<void*>(static_cast<uintptr_t>(wiper_inst)),
-                                    pma, 0, 0x10u, 0u);
+                                int32_t added_idx = -1;
+                                if (SafeNativeCall("model_inst::add_anim", [&]() {
+                                        added_idx = reinterpret_cast<FnModelInstAddAnim>(
+                                            static_cast<uintptr_t>(m_bindings.model_inst_add_anim_va))(
+                                            reinterpret_cast<void*>(static_cast<uintptr_t>(wiper_inst)),
+                                            pma, 0, 0x10u, 0u);
+                                    })) {
+                                    entry.wiper_anim_idx = added_idx;
+                                }
                             }
                         }
                     }
@@ -931,10 +1283,13 @@ void NativeActorRuntime::apply_visual_replication(NativeVehicleEntry& entry,
                 if (std::fabs(phase - entry.last_wiper_phase) > 1e-4f || (phase == 0.0f && entry.last_wiper_phase != 0.0f)) {
                     void** p_wiper_inst = reinterpret_cast<void**>(
                         static_cast<uintptr_t>(gpv_addr + native::offsets::kGpvWiperModelInst));
-                    reinterpret_cast<FnGpvSetExtAnimPhase>(
-                        static_cast<uintptr_t>(m_bindings.gpv_set_ext_anim_phase_va))(
-                        nullptr, p_wiper_inst, static_cast<uint32_t>(entry.wiper_anim_idx), phase);
-                    entry.last_wiper_phase = phase;
+                    if (SafeNativeCall("gpv::set_ext_anim_phase", [&]() {
+                            reinterpret_cast<FnGpvSetExtAnimPhase>(
+                                static_cast<uintptr_t>(m_bindings.gpv_set_ext_anim_phase_va))(
+                                nullptr, p_wiper_inst, static_cast<uint32_t>(entry.wiper_anim_idx), phase);
+                        })) {
+                        entry.last_wiper_phase = phase;
+                    }
                 }
             }
         }
@@ -952,8 +1307,42 @@ void NativeActorRuntime::tick(double delta_time_sec,
         teardown_all_entries();
     }
 
-    // Leaving driving world, disconnecting, or disabling native spawn -> clean despawn all.
-    if (!is_enabled() || !m_bindings.valid || !net_connected || !local_telemetry.in_game) {
+    // Probe live engine pointers FIRST (even before checking net_connected) so
+    // `is_world_ready()` accurately gates `cheat export_truck` / `export_trailer`
+    // and world-unload / quick-travel / F7 / ferry transitions are caught immediately.
+    void* world = read_live_world();
+    void* phys_scene = read_live_phys_scene(world);
+    void* scene = read_live_scene(world);
+    void* unit_sys = read_default_unit_system();
+
+    const bool world_transitioning =
+        local_telemetry.special_ferry || local_telemetry.special_train;
+    const bool engine_world_live =
+        local_telemetry.in_game && !world_transitioning &&
+        (world != nullptr) && (phys_scene != nullptr) &&
+        (scene != nullptr) && (unit_sys != nullptr);
+
+    m_world_ready.store(engine_world_live && !local_telemetry.game_paused, std::memory_order_relaxed);
+
+    // Trigger immediate truck & trailer export on world entry and trailer couple.
+    if (engine_world_live && !local_telemetry.game_paused) {
+        const bool local_has_trailer =
+            (local_telemetry.flags & FLAG_TRAILER_ATTACHED) != 0 || local_telemetry.trailer_measured;
+        VehicleCustomizationSync::get().request_export(true, local_has_trailer);
+    } else if (!local_telemetry.in_game || !world || !scene || !phys_scene) {
+        VehicleCustomizationSync::get().request_export(false, false);
+    }
+
+    // Detect world/scene/physics-scene pointer replacement (quick travel, F7,
+    // ferry, garage/profile reload). Never touch freed actors from the old world!
+    if ((m_bound_world != nullptr || m_bound_scene != nullptr || m_bound_phys_scene != nullptr) &&
+        (world != m_bound_world || scene != m_bound_scene || phys_scene != m_bound_phys_scene)) {
+        drop_stale_entries_after_world_change();
+    }
+
+    // Leaving driving world, ferry/train teleport, disconnecting, or disabling -> clean despawn all.
+    if (!is_enabled() || !m_bindings.valid || !net_connected || !local_telemetry.in_game ||
+        world_transitioning) {
         m_overlapping_vehicle_count.store(0, std::memory_order_relaxed);
         if (!m_entries.empty()) {
             teardown_all_entries();
@@ -963,23 +1352,26 @@ void NativeActorRuntime::tick(double delta_time_sec,
 
     if (local_telemetry.game_paused) return;
 
-    void* world = read_live_world();
-    void* scene = read_live_scene(world);
-    void* unit_sys = read_default_unit_system();
-    if (!world || !scene || !unit_sys) {
+    if (!world || !scene || !phys_scene || !unit_sys) {
         static auto s_last_null_log = std::chrono::steady_clock::time_point{};
         const auto now_diag = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::seconds>(now_diag - s_last_null_log).count() >= 10) {
             s_last_null_log = now_diag;
             LogNative("Waiting for live engine pointers (world=" + std::string(world ? "ok" : "null") +
+                      ", phys_scene=" + std::string(phys_scene ? "ok" : "null") +
                       ", scene=" + std::string(scene ? "ok" : "null") +
                       ", unit_sys=" + std::string(unit_sys ? "ok" : "null") + ").");
         }
         if (!m_entries.empty()) {
-            teardown_all_entries();
+            drop_stale_entries_after_world_change();
         }
         return;
     }
+
+    // Bind current live world/scene/physics-scene identity.
+    m_bound_world = world;
+    m_bound_scene = scene;
+    m_bound_phys_scene = phys_scene;
 
     // 1. Drain cross-thread queues (staged definitions & despawns).
     std::vector<uint32_t> despawns;
@@ -1057,31 +1449,36 @@ void NativeActorRuntime::tick(double delta_time_sec,
         }
     }
 
-    // 3b. Immediate real-3D fallback: if an in-AOI remote player has not delivered
-    // a 0x12 VehicleDefinition yet (e.g. packet loss or just entered AOI), seed
-    // them with the local player's guaranteed-valid `/home/exported_truck.sii`
-    // so a real Prism3D 3D truck spawns immediately instead of an ImGui box.
-    // As soon as their real 0x12 definition arrives, `on_staged_definition` hot-swaps it.
+    // 3b. Immediate real-3D vanilla SCS fallback: if an in-AOI remote player has not
+    // delivered a 0x12 VehicleDefinition yet (or /home/exported_truck.sii does not
+    // exist yet on disk), stage our verified vanilla SCS base-game truck template
+    // (`/home/truckroad_fallback_truck.sii`, 55/55 paths verified in ETS2 `def.scs`)
+    // — falling back to `/home/exported_truck.sii` on ATS — so a real Prism3D 3D
+    // truck spawns immediately, then hot-swaps seamlessly when 0x12 arrives!
     {
-        static bool s_checked_fallback = false;
-        static bool s_has_exported_truck = false;
+        static std::string s_fallback_vfs_path;
         static auto s_last_fallback_check = std::chrono::steady_clock::time_point{};
-        if (!s_checked_fallback ||
-            (!s_has_exported_truck &&
+        if (s_fallback_vfs_path.empty() &&
+            (s_last_fallback_check == std::chrono::steady_clock::time_point{} ||
              std::chrono::duration_cast<std::chrono::seconds>(now - s_last_fallback_check).count() >= 3)) {
-            s_checked_fallback = true;
             s_last_fallback_check = now;
-            const std::string home = get_game_home_dir();
-            if (!home.empty()) {
-                std::error_code ec;
-                const std::string exp_path = home + "\\exported_truck.sii";
-                s_has_exported_truck =
-                    std::filesystem::exists(exp_path, ec) &&
-                    std::filesystem::file_size(exp_path, ec) > 64;
+            // Priority 1: Guaranteed-valid vanilla SCS base-game truck (ETS2 `def.scs`).
+            s_fallback_vfs_path = VehicleCustomizationSync::ensure_vanilla_fallback_truck_staged();
+            // Priority 2 (ATS or if fallback write failed): local `/home/exported_truck.sii`.
+            if (s_fallback_vfs_path.empty()) {
+                const std::string home = get_game_home_dir();
+                if (!home.empty()) {
+                    std::error_code ec;
+                    const std::string exp_path = home + "\\exported_truck.sii";
+                    if (std::filesystem::exists(exp_path, ec) &&
+                        std::filesystem::file_size(exp_path, ec) > 64) {
+                        s_fallback_vfs_path = "/home/exported_truck.sii";
+                    }
+                }
             }
         }
 
-        if (s_has_exported_truck) {
+        if (!s_fallback_vfs_path.empty()) {
             for (const auto& rkv : remote_map) {
                 const uint32_t pid = rkv.first;
                 const RemoteVehicleState& st = *rkv.second;
@@ -1092,9 +1489,10 @@ void NativeActorRuntime::tick(double delta_time_sec,
                 auto& e = m_entries[pid];
                 if (e.player_id == 0) e.player_id = pid;
                 if (e.truck_vfs_path.empty() && e.truck_phase == LoadPhase::None) {
-                    e.truck_vfs_path = "/home/exported_truck.sii";
-                    LogNative("Using immediate fallback '/home/exported_truck.sii' for player #" +
-                              std::to_string(pid) + " until their 0x12 definition arrives.");
+                    e.truck_vfs_path = s_fallback_vfs_path;
+                    LogNative("Using immediate vanilla 3D fallback '" + s_fallback_vfs_path +
+                              "' for player #" + std::to_string(pid) +
+                              " until their 0x12 definition arrives.");
                 }
             }
         }
@@ -1117,7 +1515,8 @@ void NativeActorRuntime::tick(double delta_time_sec,
         if (entry.truck_phase == LoadPhase::Loading) {
             pump_truck_loading(entry, scene, st, now);
         }
-        if (entry.truck_phase != LoadPhase::Active || !entry.gpv) {
+        if (entry.truck_phase != LoadPhase::Active || !entry.gpv ||
+            !IsVehicleReadyForPlacement(entry.gpv)) {
             continue;
         }
 
@@ -1162,31 +1561,47 @@ void NativeActorRuntime::tick(double delta_time_sec,
         }
 
         // 60 Hz Kinematic Placement (`vtable[+0x110]`, zero stalls, zero camera interference)
-        const native::Quat rot{st.orientation.w, st.orientation.x,
-                               st.orientation.y, st.orientation.z};
-        const native::Placement truck_pl =
-            native::pack_placement(st.pos_x, st.pos_y, st.pos_z, rot, m_bindings.grid_scale);
-        uint64_t set_pl_fn = 0;
-        if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetPlacement, set_pl_fn)) {
-            reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(set_pl_fn))(
-                entry.gpv, &truck_pl);
+        if (std::isfinite(st.pos_x) && std::isfinite(st.pos_y) && std::isfinite(st.pos_z)) {
+            const native::Quat rot{st.orientation.w, st.orientation.x,
+                                   st.orientation.y, st.orientation.z};
+            const native::Placement truck_pl =
+                native::pack_placement(st.pos_x, st.pos_y, st.pos_z, rot, m_bindings.grid_scale);
+            uint64_t set_pl_fn = 0;
+            if (ReadVtableSlot(entry.gpv, native::offsets::kVtSetPlacement, set_pl_fn)) {
+                SafeNativeCall("gpv::set_placement", [&]() {
+                    reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(set_pl_fn))(
+                        entry.gpv, &truck_pl);
+                });
+            }
         }
 
         // Drive trailer placement (automatically propagates down `slave_trailer` `+0x1058`)
         if (entry.trailer_phase == LoadPhase::Active && entry.gta_head && st.has_extended &&
+            IsVehicleReadyForPlacement(entry.gta_head) &&
+            std::isfinite(st.trailer_pos_x) && std::isfinite(st.trailer_pos_y) &&
+            std::isfinite(st.trailer_pos_z) &&
             (std::fabs(st.trailer_pos_x) > 0.01 || std::fabs(st.trailer_pos_z) > 0.01)) {
-            const float trl_heading = st.heading + st.trailer_yaw;
-            const native::Placement trl_pl = native::pack_placement(
-                st.trailer_pos_x, st.trailer_pos_y, st.trailer_pos_z,
-                trl_heading, st.trailer_pitch, st.roll, m_bindings.grid_scale);
-            uint64_t trl_set_pl = 0;
-            if (ReadVtableSlot(entry.gta_head, native::offsets::kVtSetPlacement, trl_set_pl)) {
-                reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(trl_set_pl))(
-                    entry.gta_head, &trl_pl);
+            const double tdx = st.trailer_pos_x - st.pos_x;
+            const double tdz = st.trailer_pos_z - st.pos_z;
+            if (std::hypot(tdx, tdz) < 80.0) {
+                const float clamped_yaw = std::isfinite(st.trailer_yaw)
+                    ? std::clamp(st.trailer_yaw, -110.0f, 110.0f)
+                    : 0.0f;
+                const float trl_heading = st.heading + clamped_yaw;
+                const native::Placement trl_pl = native::pack_placement(
+                    st.trailer_pos_x, st.trailer_pos_y, st.trailer_pos_z,
+                    trl_heading, st.trailer_pitch, st.roll, m_bindings.grid_scale);
+                uint64_t trl_set_pl = 0;
+                if (ReadVtableSlot(entry.gta_head, native::offsets::kVtSetPlacement, trl_set_pl)) {
+                    SafeNativeCall("gta::set_placement", [&]() {
+                        reinterpret_cast<FnVehSetPlacement>(static_cast<uintptr_t>(trl_set_pl))(
+                            entry.gta_head, &trl_pl);
+                    });
+                }
             }
         }
 
-        // Replicate 3D lights, wheel spin, and front steering angle
+        // Replicate 3D lights, wheel spin, front steering angle, and exterior wipers
         apply_visual_replication(entry, st, dt_f, blink_on);
     }
 

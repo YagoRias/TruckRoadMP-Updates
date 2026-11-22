@@ -85,6 +85,13 @@ static void test_pack_unpack() {
     check(plain.local[0] == 1.0f && plain.local[1] == 2.0f && plain.local[2] == 3.0f,
           "a position without a scale keeps the plain coordinates");
 
+    // Non-finite inputs must be sanitised to finite zero (never propagate NaN into Bullet/PhysX).
+    const double nan_val = std::nan("");
+    const Position safe_nan = pack_position(nan_val, INFINITY, -INFINITY, scale);
+    check(std::isfinite(safe_nan.local[0]) && std::isfinite(safe_nan.local[1]) &&
+              std::isfinite(safe_nan.local[2]) && safe_nan.grid[0] == 0 && safe_nan.grid[1] == 0,
+          "pack_position sanitises NaN/Inf inputs to finite zero");
+
     printf("  [ok] the pack / unpack round trip\n");
 }
 
@@ -249,6 +256,66 @@ static void test_placement_and_lights() {
                                 euler_deg_to_quat(10.0f, 0.0f, 0.0f), 0.5f);
     check(std::fabs(std::fabs(mid.w) - 1.0f) < 1e-4f && std::fabs(mid.y) < 1e-4f,
           "SLERP 350 -> 10 deg crosses North (0 deg) via shortest arc");
+
+    // Exact round-trip through ETS2 1.62.3.3s `quat_to_mat4` (0x140167720) ->
+    // `quat_to_euler` (0x1413CF580) -> SCS telemetry turns (0x141694B00) ->
+    // TruckRoadMP telemetry.cpp degrees:
+    //   M[0][2] = 2(wy + xz), M[1][0] = 2(xy + wz), M[1][1] = 1 - 2(x^2 + z^2),
+    //   M[1][2] = 2(yz - wx), M[2][2] = 1 - 2(x^2 + y^2)
+    //   pitch = asin(-M[1][2]), roll = atan2(M[1][0], M[1][1]),
+    //   heading_ccw = -atan2(-M[0][2], M[2][2])
+    auto ets2_quat_to_trmp_deg = [](const Quat& q, float& h_out, float& p_out, float& r_out) {
+        constexpr float kRadToDeg = 180.0f / 3.14159265358979323846f;
+        const float m02 = 2.0f * (q.w * q.y + q.x * q.z);
+        const float m10 = 2.0f * (q.x * q.y + q.w * q.z);
+        const float m11 = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
+        const float m12 = 2.0f * (q.y * q.z - q.w * q.x);
+        const float m22 = 1.0f - 2.0f * (q.x * q.x + q.y * q.y);
+        float s = -m12;
+        if (s < -1.0f) s = -1.0f;
+        if (s >  1.0f) s =  1.0f;
+        const float pitch_rad = std::asin(s);
+        const float roll_rad  = std::atan2(m10, m11);
+        float yaw_ccw = -std::atan2(-m02, m22);
+        constexpr float kTwoPi = 6.28318530717958647692f;
+        yaw_ccw = std::fmod(yaw_ccw, kTwoPi);
+        if (yaw_ccw < 0.0f) yaw_ccw += kTwoPi;
+        const float scs_heading_turns = yaw_ccw / kTwoPi;
+        h_out = std::fmod((1.0f - scs_heading_turns) * 360.0f, 360.0f);
+        if (h_out < 0.0f) h_out += 360.0f;
+        p_out = pitch_rad * kRadToDeg;
+        r_out = roll_rad  * kRadToDeg;
+    };
+
+    struct EulerCase { float h, p, r; };
+    const EulerCase cases[] = {
+        {0.0f,   0.0f,   0.0f},
+        {90.0f,  0.0f,   0.0f},
+        {180.0f, 0.0f,   0.0f},
+        {270.0f, 0.0f,   0.0f},
+        {45.0f,  10.0f,  0.0f},
+        {45.0f,  0.0f,   15.0f},
+        {215.5f, -6.25f, -12.75f},
+        {123.4f, -7.5f,  12.3f},
+    };
+    for (const EulerCase& tc : cases) {
+        const Quat q = euler_deg_to_quat(tc.h, tc.p, tc.r);
+        float rh = 0.0f, rp = 0.0f, rr = 0.0f;
+        ets2_quat_to_trmp_deg(q, rh, rp, rr);
+        float dh = std::fabs(rh - tc.h);
+        if (dh > 180.0f) dh = 360.0f - dh;
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "ETS2 quat_to_euler round-trip (h=%.1f, p=%.2f, r=%.2f) matches exact signs",
+                 tc.h, tc.p, tc.r);
+        check(dh < 0.05f && std::fabs(rp - tc.p) < 0.05f && std::fabs(rr - tc.r) < 0.05f, msg);
+    }
+
+    // Non-finite euler angles degrade safely to identity quaternion.
+    const Quat safe_q = euler_deg_to_quat(std::nanf(""), INFINITY, -INFINITY);
+    check(std::fabs(safe_q.w - 1.0f) < 1e-5f && std::fabs(safe_q.x) < 1e-5f &&
+              std::fabs(safe_q.y) < 1e-5f && std::fabs(safe_q.z) < 1e-5f,
+          "euler_deg_to_quat sanitises NaN/Inf to identity quat");
 
     // protocol.hpp: FLAG_LIGHTS_BEAM_LOW (1<<3), FLAG_LIGHTS_BRAKE (1<<6),
     // LSTATE_BLINKER_LEFT_TRL (1<<3), LSTATE_BEACON_ON (1<<0)
