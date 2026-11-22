@@ -68,8 +68,10 @@ foreach ($z in $oldZips) {
 }
 
 # Stop any running instances to allow binary updates
-Stop-Process -Name "TruckRoadLauncher", "truckroad-launcher", "gamehelper" -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
+# (truckroad-server holds bin\truckroad-server.exe open and would block the
+#  Copy-Item below with an IOException).
+Stop-Process -Name "TruckRoadLauncher", "truckroad-launcher", "gamehelper", "truckroad-server" -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
 
 # Ensure GCC Runtime DLLs exist in bin
 $mingwBin = "C:\Users\demir\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.MSVCRT.LLVM_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin"

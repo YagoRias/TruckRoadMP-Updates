@@ -1,4 +1,4 @@
-// TruckRoadMP Modern Desktop Launcher — Master UI Controller (v0.3.14)
+// TruckRoadMP Modern Desktop Launcher — Master UI Controller (v0.3.15)
 // Zero-Load Suspension Mode · 2-Stage Games Flow · LiveDirectoryQuery (0x17/0x18) · Offline Ready
 (function () {
   // Track any intervals/RAFs so __trmp_setSuspended(true) guarantees ZERO background ticks
@@ -59,7 +59,7 @@
 
   // App State
   const appState = {
-    version: window.__TRMP_VERSION__ || 'v0.3.14',
+    version: window.__TRMP_VERSION__ || 'v0.3.15',
     activeTab: 'games',
     gamesStage: 'selector', // 'selector' | 'showcase'
     selectedGame: 'ets2',   // 'ets2' | 'ats'
@@ -991,7 +991,7 @@
   // Updates, Verification, News & Support
   // --------------------------------------------------------------------------
   function applyVersionLabels() {
-    const v = appState.version || 'v0.3.14';
+    const v = appState.version || 'v0.3.15';
     const t = window.t || ((k) => k);
     const tb = document.getElementById('titlebarVersionBadge');
     const ab = document.getElementById('aboutVersionBadge');
@@ -1133,13 +1133,25 @@
     const isEn = window.getCurrentLanguage && window.getCurrentLanguage() === 'en';
     const entries = appState.changelog.length > 0 ? appState.changelog : [
       {
-        version: 'v0.3.14',
-        date: '2026-11-22',
+        version: 'v0.3.15',
+        date: '2026-11-23',
         badge: 'YENİ',
-        titleTr: 'TruckRoadMP v0.3.14 — Yeni Masaüstü Başlatıcı & Canlı Harita',
-        titleEn: 'TruckRoadMP v0.3.14 — Modern Desktop Launcher & Live Map',
-        summaryTr: 'Sıfır yük oyun modu, Win32 yerel süreç kontrolü, 0x17/0x18 canlı harita dizini ve yenilenen oyun içi lobi.',
-        summaryEn: 'Zero-load in-game mode, native Win32 process checks, 0x17/0x18 live map directory, and redesigned in-game lobby.'
+        titleTr: 'TruckRoadMP v0.3.15 — Gerçek ETS 2 Haritası, Stüdyo Sesleri ve Parlak Lobi',
+        titleEn: 'TruckRoadMP v0.3.15 — Real ETS 2 Map, Studio UI Audio & Polished Lobby',
+        summaryTr: 'Gerçek ETS 2 v1.59 haritası (4096 px, 155 şehir / 719 NCZ), stüdyo kalitesinde CC0 arayüz sesleri, varsayılan port 24699 ve çift yerel port algılama.',
+        summaryEn: 'Real ETS 2 v1.59 map (4096 px, 155 cities / 719 NCZ), studio-quality CC0 UI sounds, default port 24699 and dual local port detection.',
+        highlightsTr: [
+          'Gerçek ETS 2 Canlı Haritası: 4096×4096 koyu-karbon taban harita, tekerlekle yakınlaştırma ve LOD şehir etiketleri.',
+          'Stüdyo arayüz sesleri: Kenney CC0 paketinden 5 gerçek ses; "Arayüz Sesleri" anahtarı ve %0–%100 seviye kaydırıcısı.',
+          'Sunucu varsayılan portu 24699; Launcher ve oyun içi lobi 24699 ile 7777 portlarını otomatik tarar.',
+          'Oyun içi lobi: büyük "X / 128 sürücü çevrimiçi" sayacı, amber doluluk çubuğu, yeşil ÇEVRİMİÇİ rozeti ve %100 klavye sahipliği.'
+        ],
+        highlightsEn: [
+          'Real ETS 2 Live Map: 4096×4096 dark-carbon base map, wheel zoom and LOD city labels.',
+          'Studio UI audio: 5 real Kenney CC0 sounds; "Arayüz Sesleri" switch and a 0–100 % volume slider.',
+          'Default server port 24699; the Launcher and the in-game lobby auto-scan 24699 and 7777.',
+          'In-game lobby: large "X / 128 drivers online" counter, amber capacity bar, green ONLINE badge and 100 % keyboard ownership.'
+        ]
       }
     ];
 
