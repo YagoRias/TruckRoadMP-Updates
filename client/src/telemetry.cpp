@@ -216,15 +216,20 @@ bool TelemetryReader::initialize() {
         return true;
     }
 
+    // Priority order: prefer our official scs-telemetry.dll map (`Local\SCSTelemetry`)
+    // which implements the exact standard `scsTelemetryMap_s` layout (raw[0x04] = paused).
+    // Third-party maps such as MOZA Pit House (`SCSTelemetrySharedv4_eut2`) store the
+    // ASCII game tag "eut2" at raw[0x01..0x04] (putting '2' = 0x32 at offset 0x04!)
+    // and must only be used as a fallback.
     const char* possible_names[] = {
+        "Local\\SCSTelemetry",
+        "SCSTelemetry",
         "Local\\SCSTelemetrySharedv4",
         "SCSTelemetrySharedv4",
         "Local\\SCSTelemetrySharedv4_eut2",
         "SCSTelemetrySharedv4_eut2",
         "Local\\SCSTelemetrySharedv4_ats",
         "SCSTelemetrySharedv4_ats",
-        "Local\\SCSTelemetry",
-        "SCSTelemetry",
         "Local\\SimTelemetryETS2",
         "SimTelemetryETS2",
         "Local\\ETS2SharedMemory",
@@ -336,7 +341,14 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
         if (raw) {
             try {
                 sdkActive = (raw[0x00] != 0);
-                paused = (raw[0x04] != 0);
+                // Standard `scsTelemetryMap_s` has `placeHolder[3] == {0,0,0}` at
+                // raw[0x01..0x03] and `bool paused` (0 or 1) at raw[0x04].
+                // Third-party v4 maps (e.g. MOZA `SCSTelemetrySharedv4_eut2`) store
+                // ASCII "eut2" at raw[0x01..0x04], putting 0x32 ('2') at raw[0x04]!
+                // Never treat a non-standard header byte as `paused = true`.
+                const bool has_nonstandard_header =
+                    (raw[0x01] != 0 || raw[0x02] != 0 || raw[0x03] != 0);
+                paused = (!has_nonstandard_header && raw[0x04] == 1);
                 out_data.game_paused = (sdkActive && paused);
 
                 // Priority 1: Check standard SCS Telemetry MMF layout (offset 2200 for coordinates, offset 948 for speed)
@@ -737,6 +749,15 @@ bool TelemetryReader::update(VehicleTelemetryData& out_data) {
                 // Check if we received non-zero real coordinates
                 bool has_real_coords = (has_scs_coords || has_v4_coords) && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001);
                 if (has_real_coords || (sdkActive && (std::abs(out_data.pos_x) > 0.001 || std::abs(out_data.pos_z) > 0.001))) {
+                    // Physical reality guard: if the truck is visibly moving or world
+                    // coordinates changed since the last frame, the game CANNOT be paused.
+                    if (out_data.game_paused &&
+                        (std::abs(out_data.speed_kph) > 0.5f ||
+                         (m_virtual_initialized &&
+                          (std::abs(out_data.pos_x - m_virtual_x) > 0.02 ||
+                           std::abs(out_data.pos_z - m_virtual_z) > 0.02)))) {
+                        out_data.game_paused = false;
+                    }
                     has_shared_memory = true;
                     out_data.in_game = true;
                     m_virtual_x = out_data.pos_x;
