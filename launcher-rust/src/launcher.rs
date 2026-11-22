@@ -838,7 +838,7 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = std::fs::create_dir_all(&logs_dir);
             let log_file = logs_dir.join("truckroad_launcher.log");
             if !log_file.exists() {
-                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.11 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
+                let _ = std::fs::write(&log_file, format!("[TruckRoadMP v0.3.12 Log File Initialized - {}]\nAll systems nominal.\n", vault::current_iso_timestamp()));
             }
             mods::open_folder(&logs_dir);
             resolve_ipc(&proxy, id, serde_json::json!(null));

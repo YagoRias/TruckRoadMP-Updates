@@ -2,23 +2,24 @@
 
 > Bu dosya, 17–23 Kasım 2026 çalışmasının sonunda **durum ve kalan işleri** listeler.
 > Yeni sohbet bu dosyayı okuyup kaldığı yerden devam edebilir.
-> Tarih: 23.11.2026 (Gece Otonom Oturum) · Sürüm doğrulaması: `eurotrucks2.exe` `1.62.3.3s` & `amtrucks.exe` `1.62.2.2s`
-> Ayrıntılı sabah raporu ve 5 dakikalık sürüş kontrol listesi: **`docs/MORNING_REPORT.md`**
+> Tarih: 22.11.2026 (`v0.3.12` Gece Otonom Swarm Oturumu) · Sürüm doğrulaması: `eurotrucks2.exe` `1.62.3.3s` & `amtrucks.exe` `1.62.2.2s`
+> Ayrıntılı sabah raporu ve 3 adımlık sürüş + VDS güncelleme listesi: **`docs/MORNING_REPORT.md`**
 
 ---
 
-## 0. Bir bakışta durum
+## 0. Bir bakışta durum (`v0.3.12`)
 
 | Alan | Durum | Kanıt |
 |---|---|---|
-| Uzaktaki oyuncular birbirini görüyor (veri yolu) | ✅ **CANLI** | `tools/remote_verify.py` → "UZAK SUNUCU DOGRULAMASI BASARILI" |
+| Uzaktaki oyuncular birbirini görüyor (veri yolu + 0x12) | ✅ **CANLI** | `tools/sync_test.py` (`TRMP_REQUIRE_SESSION_TOKEN=1` + `0x12` byte-for-byte relay) |
 | Hız sınırı 130 km/s, sunucu-otoriter kırpma | ✅ **CANLI** | 300 km/s bildiren bot → diğer bot **130** görüyor |
-| Oturum tokenı (strict) + Ed25519 ticket + **`INVALID_TICKET` / `YAGOME` `INVALID_PROOF`** | ✅ **KÖK NEDEN DÜZELTİLDİ** | Çift-handshake yarışı + saat kayması + 10 sn idempotent retry + `TRMP_FLAG_REFRESH_REQUESTED` + `vault.rs` test izolasyonu (`test_session_auth` 22/22, `cargo test` 160+). **Tek satırlık VDS deploy komutu gerekli** (bkz. `MORNING_REPORT.md`) |
-| **`/fix` (`/repair`, `/tamir`) — sürülen her araç + bağlı dorse tamiri** | ✅ **DÜZELTİLDİ** | `cheat repair` doğrudan çağrı (`0x1405BDE50` ETS2 / `0x1405BEB90` ATS) + 7 nokta null/vtable koruması + RC5 heap-pointer düzeltmesi (`test_cheat_invoke` 64/64) |
-| **Motor-native uzaktaki araç (§1.4: 3B spawn, 60 Hz yerleşim, despawn, Ghost/NCZ, dorse zinciri)** | ✅ **31/31 PRİMİTİF ÇÖZÜLDÜ & KODLANDI** | `NativeActorRuntime` (`game_physics_vehicle` + `game_trailer_actor` + `slave_trailer` + Hermite/SLERP/250ms DR + 10sn Ghost/SAT/NCZ). `test_actor_probe` **71/71** (ETS2+ATS), `test_interp_ghost` **25/25**. Varsayılan güvenli KAPALI; oyun içi `/nativespawn on` veya `TRMP_NATIVE_SPAWN=1` ile tek adımda açılır |
-| **`g_set_time` +24s sıçrama koruması & ikili `g_bad_weather_factor` & `g_time_zones=0`** | ✅ **DÜZELTİLDİ** | İşaretli dairesel fark koruması + `config_local.cfg` profil yönlendirmesi + `g_set_weather <0|1> i/f` (`test_env_sync` 30/30) + `docs/ROAD_EVENTS_DESIGN.md` |
-| **4 Katmanlı DLC Yedekleme Çözümleyicisi (`standin.rs` + `dlc_fallback.hpp`)** | ✅ **DÜZELTİLDİ** | Çok bloklu SII + Katman 1–4 + 1.54+ Cargo vekili + `slave_trailer` + `slot_name[]`/`slot_hookup[]` sıkıştırma + `get_game_root()` düzeltmesi (`test_dlc_fallback` 59/59, gerçek `def.scs` stand-in testi yeşil) |
-| Modun UI düğmeleri (TAB/modal) & AI trafik çizimi | ✅ **HAZIR** | `UiOwnsMouse()`, `test_vehicle_render` 16/16 |
+| TOFU auth (`v0.3.9`) + 246 B SharedMem + MOZA/v4 `telemetry.cpp` (`v0.3.10`) | ✅ **CANLI** | `test_session_auth` 37/37, `cargo test` **214/214** |
+| **`/fix` (`/repair`, `/tamir`) — sürülen her araç + bağlı dorse tamiri** | ✅ **CANLI** | `cheat repair` doğrudan çağrı (`0x1405BDE50` ETS2 / `0x1405BEB90` ATS), `test_cheat_invoke` **64/64** |
+| **Motor-native 3B uzak oyuncular (VARSAYILAN AÇIK, kutu çizimi KALDIRILDI)** | ✅ **CANLI (`v0.3.12`)** | `NativeActorRuntime` (35/35 ETS2+ATS, binary-doğrulamalı roll işareti düzeltmesi, `/home` VFS & `is_world_ready` export düzeltmesi, 55 blok vanilya `scania.s_2016` fallback + `0x12` hot-swap, MinGW+MSVC SEH & sahne yaşam döngüsü koruması). ImGui kutu çizimi kalıcı olarak kapatıldı (`test_actor_probe` **97/97**, `test_interp_ghost` **28/28**, `test_dlc_fallback` **70/70**). |
+| **Gerçek Prism3D Aktif Kamera Matrisi (0 Kayma — Cam 0..8)** | ✅ **CANLI (`v0.3.12`)** | `camera_probe.hpp` 6/6 tekil (`count == 1`) ETS2 & ATS (`[g_world]+0x960` → `camera_manager_u` → `core_camera_u`), 64-bit kamera-göreli projeksiyon + `z_cam > 0.5f` + segment/poligon kırpma (`test_camera_probe` **88/88**, `test_world_events` **971/971**). |
+| **Gerçek Yol 3B Senkronlu AI Trafik (`roads.bin` + Native 3B AI)** | ✅ **CANLI (`v0.3.12`)** | Sunucu `bin/roads.bin` (`112.492` segment, sağ şerit/eğrilik/Y/kavşak/takip mesafesi/>15 oyuncu sönümleme); istemci en yakın 16–20 native 3B AI havuzu (112/112 `.sii` + 136/136 `.pmd/.pmc` doğrulamalı vanilya şablonlar, 60 Hz Hermite/SLERP, `/nativeai on\|off\|status` varsayılan AÇIK, `test_native_ai` **202/202**). |
+| **`g_set_time` +24s sıçrama koruması & ikili `g_bad_weather_factor` & `g_time_zones=0`** | ✅ **CANLI** | `test_env_sync` **283/283**, `docs/ROAD_EVENTS_DESIGN.md` |
+| **4 Katmanlı DLC Yedekleme Çözümleyicisi (`standin.rs` + `dlc_fallback.hpp`)** | ✅ **CANLI** | `test_dlc_fallback` **70/70**, gerçek `def.scs` stand-in doğrulaması yeşil |
 | Discord token rotate + `.env` & `api.truckroadmp.com` DNS | ⬜ **KULLANICI İŞİ** | Dokunulmadı |
 
 ---

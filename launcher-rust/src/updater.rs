@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipArchive;
 
-const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.11";
+const DEFAULT_LAUNCHER_VERSION: &str = "v0.3.12";
 
 pub fn get_current_version(root_dir: &Path) -> String {
     let ver_file = root_dir.join("version.json");
@@ -41,7 +41,7 @@ pub fn check_for_updates(root_dir: &Path) -> serde_json::Value {
 
     for url in endpoints {
         let req = ureq::get(url)
-            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.11")
+            .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.12")
             .header("Accept", "application/vnd.github.v3+json");
 
         if let Ok(res) = req.call() {
@@ -130,7 +130,7 @@ where
     progress_fn(5);
 
     let res = match ureq::get(download_url)
-        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.11")
+        .header("User-Agent", "TruckRoadMP-Rust-Launcher/0.3.12")
         .call()
     {
         Ok(r) => r,
@@ -365,11 +365,11 @@ mod tests {
 
     #[test]
     fn test_is_newer_version() {
-        assert!(is_newer_version("v0.3.11", "v0.3.4"));
+        assert!(is_newer_version("v0.3.12", "v0.3.4"));
         assert!(is_newer_version("v0.3.2", "v0.3.1"));
-        assert!(is_newer_version("v0.4.0", "v0.3.11"));
+        assert!(is_newer_version("v0.4.0", "v0.3.12"));
         assert!(is_newer_version("1.0.0", "0.9.9"));
-        assert!(!is_newer_version("v0.3.11", "v0.3.11"));
+        assert!(!is_newer_version("v0.3.12", "v0.3.12"));
         assert!(!is_newer_version("v0.3.1", "v0.3.1"));
         assert!(!is_newer_version("v0.3.0", "v0.3.1"));
         assert!(!is_newer_version("0.2.9", "0.3.0"));
