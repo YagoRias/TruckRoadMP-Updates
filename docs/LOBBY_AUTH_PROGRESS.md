@@ -11,12 +11,12 @@
   - Banlı oyuncu için `0x13 TicketRequest` ve `0x01 HandshakeRequest` üzerinde net `BANNED` + `reason` + `remaining_secs` + `permanent` yanıtı
   - 2 bağımsız sunucu entegrasyon testi (Server 1 `--data-dir s1 --no-ai` banlı → `BANNED`; Server 2 `--data-dir s2` → TOFU + Ed25519 `HandshakeAccepted`)
 
-- [IN PROGRESS] **HAT 2 — Launcher: Ön Bilet Kilidini Kaldır & Dinamik SharedMem v3 Bilet Aracısı** (`launcher-rust/`, `gamehelper/`, `src/`, `launcher-gui/src/`)
+- [DONE] **HAT 2 — Launcher: Ön Bilet Kilidini Kaldır & Dinamik SharedMem v3 Bilet Aracısı** (`launcher-rust/`, `gamehelper/`, `src/`, `launcher-gui/src/`) — *Commit `e2631f3`, 63/63 `truckroad-core` testi yeşil, `bin/gamehelper.exe` derlendi*
   - Sunucusuz oyun başlatma: hiçbir sunucu ayakta olmasa bile `TICKET_UNAVAILABLE` vermeden ETS 2 + oyun içi lobiyi doğrudan başlatır (`ticket` boş, `ticket_status = IDLE`)
   - SharedMem v3 (`556 B`, `Local\TruckRoadMP_Session_SharedMem`) + Win32 named event (`Local\TruckRoadMP_TicketReqEvent`) ile dinamik hedefli (`requested_host:requested_port`) TOFU + `0x13` bilet aracısı (`auth_secret` kesinlikle sadece Launcher kasasında kalır)
   - 45 sn'lik bilet yenileme döngüsü en son başarılı `requested_host:requested_port` hedefine göre çalışır; `hideForGame` Sıfır-Yük modu & `<0.5%` CPU korunur
-  - `gamehelper/main.cpp` 556 B SharedMem v3 ile yeniden derlenir; `truckroad_config.json` temiz varsayılana döndürülür; Canlı Harita yerel `127.0.0.1:24699` + özel sunucu desteği kazanır
-  - Rust birim + dinamik `Sunucu A -> Sunucu B` bilet geçiş entegrasyon testleri
+  - `gamehelper/main.cpp` 556 B SharedMem v3 ile yeniden derlendi (`bin/gamehelper.exe`); Canlı Harita yerel `127.0.0.1:24699` + özel sunucu desteği kazandı
+  - Rust birim + dinamik `Sunucu A (BANNED) -> Sunucu B (OK) -> Sunucu C (UNREACHABLE)` bilet geçiş entegrasyon testleri yeşil (63/63)
 
 - [IN PROGRESS] **HAT 3 — Oyun İçi Lobi: Çoklu Sunucu Seçimi, Anlık Onay, Ban İzolasyonu & Özel IP:Port** (`client/`, `tools/test_lobby_ui.cpp`, `tools/test_session_auth.cpp`)
   - Otomatik kör `Handshake` kaldırıldı; ETS 2 açılınca doğrudan tam ekran **TruckRoadMP Lobisi** açılır
