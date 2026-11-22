@@ -12,6 +12,8 @@
 #include "protocol.hpp"
 #include "vehicle_customization.hpp"
 #include "world_events.hpp"
+#include "camera_probe.hpp"
+#include "vehicle_render_math.hpp"
 #include "imgui.h"
 
 #include <windows.h>
@@ -655,6 +657,11 @@ void GuiOverlay::render(NetworkClient& net, const VehicleTelemetryData& telemetr
 
     // Render 3D in-world elements ONLY when actively in game and driving (not paused or in menu)
     if (telemetry.in_game && !telemetry.game_paused && (std::abs(telemetry.pos_x) > 0.1 || std::abs(telemetry.pos_z) > 0.1)) {
+        const ImGuiIO& io_cam = ImGui::GetIO();
+        if (io_cam.DisplaySize.x >= 100.0f && io_cam.DisplaySize.y >= 100.0f) {
+            camera::ActiveCameraProvider::get().update(
+                io_cam.DisplaySize.x, io_cam.DisplaySize.y, ImGui::GetFrameCount());
+        }
         render_nametags(net, telemetry);
         render_world_map_blips(net, telemetry);
         WorldEventsManager::get().render_hud_warnings(telemetry, is_english(), m_cinema_mode);
@@ -3186,17 +3193,29 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 
     float center_x = screen_w * 0.5f;
     float center_y = screen_h * 0.5f;
-    float fov_scale = screen_w * 0.85f;
 
-    // Apply cumulative camera mouse-look compensation so projected nametags and 3D vehicles
-    // remain perfectly aligned when turning head/camera in the cabin or 3rd person
-    float effective_heading = telemetry.heading + m_camera_yaw_offset;
-    while (effective_heading < 0.0f) effective_heading += 360.0f;
-    while (effective_heading >= 360.0f) effective_heading -= 360.0f;
+    // Prefer Prism3D's real active camera matrix (0 drift across Cam 0..8,
+    // interior look, chase/orbit, photo mode). Safely fall back to telemetry
+    // pinhole projection if the live camera chain is temporarily unavailable.
+    const camera::ActiveCameraSnapshot& cam_snap =
+        camera::ActiveCameraProvider::get().update(screen_w, screen_h, ImGui::GetFrameCount());
 
-    float heading_rad = effective_heading * 3.14159265358979323846f / 180.0f;
-    float cos_h = std::cos(heading_rad);
-    float sin_h = std::sin(heading_rad);
+    vrm::MatrixCamera active_cam;
+    if (cam_snap.valid) {
+        active_cam = cam_snap.camera;
+    } else {
+        vrm::Camera fallback_cam;
+        fallback_cam.pos_x = telemetry.pos_x;
+        fallback_cam.pos_y = telemetry.pos_y;
+        fallback_cam.pos_z = telemetry.pos_z;
+        fallback_cam.heading_deg = vrm::wrap_360(telemetry.heading + m_camera_yaw_offset);
+        fallback_cam.fov_scale = screen_w * 0.85f;
+        fallback_cam.center_x = center_x;
+        fallback_cam.center_y = center_y;
+        vrm::prepare_camera(fallback_cam);
+        active_cam = vrm::make_fallback_matrix_camera(fallback_cam, screen_w, screen_h);
+    }
+    if (!active_cam.valid) return;
 
     ::ImDrawList* draw = ImGui::GetBackgroundDrawList();
     auto now = std::chrono::steady_clock::now();
@@ -3219,26 +3238,24 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
         double ext_y = p.last_sync.pos_y;
         double ext_z = p.last_sync.pos_z - std::cos(p_rad) * speed_mps * dt_sec;
 
-        double dx = ext_x - telemetry.pos_x;
-        double dy = ext_y - telemetry.pos_y;
-        double dz = ext_z - telemetry.pos_z;
-
-        // Transform into local player's right-handed camera space (-Z is North, +X is East)
-        float local_fwd = static_cast<float>(dx * sin_h - dz * cos_h);
-        float local_right = static_cast<float>(dx * cos_h + dz * sin_h);
         // The tag follows the height of the model (a topline cab with a roof
         // bar is higher than a normal cab).
         const float tag_height = RemoteVehicleManager::get().get_nametag_height(p.id);
-        float local_up = static_cast<float>(dy) + tag_height;
+        const double tag_world_y = ext_y + static_cast<double>(tag_height);
+
+        const vrm::CameraSpace cs = vrm::world_to_matrix_camera_space(
+            active_cam, ext_x, tag_world_y, ext_z, vrm::kDefaultNearClipM);
+        if (!std::isfinite(cs.right) || !std::isfinite(cs.fwd)) continue;
 
         // The remote truck itself is rendered by the game engine as a real 3D
         // vehicle (see EngineVehicleManager). Only a clean name tag is drawn here.
 
-        // 1. In-front projection (Pinhole 3D nametag)
-        if (local_fwd > 0.8f) {
-            float proj_x = center_x + (local_right / local_fwd) * fov_scale;
-            float proj_y = center_y - (local_up / local_fwd) * fov_scale;
-            if (proj_y < 35.0f) proj_y = 35.0f; // Keep on-screen at close range
+        // 1. In-front projection with strict near-plane (`z_cam > 0.5f`) & frustum clipping
+        const vrm::Projected proj = vrm::project_camera_space_point(
+            active_cam, cs.right, cs.up, cs.fwd, vrm::kDefaultNearClipM);
+        if (proj.valid && proj.depth > vrm::kDefaultNearClipM) {
+            const float proj_x = proj.x;
+            const float proj_y = proj.y;
 
             if (proj_x >= 40.0f && proj_x <= screen_w - 40.0f &&
                 proj_y >= 35.0f && proj_y <= screen_h - 40.0f) {
@@ -3325,7 +3342,7 @@ void GuiOverlay::render_nametags(NetworkClient& net, const VehicleTelemetryData&
 
         // 2. Proximity Radar Arrow: If nearby (<250m) and behind or off-screen, show directional edge indicator
         if (p.distance_m <= 250.0f) {
-            float ang = std::atan2(local_right, (local_fwd > 0.1f ? local_fwd : -std::abs(local_fwd) - 1.0f));
+            float ang = std::atan2(cs.right, cs.fwd);
             float margin = 55.0f;
             float edge_x = center_x + std::sin(ang) * (center_x - margin);
             float edge_y = center_y - std::cos(ang) * (center_y - margin);

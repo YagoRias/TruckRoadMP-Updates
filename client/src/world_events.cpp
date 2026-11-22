@@ -1,5 +1,6 @@
 #include "world_events.hpp"
 
+#include "camera_probe.hpp"
 #include "console_command.hpp"
 #include "map_projection.hpp"
 #include "sii_injector.hpp"
@@ -197,28 +198,42 @@ void WorldEventsManager::render_3d_events(ImDrawList* draw,
     if (!draw || !telemetry.in_game || telemetry.game_paused) return;
 
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.DisplaySize.x < 100.0f || io.DisplaySize.y < 100.0f) return;
+    const float screen_w = io.DisplaySize.x;
+    const float screen_h = io.DisplaySize.y;
+    if (screen_w < 100.0f || screen_h < 100.0f) return;
 
     std::vector<world_events::ClientRoadEvent> snapshot = get_active_events_snapshot();
     if (snapshot.empty()) return;
 
-    vrm::Camera camera;
-    camera.pos_x = telemetry.pos_x;
-    camera.pos_y = telemetry.pos_y;
-    camera.pos_z = telemetry.pos_z;
-    camera.heading_deg = telemetry.heading + camera_yaw_offset;
-    camera.fov_scale = io.DisplaySize.x * 0.85f;
-    camera.center_x = io.DisplaySize.x * 0.5f;
-    camera.center_y = io.DisplaySize.y * 0.5f;
-    vrm::prepare_camera(camera);
+    // Use Prism3D's real active camera matrix (0 drift across Cam 0..8,
+    // interior look, chase/orbit, photo mode), with a safe telemetry fallback.
+    const camera::ActiveCameraSnapshot& cam_snap =
+        camera::ActiveCameraProvider::get().update(screen_w, screen_h, ImGui::GetFrameCount());
+
+    vrm::MatrixCamera active_cam;
+    if (cam_snap.valid) {
+        active_cam = cam_snap.camera;
+    } else {
+        vrm::Camera fallback_cam;
+        fallback_cam.pos_x = telemetry.pos_x;
+        fallback_cam.pos_y = telemetry.pos_y;
+        fallback_cam.pos_z = telemetry.pos_z;
+        fallback_cam.heading_deg = vrm::wrap_360(telemetry.heading + camera_yaw_offset);
+        fallback_cam.fov_scale = screen_w * 0.85f;
+        fallback_cam.center_x = screen_w * 0.5f;
+        fallback_cam.center_y = screen_h * 0.5f;
+        vrm::prepare_camera(fallback_cam);
+        active_cam = vrm::make_fallback_matrix_camera(fallback_cam, screen_w, screen_h);
+    }
+    if (!active_cam.valid) return;
 
     // Painter's algorithm: farthest road event drawn first
     std::sort(snapshot.begin(), snapshot.end(),
               [&](const world_events::ClientRoadEvent& a, const world_events::ClientRoadEvent& b) {
-                  const double da = (a.world_x - camera.pos_x) * (a.world_x - camera.pos_x) +
-                                    (a.world_z - camera.pos_z) * (a.world_z - camera.pos_z);
-                  const double db = (b.world_x - camera.pos_x) * (b.world_x - camera.pos_x) +
-                                    (b.world_z - camera.pos_z) * (b.world_z - camera.pos_z);
+                  const double da = (a.world_x - active_cam.pos_x) * (a.world_x - active_cam.pos_x) +
+                                    (a.world_z - active_cam.pos_z) * (a.world_z - active_cam.pos_z);
+                  const double db = (b.world_x - active_cam.pos_x) * (b.world_x - active_cam.pos_x) +
+                                    (b.world_z - active_cam.pos_z) * (b.world_z - active_cam.pos_z);
                   return da > db;
               });
 
@@ -227,8 +242,8 @@ void WorldEventsManager::render_3d_events(ImDrawList* draw,
     static std::vector<std::pair<float, size_t>> face_order;
 
     for (const auto& ev : snapshot) {
-        const double dx = ev.world_x - camera.pos_x;
-        const double dz = ev.world_z - camera.pos_z;
+        const double dx = ev.world_x - active_cam.pos_x;
+        const double dz = ev.world_z - active_cam.pos_z;
         const double dist = std::sqrt(dx * dx + dz * dz);
         if (dist > 650.0) continue; // 3D barriers visible up to 650 m; HUD warns from 800-1000 m
 
@@ -239,46 +254,61 @@ void WorldEventsManager::render_3d_events(ImDrawList* draw,
         face_order.reserve(model.faces.size());
         for (size_t i = 0; i < model.faces.size(); ++i) {
             const auto& f = model.faces[i];
-            double cx = 0.0, cy = 0.0, cz = 0.0;
+            if (f.count < 3 || f.count > 4) continue;
+            float sum_fwd = 0.0f;
+            float max_fwd = -1e9f;
+            bool finite_ok = true;
             for (int k = 0; k < f.count; ++k) {
-                cx += f.v[k].x;
-                cy += f.v[k].y;
-                cz += f.v[k].z;
+                const vrm::CameraSpace cs = vrm::world_to_matrix_camera_space(
+                    active_cam,
+                    model.origin_x + static_cast<double>(f.v[k].x),
+                    model.origin_y + static_cast<double>(f.v[k].y),
+                    model.origin_z + static_cast<double>(f.v[k].z),
+                    vrm::kDefaultNearClipM);
+                if (!std::isfinite(cs.fwd)) {
+                    finite_ok = false;
+                    break;
+                }
+                sum_fwd += cs.fwd;
+                if (cs.fwd > max_fwd) max_fwd = cs.fwd;
             }
-            const double inv = 1.0 / static_cast<double>(f.count);
-            const vrm::CameraSpace cs = vrm::to_camera_space(
-                camera, model.origin_x + cx * inv, model.origin_y + cy * inv, model.origin_z + cz * inv);
-            if (!cs.valid || cs.fwd < 1.2f) continue;
-            face_order.emplace_back(cs.fwd, i);
+            // Reject faces entirely behind the strict near plane (`z_cam <= 0.5f`)
+            if (!finite_ok || max_fwd <= vrm::kDefaultNearClipM) continue;
+            face_order.emplace_back(sum_fwd / static_cast<float>(f.count), i);
         }
 
         std::sort(face_order.begin(), face_order.end(),
                   [](const auto& a, const auto& b) { return a.first > b.first; });
 
-        ImVec2 pts[4];
+        vrm::Vec3d world_verts[4];
+        vrm::ScreenPoint clipped_pts[12];
+        ImVec2 im_pts[12];
         for (const auto& item : face_order) {
             const auto& f = model.faces[item.second];
-            bool visible = true;
             for (int k = 0; k < f.count; ++k) {
-                const vrm::Projected p = vrm::project_point(
-                    camera,
+                world_verts[k] = {
                     model.origin_x + static_cast<double>(f.v[k].x),
                     model.origin_y + static_cast<double>(f.v[k].y),
-                    model.origin_z + static_cast<double>(f.v[k].z));
-                if (!p.valid) {
-                    visible = false;
-                    break;
-                }
-                pts[k] = ImVec2(p.x, p.y);
+                    model.origin_z + static_cast<double>(f.v[k].z)
+                };
             }
-            if (!visible) continue;
-            draw->AddConvexPolyFilled(pts, f.count, pack_rgba(f.r, f.g, f.b, f.a));
+            // Strict 3D near-plane (`z_cam >= 0.5f`) + 2D viewport Sutherland-Hodgman clip:
+            // guarantees zero screen-spanning black lines or stretched polygons on any camera.
+            const int clipped_n = vrm::clip_and_project_polygon(
+                active_cam, world_verts, f.count, clipped_pts, 12,
+                vrm::kDefaultNearClipM, 4.0f);
+            if (clipped_n < 3) continue;
+            for (int k = 0; k < clipped_n; ++k) {
+                im_pts[k] = ImVec2(clipped_pts[k].x, clipped_pts[k].y);
+            }
+            draw->AddConvexPolyFilled(im_pts, clipped_n, pack_rgba(f.r, f.g, f.b, f.a));
         }
 
         // Draw floating distance/hazard marker directly above the chevron board
-        const vrm::Projected top_pt = vrm::project_point(
-            camera, model.origin_x, model.origin_y + 4.3, model.origin_z);
-        if (top_pt.valid && top_pt.depth > 3.0f && top_pt.depth < 450.0f) {
+        const vrm::Projected top_pt = vrm::project_world_point(
+            active_cam, model.origin_x, model.origin_y + 4.3, model.origin_z,
+            vrm::kDefaultNearClipM, true, 24.0f);
+        if (top_pt.valid && top_pt.depth > 2.5f && top_pt.depth < 450.0f) {
             char marker[96];
             snprintf(marker, sizeof(marker), "! %s (%.0f m)",
                      world_events::event_class_label(ev.event_class, false), dist);

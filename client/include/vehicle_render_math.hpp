@@ -195,6 +195,556 @@ inline Projected project_point(const Camera& cam, double wx, double wy, double w
 }
 
 // ---------------------------------------------------------------------------
+//  Real 4x4 Prism3D active camera matrix projection + strict clipping
+// ---------------------------------------------------------------------------
+//
+//  Verified directly against Prism3D (`eurotrucks2.exe` 1.62.3.3s &
+//  `amtrucks.exe` 1.62.2.2s):
+//    * `quat_t` memory layout: `{w, x, y, z}` (`0x140167720` quat_to_mat4)
+//    * Camera-to-world rotation `R(q)`: columns are world-space Right (+X),
+//      Up (+Y), Back (+Z); camera looks along `-Z_cam` (`fwd_w = -col2`).
+//    * Projection matrix `P` (`core_camera_u + 0x60`, built by `0x1413f3b40` +
+//      `0x1413f3a40`): row-major 4x4 OpenGL-style right-handed perspective
+//      with `P[0] = 1/tan(fov_h/2)`, `P[5] = 1/tan(fov_v/2)`, `P[14] = -1.0f`.
+//    * Camera-relative double subtraction `(world - cam_pos)` eliminates all
+//      floating-point jitter at large ETS2/ATS map coordinates (+-150,000 m).
+
+constexpr float kDefaultNearClipM = 0.5f;
+
+struct Quat {
+    float w = 1.0f;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+struct Mat4 {
+    float m[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+};
+
+struct ScreenPoint {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct MatrixCamera {
+    double pos_x = 0.0;
+    double pos_y = 0.0;
+    double pos_z = 0.0;
+    Quat   orientation{};
+    Vec3   right_w{1.0f, 0.0f,  0.0f};
+    Vec3   up_w   {0.0f, 1.0f,  0.0f};
+    Vec3   fwd_w  {0.0f, 0.0f, -1.0f};
+    Mat4   view_rot{};    ///< Camera-relative 4x4 View matrix (world_delta -> view)
+    Mat4   proj{};        ///< Prism3D 4x4 Projection matrix (view -> clip)
+    Mat4   view_proj{};   ///< Camera-relative 4x4 ViewProjection = proj * view_rot
+    float  fov_h_deg  = 75.0f;
+    float  fov_v_deg  = 46.0f;
+    float  near_plane = 0.1f;
+    float  far_plane  = 10000.0f;
+    float  viewport_w = 1920.0f;
+    float  viewport_h = 1080.0f;
+    bool   valid      = false;
+};
+
+inline Mat4 mat4_mul(const Mat4& a, const Mat4& b) {
+    Mat4 r{};
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            r.m[row * 4 + col] =
+                a.m[row * 4 + 0] * b.m[0 * 4 + col] +
+                a.m[row * 4 + 1] * b.m[1 * 4 + col] +
+                a.m[row * 4 + 2] * b.m[2 * 4 + col] +
+                a.m[row * 4 + 3] * b.m[3 * 4 + col];
+        }
+    }
+    return r;
+}
+
+/// Converts a Prism3D camera quaternion `{w, x, y, z}` (camera-to-world) into
+/// orthonormal world-space Right (+X), Up (+Y), and Forward (-Z) basis vectors.
+/// Exact match to Prism3D `quat_to_mat4` (`0x140167720`) & `build_frustum` (`0x14053ca10`).
+inline bool quat_to_camera_basis(const Quat& q_in, Vec3& right_w, Vec3& up_w, Vec3& fwd_w) {
+    if (!std::isfinite(q_in.w) || !std::isfinite(q_in.x) ||
+        !std::isfinite(q_in.y) || !std::isfinite(q_in.z)) {
+        return false;
+    }
+    const float n2 = q_in.w * q_in.w + q_in.x * q_in.x + q_in.y * q_in.y + q_in.z * q_in.z;
+    if (!(n2 > 0.01f) || !std::isfinite(n2)) return false;
+    const float inv_n = 1.0f / std::sqrt(n2);
+    const float w = q_in.w * inv_n;
+    const float x = q_in.x * inv_n;
+    const float y = q_in.y * inv_n;
+    const float z = q_in.z * inv_n;
+
+    const float xx = x * x, yy = y * y, zz = z * z;
+    const float xy = x * y, xz = x * z, yz = y * z;
+    const float wx = w * x, wy = w * y, wz = w * z;
+
+    // Columns of R(q):
+    right_w = {1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz), 2.0f * (xz - wy)};
+    up_w    = {2.0f * (xy - wz), 1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx)};
+    const Vec3 back_w = {2.0f * (xz + wy), 2.0f * (yz - wx), 1.0f - 2.0f * (xx + yy)};
+    fwd_w   = {-back_w.x, -back_w.y, -back_w.z};
+    return true;
+}
+
+/// Constructs Prism3D's exact OpenGL-style right-handed perspective projection
+/// matrix from horizontal & vertical full FOV in degrees (`0x1413f3b40` + `0x1413f3a40`).
+inline Mat4 build_prism_projection(float fov_h_deg, float fov_v_deg,
+                                   float near_plane = 0.1f, float far_plane = 10000.0f) {
+    Mat4 p{};
+    for (int i = 0; i < 16; ++i) p.m[i] = 0.0f;
+
+    const float fh = (fov_h_deg > 1.0f && fov_h_deg < 178.0f) ? fov_h_deg : 75.0f;
+    const float fv = (fov_v_deg > 1.0f && fov_v_deg < 178.0f) ? fov_v_deg : 46.0f;
+    const float n  = (near_plane > 1e-4f && std::isfinite(near_plane)) ? near_plane : 0.1f;
+    const float f  = (far_plane > n + 1.0f && std::isfinite(far_plane)) ? far_plane : 10000.0f;
+
+    const float tan_h = std::tan(fh * 0.5f * kDegToRad);
+    const float tan_v = std::tan(fv * 0.5f * kDegToRad);
+
+    p.m[0]  = 1.0f / tan_h;
+    p.m[5]  = 1.0f / tan_v;
+    p.m[10] = (n + f) / (n - f);
+    p.m[11] = (2.0f * n * f) / (n - f);
+    p.m[14] = -1.0f;
+    return p;
+}
+
+/// Validates a live 4x4 projection matrix read from Prism3D `core_camera_u + 0x60`.
+inline bool is_valid_prism_projection(const Mat4& p) {
+    for (int i = 0; i < 16; ++i) {
+        if (!std::isfinite(p.m[i])) return false;
+    }
+    if (!(p.m[0] > 0.05f && p.m[0] < 50.0f)) return false;
+    if (!(p.m[5] > 0.05f && p.m[5] < 50.0f)) return false;
+    if (std::fabs(p.m[14] + 1.0f) > 0.05f) return false;
+    if (std::fabs(p.m[12]) > 0.05f || std::fabs(p.m[13]) > 0.05f || std::fabs(p.m[15]) > 0.05f) {
+        return false;
+    }
+    return true;
+}
+
+/// Computes horizontal & vertical FOV (degrees) from Prism3D's base FOV (degrees)
+/// and viewport aspect ratio (`0x1413f3cd0` exact formula).
+inline void compute_prism_fov_hv(float base_fov_deg, float aspect, bool fov_mode_16_10,
+                                 float& out_fov_h_deg, float& out_fov_v_deg) {
+    const float fov = (base_fov_deg > 1.0f && base_fov_deg < 178.0f) ? base_fov_deg : 65.0f;
+    const float asp = (aspect > 0.1f && aspect < 20.0f) ? aspect : (16.0f / 9.0f);
+    const float tan_base = std::tan(fov * 0.5f * kDegToRad);
+    float tan_h = tan_base;
+    float tan_v = tan_base * 0.75f;
+    const float ref_aspect = fov_mode_16_10 ? 1.6f : (4.0f / 3.0f);
+    if (fov_mode_16_10) tan_h *= 1.2f;
+    if (asp >= ref_aspect) {
+        tan_h = tan_v * asp;
+    } else {
+        tan_v = tan_h / asp;
+    }
+    out_fov_h_deg = 2.0f * std::atan(tan_h) * kRadToDeg;
+    out_fov_v_deg = 2.0f * std::atan(tan_v) * kRadToDeg;
+}
+
+/// Builds a `MatrixCamera` from live Prism3D camera parameters.
+inline MatrixCamera make_matrix_camera(double pos_x, double pos_y, double pos_z,
+                                       const Quat& orientation,
+                                       const Mat4* live_proj,
+                                       float fov_h_deg, float fov_v_deg,
+                                       float near_plane, float far_plane,
+                                       float viewport_w, float viewport_h) {
+    MatrixCamera cam;
+    if (!std::isfinite(pos_x) || !std::isfinite(pos_y) || !std::isfinite(pos_z)) return cam;
+    if (!(viewport_w > 1.0f) || !(viewport_h > 1.0f)) return cam;
+
+    Vec3 right_w, up_w, fwd_w;
+    if (!quat_to_camera_basis(orientation, right_w, up_w, fwd_w)) return cam;
+
+    cam.pos_x = pos_x;
+    cam.pos_y = pos_y;
+    cam.pos_z = pos_z;
+    cam.orientation = orientation;
+    cam.right_w = right_w;
+    cam.up_w = up_w;
+    cam.fwd_w = fwd_w;
+    cam.viewport_w = viewport_w;
+    cam.viewport_h = viewport_h;
+    cam.near_plane = (near_plane > 1e-4f && std::isfinite(near_plane)) ? near_plane : 0.1f;
+    cam.far_plane  = (far_plane > cam.near_plane + 1.0f && std::isfinite(far_plane)) ? far_plane : 10000.0f;
+
+    // Camera-relative View rotation matrix (rows = right_w, up_w, back_w = -fwd_w)
+    cam.view_rot = Mat4{{
+         right_w.x,  right_w.y,  right_w.z, 0.0f,
+         up_w.x,     up_w.y,     up_w.z,    0.0f,
+        -fwd_w.x,   -fwd_w.y,   -fwd_w.z,   0.0f,
+         0.0f,       0.0f,       0.0f,      1.0f
+    }};
+
+    if (live_proj && is_valid_prism_projection(*live_proj)) {
+        cam.proj = *live_proj;
+        cam.fov_h_deg = (fov_h_deg > 1.0f && fov_h_deg < 178.0f)
+            ? fov_h_deg : (2.0f * std::atan(1.0f / cam.proj.m[0]) * kRadToDeg);
+        cam.fov_v_deg = (fov_v_deg > 1.0f && fov_v_deg < 178.0f)
+            ? fov_v_deg : (2.0f * std::atan(1.0f / cam.proj.m[5]) * kRadToDeg);
+    } else {
+        float fh = fov_h_deg;
+        float fv = fov_v_deg;
+        if (!(fh > 1.0f && fh < 178.0f) || !(fv > 1.0f && fv < 178.0f)) {
+            compute_prism_fov_hv(65.0f, viewport_w / viewport_h, false, fh, fv);
+        }
+        cam.fov_h_deg = fh;
+        cam.fov_v_deg = fv;
+        cam.proj = build_prism_projection(fh, fv, cam.near_plane, cam.far_plane);
+    }
+
+    cam.view_proj = mat4_mul(cam.proj, cam.view_rot);
+    cam.valid = true;
+    return cam;
+}
+
+/// Converts a legacy telemetry-estimated pinhole `Camera` into a `MatrixCamera`
+/// so fallback rendering shares identical strict near-plane & frustum clipping.
+inline MatrixCamera make_fallback_matrix_camera(const Camera& legacy_cam,
+                                                float viewport_w, float viewport_h) {
+    // Legacy heading_deg: 0 = North (-Z), clockwise (+90 = East +X).
+    // Right-handed rotation around +Y by theta = -heading_deg maps (0,0,-1) to (sin(h),0,-cos(h)).
+    const float half_theta = -legacy_cam.heading_deg * 0.5f * kDegToRad;
+    const Quat q{std::cos(half_theta), 0.0f, std::sin(half_theta), 0.0f};
+
+    Mat4 proj{};
+    for (int i = 0; i < 16; ++i) proj.m[i] = 0.0f;
+    const float w = (viewport_w > 1.0f) ? viewport_w : (legacy_cam.center_x * 2.0f);
+    const float h = (viewport_h > 1.0f) ? viewport_h : (legacy_cam.center_y * 2.0f);
+    const float fs = (legacy_cam.fov_scale > 1.0f) ? legacy_cam.fov_scale : (w * 0.85f);
+    // Match legacy: sx = cx + (right/fwd)*fs => ndc_x = (right/fwd)*(2*fs/w)
+    proj.m[0]  = (2.0f * fs) / w;
+    proj.m[5]  = (2.0f * fs) / h;
+    proj.m[10] = -1.00002f;
+    proj.m[11] = -0.200002f;
+    proj.m[14] = -1.0f;
+
+    const float fh = 2.0f * std::atan(1.0f / proj.m[0]) * kRadToDeg;
+    const float fv = 2.0f * std::atan(1.0f / proj.m[5]) * kRadToDeg;
+    return make_matrix_camera(legacy_cam.pos_x, legacy_cam.pos_y, legacy_cam.pos_z,
+                              q, &proj, fh, fv, 0.1f, 10000.0f, w, h);
+}
+
+/// World -> camera space using camera-relative 64-bit subtraction.
+/// `cs.fwd` is positive distance in front of the camera (`-z_view`).
+inline CameraSpace world_to_matrix_camera_space(const MatrixCamera& cam,
+                                                double wx, double wy, double wz,
+                                                float near_clip = kDefaultNearClipM) {
+    CameraSpace cs;
+    if (!cam.valid || !std::isfinite(wx) || !std::isfinite(wy) || !std::isfinite(wz)) {
+        return cs;
+    }
+    const float dx = static_cast<float>(wx - cam.pos_x);
+    const float dy = static_cast<float>(wy - cam.pos_y);
+    const float dz = static_cast<float>(wz - cam.pos_z);
+
+    cs.right = cam.view_rot.m[0] * dx + cam.view_rot.m[1] * dy + cam.view_rot.m[2] * dz;
+    cs.up    = cam.view_rot.m[4] * dx + cam.view_rot.m[5] * dy + cam.view_rot.m[6] * dz;
+    const float z_view = cam.view_rot.m[8] * dx + cam.view_rot.m[9] * dy + cam.view_rot.m[10] * dz;
+    cs.fwd   = -z_view;
+    cs.valid = std::isfinite(cs.right) && std::isfinite(cs.up) &&
+               std::isfinite(cs.fwd) && (cs.fwd > near_clip);
+    return cs;
+}
+
+/// Projects a camera-space point `(cx = right, cy = up, cfwd = -z_view)` through
+/// `cam.proj` into screen pixel coordinates. Rejects `cfwd <= near_clip`.
+inline Projected project_camera_space_point(const MatrixCamera& cam,
+                                            float cx, float cy, float cfwd,
+                                            float near_clip = kDefaultNearClipM) {
+    Projected out;
+    out.depth = cfwd;
+    if (!cam.valid || !(cfwd > near_clip) || !std::isfinite(cx) ||
+        !std::isfinite(cy) || !std::isfinite(cfwd)) {
+        return out;
+    }
+    const float cz = -cfwd;
+    const float* P = cam.proj.m;
+    const float clip_x = P[0] * cx + P[1] * cy + P[2] * cz + P[3];
+    const float clip_y = P[4] * cx + P[5] * cy + P[6] * cz + P[7];
+    const float clip_w = P[12] * cx + P[13] * cy + P[14] * cz + P[15];
+    if (!(clip_w > near_clip) || !std::isfinite(clip_x) ||
+        !std::isfinite(clip_y) || !std::isfinite(clip_w)) {
+        return out;
+    }
+    const float inv_w = 1.0f / clip_w;
+    const float ndc_x = clip_x * inv_w;
+    const float ndc_y = clip_y * inv_w;
+    if (!std::isfinite(ndc_x) || !std::isfinite(ndc_y)) return out;
+
+    out.x = (ndc_x * 0.5f + 0.5f) * cam.viewport_w;
+    out.y = (0.5f - ndc_y * 0.5f) * cam.viewport_h;
+    out.depth = cfwd;
+    out.valid = std::isfinite(out.x) && std::isfinite(out.y);
+    return out;
+}
+
+/// Projects a 64-bit world coordinate `(wx, wy, wz)` using `MatrixCamera` with
+/// strict near-plane clipping (`z_cam > near_clip`, default 0.5 m) and optional
+/// screen frustum bounds check.
+inline Projected project_world_point(const MatrixCamera& cam,
+                                     double wx, double wy, double wz,
+                                     float near_clip = kDefaultNearClipM,
+                                     bool require_in_frustum = false,
+                                     float margin_px = 0.0f) {
+    const CameraSpace cs = world_to_matrix_camera_space(cam, wx, wy, wz, near_clip);
+    if (!cs.valid) {
+        Projected invalid;
+        invalid.depth = cs.fwd;
+        return invalid;
+    }
+    Projected p = project_camera_space_point(cam, cs.right, cs.up, cs.fwd, near_clip);
+    if (!p.valid) return p;
+
+    if (require_in_frustum) {
+        if (p.x < margin_px || p.x > cam.viewport_w - margin_px ||
+            p.y < margin_px || p.y > cam.viewport_h - margin_px) {
+            p.valid = false;
+        }
+    }
+    return p;
+}
+
+/// 2D Liang-Barsky clip of a screen segment against `[xmin, xmax] x [ymin, ymax]`.
+inline bool clip_screen_segment_2d(float& x0, float& y0, float& x1, float& y1,
+                                   float xmin, float ymin, float xmax, float ymax) {
+    if (!std::isfinite(x0) || !std::isfinite(y0) ||
+        !std::isfinite(x1) || !std::isfinite(y1)) {
+        return false;
+    }
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    float t0 = 0.0f;
+    float t1 = 1.0f;
+
+    auto clip_edge = [&](float p, float q) -> bool {
+        if (std::fabs(p) < 1e-8f) {
+            return q >= 0.0f;
+        }
+        const float r = q / p;
+        if (p < 0.0f) {
+            if (r > t1) return false;
+            if (r > t0) t0 = r;
+        } else {
+            if (r < t0) return false;
+            if (r < t1) t1 = r;
+        }
+        return true;
+    };
+
+    if (!clip_edge(-dx, x0 - xmin)) return false;
+    if (!clip_edge( dx, xmax - x0)) return false;
+    if (!clip_edge(-dy, y0 - ymin)) return false;
+    if (!clip_edge( dy, ymax - y0)) return false;
+
+    const float nx0 = x0 + t0 * dx;
+    const float ny0 = y0 + t0 * dy;
+    const float nx1 = x0 + t1 * dx;
+    const float ny1 = y0 + t1 * dy;
+    x0 = nx0; y0 = ny0;
+    x1 = nx1; y1 = ny1;
+    return std::isfinite(x0) && std::isfinite(y0) && std::isfinite(x1) && std::isfinite(y1);
+}
+
+/// Clips a 3D world-space segment against the camera near plane (`z_cam >= near_clip`),
+/// projects it to screen space, and clips it cleanly to the viewport rect.
+/// Guarantees zero screen-spanning / behind-camera line artifacts.
+inline bool clip_and_project_segment(const MatrixCamera& cam,
+                                     double ax, double ay, double az,
+                                     double bx, double by, double bz,
+                                     ScreenPoint& out_a, ScreenPoint& out_b,
+                                     float near_clip = kDefaultNearClipM,
+                                     float screen_margin = 4.0f) {
+    if (!cam.valid) return false;
+    const CameraSpace ca = world_to_matrix_camera_space(cam, ax, ay, az, near_clip);
+    const CameraSpace cb = world_to_matrix_camera_space(cam, bx, by, bz, near_clip);
+    if (!std::isfinite(ca.fwd) || !std::isfinite(cb.fwd)) return false;
+    if (ca.fwd <= near_clip && cb.fwd <= near_clip) return false;
+
+    float ar = ca.right, au = ca.up, af = ca.fwd;
+    float br = cb.right, bu = cb.up, bf = cb.fwd;
+    const float clip_plane = near_clip + 1e-4f;
+
+    if (af <= near_clip) {
+        const float denom = bf - af;
+        if (std::fabs(denom) < 1e-6f) return false;
+        const float t = (clip_plane - af) / denom;
+        ar = ar + t * (br - ar);
+        au = au + t * (bu - au);
+        af = clip_plane;
+    } else if (bf <= near_clip) {
+        const float denom = af - bf;
+        if (std::fabs(denom) < 1e-6f) return false;
+        const float t = (clip_plane - bf) / denom;
+        br = br + t * (ar - br);
+        bu = bu + t * (au - bu);
+        bf = clip_plane;
+    }
+
+    const Projected pa = project_camera_space_point(cam, ar, au, af, near_clip * 0.5f);
+    const Projected pb = project_camera_space_point(cam, br, bu, bf, near_clip * 0.5f);
+    if (!pa.valid || !pb.valid) return false;
+
+    float x0 = pa.x, y0 = pa.y, x1 = pb.x, y1 = pb.y;
+    if (!clip_screen_segment_2d(x0, y0, x1, y1,
+                                -screen_margin, -screen_margin,
+                                cam.viewport_w + screen_margin,
+                                cam.viewport_h + screen_margin)) {
+        return false;
+    }
+    out_a = {x0, y0};
+    out_b = {x1, y1};
+    return true;
+}
+
+/// Clips a 3D convex polygon against the camera near plane (`z_cam >= near_clip`),
+/// projects the surviving vertices, and applies 2D Sutherland-Hodgman viewport clipping.
+/// Returns the number of output vertices (`0` if culled, otherwise `>= 3` and `<= max_out_pts`).
+/// Every returned vertex is guaranteed finite and strictly inside the padded viewport.
+inline int clip_and_project_polygon(const MatrixCamera& cam,
+                                    const Vec3d* world_verts, int vert_count,
+                                    ScreenPoint* out_pts, int max_out_pts,
+                                    float near_clip = kDefaultNearClipM,
+                                    float screen_margin = 4.0f) {
+    if (!cam.valid || !world_verts || !out_pts || vert_count < 3 || vert_count > 8 || max_out_pts < 3) {
+        return 0;
+    }
+
+    struct CamVert { float r, u, f; };
+    CamVert in_cam[8];
+    bool any_in_front = false;
+    for (int i = 0; i < vert_count; ++i) {
+        const CameraSpace cs = world_to_matrix_camera_space(
+            cam, world_verts[i].x, world_verts[i].y, world_verts[i].z, near_clip);
+        if (!std::isfinite(cs.right) || !std::isfinite(cs.up) || !std::isfinite(cs.fwd)) {
+            return 0;
+        }
+        in_cam[i] = {cs.right, cs.up, cs.fwd};
+        if (cs.fwd > near_clip) any_in_front = true;
+    }
+    if (!any_in_front) return 0;
+
+    // 1. 3D Sutherland-Hodgman clip against near plane `f >= clip_plane`
+    const float clip_plane = near_clip + 1e-4f;
+    CamVert clipped_cam[12];
+    int cam_cnt = 0;
+    for (int i = 0; i < vert_count; ++i) {
+        const CamVert& a = in_cam[i];
+        const CamVert& b = in_cam[(i + 1) % vert_count];
+        const bool a_in = (a.f >= clip_plane);
+        const bool b_in = (b.f >= clip_plane);
+        if (a_in && cam_cnt < 12) {
+            clipped_cam[cam_cnt++] = a;
+        }
+        if (a_in != b_in && cam_cnt < 12) {
+            const float denom = b.f - a.f;
+            if (std::fabs(denom) > 1e-6f) {
+                const float t = (clip_plane - a.f) / denom;
+                clipped_cam[cam_cnt++] = {
+                    a.r + t * (b.r - a.r),
+                    a.u + t * (b.u - a.u),
+                    clip_plane
+                };
+            }
+        }
+    }
+    if (cam_cnt < 3) return 0;
+
+    // 2. Project near-clipped 3D polygon to 2D screen space
+    ScreenPoint buf_a[16];
+    ScreenPoint buf_b[16];
+    int cnt = 0;
+    for (int i = 0; i < cam_cnt && cnt < 16; ++i) {
+        const Projected p = project_camera_space_point(
+            cam, clipped_cam[i].r, clipped_cam[i].u, clipped_cam[i].f, near_clip * 0.5f);
+        if (!p.valid) return 0;
+        buf_a[cnt++] = {p.x, p.y};
+    }
+    if (cnt < 3) return 0;
+
+    // 3. 2D Sutherland-Hodgman clip against padded viewport rectangle
+    const float xmin = -screen_margin;
+    const float ymin = -screen_margin;
+    const float xmax = cam.viewport_w + screen_margin;
+    const float ymax = cam.viewport_h + screen_margin;
+
+    auto clip_2d_edge = [](const ScreenPoint* src, int src_n, ScreenPoint* dst, int max_n,
+                           auto inside_fn, auto intersect_fn) -> int {
+        if (src_n < 3) return 0;
+        int out_n = 0;
+        for (int i = 0; i < src_n; ++i) {
+            const ScreenPoint& a = src[i];
+            const ScreenPoint& b = src[(i + 1) % src_n];
+            const bool a_in = inside_fn(a);
+            const bool b_in = inside_fn(b);
+            if (a_in && out_n < max_n) {
+                dst[out_n++] = a;
+            }
+            if (a_in != b_in && out_n < max_n) {
+                dst[out_n++] = intersect_fn(a, b);
+            }
+        }
+        return out_n;
+    };
+
+    // Left: x >= xmin
+    cnt = clip_2d_edge(buf_a, cnt, buf_b, 16,
+        [xmin](const ScreenPoint& p) { return p.x >= xmin; },
+        [xmin](const ScreenPoint& a, const ScreenPoint& b) {
+            const float dx = b.x - a.x;
+            const float t = (std::fabs(dx) > 1e-6f) ? ((xmin - a.x) / dx) : 0.0f;
+            return ScreenPoint{xmin, a.y + t * (b.y - a.y)};
+        });
+    if (cnt < 3) return 0;
+
+    // Right: x <= xmax
+    cnt = clip_2d_edge(buf_b, cnt, buf_a, 16,
+        [xmax](const ScreenPoint& p) { return p.x <= xmax; },
+        [xmax](const ScreenPoint& a, const ScreenPoint& b) {
+            const float dx = b.x - a.x;
+            const float t = (std::fabs(dx) > 1e-6f) ? ((xmax - a.x) / dx) : 0.0f;
+            return ScreenPoint{xmax, a.y + t * (b.y - a.y)};
+        });
+    if (cnt < 3) return 0;
+
+    // Top: y >= ymin
+    cnt = clip_2d_edge(buf_a, cnt, buf_b, 16,
+        [ymin](const ScreenPoint& p) { return p.y >= ymin; },
+        [ymin](const ScreenPoint& a, const ScreenPoint& b) {
+            const float dy = b.y - a.y;
+            const float t = (std::fabs(dy) > 1e-6f) ? ((ymin - a.y) / dy) : 0.0f;
+            return ScreenPoint{a.x + t * (b.x - a.x), ymin};
+        });
+    if (cnt < 3) return 0;
+
+    // Bottom: y <= ymax
+    cnt = clip_2d_edge(buf_b, cnt, buf_a, 16,
+        [ymax](const ScreenPoint& p) { return p.y <= ymax; },
+        [ymax](const ScreenPoint& a, const ScreenPoint& b) {
+            const float dy = b.y - a.y;
+            const float t = (std::fabs(dy) > 1e-6f) ? ((ymax - a.y) / dy) : 0.0f;
+            return ScreenPoint{a.x + t * (b.x - a.x), ymax};
+        });
+    if (cnt < 3) return 0;
+
+    const int final_n = (cnt < max_out_pts) ? cnt : max_out_pts;
+    for (int i = 0; i < final_n; ++i) {
+        if (!std::isfinite(buf_a[i].x) || !std::isfinite(buf_a[i].y)) return 0;
+        out_pts[i] = buf_a[i];
+    }
+    return final_n;
+}
+
+// ---------------------------------------------------------------------------
 //  Vehicle pose
 // ---------------------------------------------------------------------------
 
