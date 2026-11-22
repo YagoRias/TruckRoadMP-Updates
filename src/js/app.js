@@ -923,6 +923,20 @@
     showToast('Ayar kaydedildi.');
   };
 
+  // Slider preview throttle — the preview tick fires while the knob is dragged,
+  // but not more often than this (keeps the drag smooth and the mix pleasant).
+  const SOUND_PREVIEW_THROTTLE_MS = 85;
+  let lastSoundPreviewAt = 0;
+
+  function playVolumePreview(vol) {
+    if (appState.config.soundEffects === false) return;
+    if (!(vol > 0)) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - lastSoundPreviewAt < SOUND_PREVIEW_THROTTLE_MS) return;
+    lastSoundPreviewAt = now;
+    playSwitch();
+  }
+
   window.handleSoundVolumeInput = function (pctValue) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(pctValue) || 0)));
     const vol = Math.round(pct) / 100;
@@ -931,6 +945,8 @@
       window.soundFX.setVolume(vol);
     }
     syncSoundVolumeUI(vol, appState.config.soundEffects !== false);
+    // Live preview: audible while the slider is being dragged.
+    playVolumePreview(vol);
   };
 
   window.handleSoundVolumeChange = async function (pctValue) {

@@ -1294,6 +1294,25 @@ a {
   color: var(--accent-amber-light);
 }
 
+/* Green = the endpoint answered a 0x17 live-directory query and is selectable. */
+.map-server-tab.online {
+  background: var(--status-online-soft);
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.map-server-tab.online .srv-name {
+  color: #34D399;
+}
+
+.map-server-tab.online .srv-sub {
+  color: rgba(52, 211, 153, 0.85);
+}
+
+.map-server-tab.online.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.75);
+}
+
 .map-custom-server-box {
   display: flex;
   align-items: center;

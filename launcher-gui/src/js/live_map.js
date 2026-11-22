@@ -19,6 +19,11 @@
   const MIN_ZOOM = 0.55;
   const MAX_ZOOM = 28.0;
 
+  // Local server probe ports (HAT 3: dual local port). Both are scanned so the
+  // whichever one is actually running becomes the selectable (green) local entry.
+  const LOCAL_PROBE_PORTS = [24699, 7777];
+  const LOCAL_PROBE_HOST = '127.0.0.1';
+
   function makeEmptySnapshot(defaultHost = '', defaultPort = 24699) {
     return {
       host: defaultHost,
@@ -125,7 +130,9 @@
       local: makeEmptySnapshot('127.0.0.1', 24699),
       custom: makeEmptySnapshot('', 24699)
     },
-    directory: makeEmptySnapshot()
+    directory: makeEmptySnapshot(),
+    localScanPromise: null,
+    localScanToken: 0
   };
 
   function loadMapAssetsOnce() {
@@ -184,6 +191,59 @@
     if (state.serverKey === 'custom') return state.snapshots.custom;
     if (state.serverKey === 'europe1') return state.snapshots.europe1;
     return makeEmptySnapshot();
+  }
+
+  /**
+   * Probe every local server port (24699 + 7777) exactly once and keep the
+   * first one that answers. Fully event driven: no timers, no rAF loop, so the
+   * idle CPU budget stays untouched. Returns the winning port (or null).
+   */
+  async function scanLocalServers() {
+    if (!window.api || typeof window.api.getLiveDirectory !== 'function') return null;
+    // Concurrent callers share the same in-flight scan (no duplicate IPC storms).
+    if (state.localScanPromise) return state.localScanPromise;
+
+    const token = ++state.localScanToken;
+    state.localScanPromise = (async () => {
+      try {
+        const probes = await Promise.all(
+          LOCAL_PROBE_PORTS.map(async (port) => {
+            try {
+              const res = await window.api.getLiveDirectory(LOCAL_PROBE_HOST, port);
+              return res && res.online ? { port, res } : null;
+            } catch (_) {
+              return null;
+            }
+          })
+        );
+        if (token !== state.localScanToken) return null;
+
+        const winner = probes.find(Boolean);
+        if (winner) {
+          const snap = normalizeSnapshot(winner.res);
+          snap.host = LOCAL_PROBE_HOST;
+          snap.port = winner.port;
+          state.snapshots.local = snap;
+        } else {
+          // Nothing answered: keep the tab readable but mark it offline.
+          state.snapshots.local = makeEmptySnapshot(
+            LOCAL_PROBE_HOST,
+            state.snapshots.local.port || LOCAL_PROBE_PORTS[0]
+          );
+        }
+        if (state.active && !state.suspended) {
+          renderSidebarList();
+          drawMap();
+        }
+        return winner ? winner.port : null;
+      } catch (_) {
+        return null;
+      } finally {
+        if (token === state.localScanToken) state.localScanPromise = null;
+      }
+    })();
+
+    return state.localScanPromise;
   }
 
   // Exact linear ETS 2 world (X, Z) -> calibrated map image pixel (px, py)
@@ -425,6 +485,12 @@
         const isHub = Boolean(c.hub);
         const pop = Number(c.pop) || 0;
 
+        // Cities whose anchor has no real ETS 2 road content behind it (DLC
+        // regions absent from this map extract) stay searchable in the sidebar
+        // but are NOT painted on the canvas — otherwise they would appear as
+        // phantom dots floating on open sea.
+        if (c.backed === false) continue;
+
         // LOD filter:
         // Far (< 1.8): top continental hubs only
         // Medium (1.8 .. 4.5): hubs + major cities (pop >= 150k)
@@ -587,10 +653,20 @@
   }
 
   function syncServerTabButtons() {
-    document.getElementById('mapSrvEurope1')?.classList.toggle('active', state.serverKey === 'europe1');
-    document.getElementById('mapSrvLocal')?.classList.toggle('active', state.serverKey === 'local');
-    document.getElementById('mapSrvCustom')?.classList.toggle('active', state.serverKey === 'custom');
-    document.getElementById('mapSrvEvents')?.classList.toggle('active', state.serverKey === 'events');
+    const tab = document.getElementById('mapSrvEurope1');
+    const local = document.getElementById('mapSrvLocal');
+    const custom = document.getElementById('mapSrvCustom');
+    const events = document.getElementById('mapSrvEvents');
+
+    tab?.classList.toggle('active', state.serverKey === 'europe1');
+    local?.classList.toggle('active', state.serverKey === 'local');
+    custom?.classList.toggle('active', state.serverKey === 'custom');
+    events?.classList.toggle('active', state.serverKey === 'events');
+
+    // Green = the endpoint answered a 0x17 live-directory query.
+    tab?.classList.toggle('online', state.snapshots.europe1.online);
+    local?.classList.toggle('online', state.snapshots.local.online);
+    custom?.classList.toggle('online', state.snapshots.custom.online);
   }
 
   function renderSidebarList() {
@@ -974,6 +1050,8 @@
         if (!state.suspended) {
           renderSidebarList();
           drawMap();
+          // Auto-scan both local server ports so the live one turns selectable/green.
+          scanLocalServers().catch(() => {});
         }
       }
     },
@@ -997,9 +1075,10 @@
 
       if (!state.suspended && window.api?.getLiveDirectory) {
         if (key === 'local') {
-          const probePort = state.snapshots.local.port || 24699;
-          window.api.getLiveDirectory('127.0.0.1', probePort).then((res) => {
-            if (res) window.LiveMap.updateData(res);
+          // Probe BOTH local ports (24699 + 7777) — the one that answers 0x17 wins.
+          scanLocalServers().then(() => {
+            const snap = state.snapshots.local;
+            if (snap.online) window.LiveMap.updateData(snap);
           }).catch(() => {});
         } else if (key === 'europe1') {
           window.api.getLiveDirectory('olivia.hidencloud.com', 24699).then((res) => {
@@ -1049,9 +1128,27 @@
 
       if (window.api?.getLiveDirectory) {
         try {
+          // Immediate 0x17 live-directory pull from the typed endpoint.
           const res = await window.api.getLiveDirectory(parsed.host, parsed.port, { isCustom: true });
-          if (res) window.LiveMap.updateData(res);
-        } catch (_) {}
+          if (res) {
+            window.LiveMap.updateData(res);
+            const online = Boolean(res.online || (res.data && res.data.players_online !== undefined));
+            if (window.showToast) {
+              window.showToast(
+                online
+                  ? `${formatted} bağlantısı kuruldu.`
+                  : `${formatted} yanıt vermiyor (çevrimdışı).`,
+                online ? 'success' : 'error'
+              );
+            }
+          } else if (window.showToast) {
+            window.showToast(`${formatted} yanıt vermiyor (çevrimdışı).`, 'error');
+          }
+        } catch (_) {
+          if (window.showToast) {
+            window.showToast(`${formatted} bağlantısı kurulamadı.`, 'error');
+          }
+        }
       }
       renderSidebarList();
       drawMap();

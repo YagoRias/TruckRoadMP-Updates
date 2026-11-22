@@ -73,6 +73,12 @@ FAR_ZOOM_HUBS = {
     "Copenhagen", "Zurich", "Brussels", "Budapest", "Barcelona", "Athens"
 }
 
+# A city anchor counts as "on the map" when a real ETS 2 road endpoint lies
+# within this radius. All 144 cities of europe-cities.json satisfy it
+# (worst case 1.1 km); anchors from DLC regions absent from this map extract
+# (Madrid, Istanbul, ...) do not, and are therefore not painted on the canvas.
+CITY_BACKED_RADIUS_M = 3000.0
+
 # Supplementary major ETS 2 DLC cities from ETS 2 mileage targets / known city defs
 # when not present in the base europe-cities.json extract
 SUPPLEMENTARY_CITIES = [
@@ -349,6 +355,34 @@ def parse_ncz_zones(ncz_path: Path, min_spacing_m: float = 260.0) -> list:
             occupied.setdefault((gx, gz), []).append((x, z))
             sampled.append([round(x, 1), round(z, 1), round(r, 0), k])
     return sampled
+
+
+def build_road_index(roads: list, nodes_by_uid: dict, cell: float = 2000.0):
+    """Spatial index over every real ETS 2 road endpoint (world X, Z)."""
+    index = {}
+    for r in roads:
+        sn = nodes_by_uid.get(r["startNodeUid"])
+        en = nodes_by_uid.get(r["endNodeUid"])
+        if not sn or not en:
+            continue
+        for (px, pz) in ((sn["x"], sn["y"]), (en["x"], en["y"])):
+            key = (int(math.floor(px / cell)), int(math.floor(pz / cell)))
+            index.setdefault(key, []).append((px, pz))
+    return index, cell
+
+
+def nearest_road_distance(index: dict, cell: float, wx: float, wz: float) -> float:
+    """Distance from a world point to the closest real ETS 2 road endpoint."""
+    gx = int(math.floor(wx / cell))
+    gz = int(math.floor(wz / cell))
+    best = float("inf")
+    for nx in range(gx - 3, gx + 4):
+        for nz in range(gz - 3, gz + 4):
+            for (px, pz) in index.get((nx, nz), ()):  # noqa: E501
+                d = math.hypot(px - wx, pz - wz)
+                if d < best:
+                    best = d
+    return best
 
 
 def verify_calibration(img: Image.Image, cities_meta: list, roads: list):
@@ -634,13 +668,39 @@ def main():
     # Sort cities by hub first, then population descending (helps LOD & collision avoidance)
     cities_meta.sort(key=lambda c: (0 if c.get("hub") else 1, -(c.get("pop") or 0), c["name"]))
 
+    # Flag every city anchor that actually sits on the real ETS 2 road network.
+    # Cities whose coordinates belong to a DLC region that this map extract does
+    # not contain (e.g. Madrid / Istanbul) would otherwise be painted as dots on
+    # open sea, so the renderer skips them while they stay searchable.
+    road_index, road_cell = build_road_index(roads, nodes_by_uid)
+    backed_count = 0
+    for c in cities_meta:
+        dist = nearest_road_distance(road_index, road_cell, float(c["x"]), float(c["z"]))
+        c["backed"] = bool(dist <= CITY_BACKED_RADIUS_M)
+        if c["backed"]:
+            backed_count += 1
+    unbacked = [c["name"] for c in cities_meta if not c["backed"]]
+    print(
+        f"  City road-backing: {backed_count}/{len(cities_meta)} anchors lie on the real "
+        f"road network (<= {CITY_BACKED_RADIUS_M:.0f} m)"
+    )
+    if unbacked:
+        print(f"    no map content at (kept in sidebar, not drawn on canvas): {unbacked}")
+
     countries_meta = []
     for co in countries:
+        # ETS 2 places some country labels outside the drivable landmass
+        # (e.g. Iceland / Portugal sit in the ocean by design). Those anchors
+        # fall outside the calibrated map rectangle and would never be drawn,
+        # so clamp them onto the map edge — the label stays reachable and the
+        # watermark still reads as the correct country.
+        cx = min(MAX_X, max(MIN_X, float(co["x"])))
+        cz = min(MAX_Z, max(MIN_Z, float(co["y"])))
         countries_meta.append({
             "name": str(co.get("name", "")).strip(),
             "code": str(co.get("code", "")).strip(),
-            "x": round(float(co["x"]), 1),
-            "z": round(float(co["y"]), 1),
+            "x": round(cx, 1),
+            "z": round(cz, 1),
         })
 
     ncz_zones = parse_ncz_zones(TRMP_BIN_DIR / "ncz_zones.txt", min_spacing_m=260.0)
