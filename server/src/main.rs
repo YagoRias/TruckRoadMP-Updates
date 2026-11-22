@@ -4,6 +4,7 @@ mod db;
 mod rate_limiter;
 mod regional_weather;
 mod road_events;
+mod roads;
 mod session;
 mod spatial;
 mod world;
@@ -347,6 +348,14 @@ fn main() -> io::Result<()> {
     let zones = zones::ZoneRegistry::load("ncz_zones.txt");
     println!("[INFO] NCZ zones loaded: {} (ncz_zones.txt)", zones.len());
     let mut world = ServerWorld::new();
+    if let Some((seg_count, src)) = world.load_roads_auto() {
+        println!(
+            "[INFO] Road network loaded: {} segments ({}) — Real-Road AI Traffic ENABLED",
+            seg_count, src
+        );
+    } else {
+        println!("[WARN] roads.bin not found — falling back to synthetic corridor AI traffic");
+    }
     let mut regional_weather = regional_weather::RegionalWeatherManager::new(0x5452_4D50_2026_0001);
     let mut road_events = road_events::RoadEventManager::new();
     let mut server_tick_counter: u64 = 0;

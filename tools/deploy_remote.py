@@ -37,6 +37,7 @@ FILES = [
     "truckroad-server-arm64",
     "truckroad-server-linux",
     "ncz_zones.txt",
+    "roads.bin",
     "index.js",
     "bot.js",
     "package.json",
@@ -157,6 +158,11 @@ def main() -> int:
                     remote_ncz = posixpath.join(args.service_dir, "ncz_zones.txt")
                     sftp.put(local_ncz, remote_ncz)
                     print(f"    servis ncz_zones.txt guncellendi: {remote_ncz}")
+                if "roads.bin" in uploaded:
+                    local_roads = os.path.join(args.local_dir, "roads.bin")
+                    remote_roads = posixpath.join(args.service_dir, "roads.bin")
+                    sftp.put(local_roads, remote_roads)
+                    print(f"    servis roads.bin guncellendi: {remote_roads}")
 
         if args.reset_accounts:
             ts = int(time.time())
