@@ -393,8 +393,19 @@ std::wstring ReadTicketFromStdin(DWORD timeoutMs) {
 // Launcher paylaşılan belleği yazamazsa (ör. eski launcher sürümü), gamehelper
 // komut satırındaki `-ticket` değerine DÜŞER - bu, geriye dönük uyumluluk
 // içindir ve eski sürümlerde de çalışmayı sağlar.
-HANDLE SetupSharedSession(const LaunchConfig& cfg) {
+struct SharedSessionHandles {
+    HANDLE primary = NULL;
+    HANDLE backup = NULL;
+};
+
+SharedSessionHandles SetupSharedSession(const LaunchConfig& cfg) {
+    SharedSessionHandles handles{};
+    bool writable = true;
     HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, TRMP_SHARED_MEM_NAME);
+    if (!hMap && GetLastError() == ERROR_ACCESS_DENIED) {
+        hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+        writable = false;
+    }
     bool launcherProvided = (hMap != NULL);
 
     if (!hMap) {
@@ -410,11 +421,14 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
         );
         if (!hMap) {
             HelperLog(L"[SharedMem Error] CreateFileMappingW failed. Error: " + std::to_wstring(GetLastError()));
-            return NULL;
+            return handles;
         }
+        writable = true;
     }
+    handles.primary = hMap;
 
-    auto* pData = (TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TruckRoadSharedSession));
+    const DWORD viewAccess = writable ? FILE_MAP_ALL_ACCESS : FILE_MAP_READ;
+    auto* pData = (TruckRoadSharedSession*)MapViewOfFile(hMap, viewAccess, 0, 0, sizeof(TruckRoadSharedSession));
     if (pData) {
         // "launcherProvided" sadece eşlemenin VAR olduğunu anlatır. İçinde gerçek
         // bir ticket olup olmadığı ayrıca kontrol edilir: aksi halde eski bir
@@ -423,31 +437,34 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
         bool hasTicket = (pData->magic == TRMP_MAGIC && pData->session_ticket[0] != '\0');
 
         if (launcherProvided) {
-            // Launcher alanları doldurdu - SADECE eksik alanları tamamla, mevcut
-            // ticket'a DOKUNMA.
-            if (pData->magic != TRMP_MAGIC) {
-                pData->magic = TRMP_MAGIC;
-                pData->version = 2;
+            if (writable) {
+                // Launcher alanları doldurdu - SADECE eksik alanları tamamla, mevcut
+                // ticket'a DOKUNMA.
+                if (pData->magic != TRMP_MAGIC) {
+                    pData->magic = TRMP_MAGIC;
+                    pData->version = 2;
+                }
+                if (pData->username[0] == '\0') {
+                    WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
+                }
+                if (pData->server_host[0] == '\0') {
+                    WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
+                }
+                if (pData->steam_id == 0) {
+                    pData->steam_id = cfg.steamId;
+                }
+                if (pData->server_port == 0) {
+                    pData->server_port = cfg.serverPort;
+                }
+                // Clear stale CLIENT_READ bit from a previous game session while keeping active|verified
+                pData->flags = (pData->flags & ~TRMP_FLAG_CLIENT_READ) | TRMP_FLAG_ACTIVE | TRMP_FLAG_RUST_VERIFIED;
             }
-            if (pData->username[0] == L'\0') {
-                WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
-            }
-            if (pData->server_host[0] == L'\0') {
-                WideCharToMultiByte(CP_UTF8, 0, cfg.serverHost.c_str(), -1, pData->server_host, sizeof(pData->server_host) - 1, NULL, NULL);
-            }
-            if (pData->steam_id == 0) {
-                pData->steam_id = cfg.steamId;
-            }
-            if (pData->server_port == 0) {
-                pData->server_port = cfg.serverPort;
-            }
-            pData->flags |= 5; // active | rust_verified
             if (hasTicket) {
                 HelperLog(L"[SharedMem] Session data provided by launcher (shared memory).");
             } else {
                 // Eşleme var ama ticket yok - eski launcher yolu (komut satırı /
                 // ortam değişkeni) denenir.
-                if (!cfg.sessionTicket.empty()) {
+                if (writable && !cfg.sessionTicket.empty()) {
                     WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
                     HelperLog(L"[SharedMem] Ticket, eski launcher kanalindan alindi (legacy).");
                 } else {
@@ -461,7 +478,7 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
             pData->version = 2;
             pData->steam_id = cfg.steamId;
             pData->server_port = cfg.serverPort;
-            pData->flags = 5; // active | rust_verified
+            pData->flags = TRMP_FLAG_ACTIVE | TRMP_FLAG_RUST_VERIFIED;
 
             WideCharToMultiByte(CP_UTF8, 0, cfg.username.c_str(), -1, pData->username, sizeof(pData->username) - 1, NULL, NULL);
             WideCharToMultiByte(CP_UTF8, 0, cfg.sessionTicket.c_str(), -1, pData->session_ticket, sizeof(pData->session_ticket) - 1, NULL, NULL);
@@ -476,9 +493,10 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
             PAGE_READWRITE,
             0,
             sizeof(TruckRoadSharedSession),
-            L"Local\\TruckRoadMP_LaunchConfig"
+            TRMP_LAUNCH_CONFIG_MEM_NAME
         );
         if (hMapConfig) {
+            handles.backup = hMapConfig;
             auto* pData2 = (TruckRoadSharedSession*)MapViewOfFile(hMapConfig, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(TruckRoadSharedSession));
             if (pData2) {
                 CopyMemory(pData2, pData, sizeof(TruckRoadSharedSession));
@@ -489,7 +507,16 @@ HANDLE SetupSharedSession(const LaunchConfig& cfg) {
         UnmapViewOfFile(pData);
         HelperLog(L"[SharedMem] Shared memory session initialized successfully.");
     }
-    return hMap;
+    return handles;
+}
+
+static bool HasClientCapturedSharedSession(HANDLE hMap) {
+    if (!hMap) return false;
+    auto* pData = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
+    if (!pData) return false;
+    bool captured = (pData->magic == TRMP_MAGIC && (pData->flags & TRMP_FLAG_CLIENT_READ) != 0);
+    UnmapViewOfFile(pData);
+    return captured;
 }
 
 // Inject DLL into target process handle via CreateRemoteThread(LoadLibraryW)
@@ -848,7 +875,7 @@ int wmain(int argc, wchar_t* argv[]) {
     HelperLog(L"[Config] Final DLL Path: " + cfg.dllPath);
 
     // Setup Shared Memory for session ticket transmission
-    HANDLE hSharedMem = SetupSharedSession(cfg);
+    SharedSessionHandles sharedHandles = SetupSharedSession(cfg);
 
     // Check if game is already running
     DWORD existingPid = FindProcessIdByName(L"eurotrucks2.exe");
@@ -868,13 +895,26 @@ int wmain(int argc, wchar_t* argv[]) {
         success = LaunchSuspendedAndInject(cfg);
     }
 
-    if (success && hSharedMem) {
-        // Keep shared memory mapping alive briefly while target process starts up
-        Sleep(4000);
-        CloseHandle(hSharedMem);
-    } else if (hSharedMem) {
-        CloseHandle(hSharedMem);
+    if (success && sharedHandles.primary) {
+        // Keep shared memory mappings alive until truckroad.dll confirms capture via
+        // TRMP_FLAG_CLIENT_READ (usually <1s), or up to 15s on slower startups.
+        DWORD waitedMs = 0;
+        const DWORD maxWaitMs = 15000;
+        bool confirmed = false;
+        while (waitedMs < maxWaitMs) {
+            if (HasClientCapturedSharedSession(sharedHandles.primary)) {
+                confirmed = true;
+                break;
+            }
+            Sleep(150);
+            waitedMs += 150;
+        }
+        HelperLog(confirmed
+            ? (L"[SharedMem] Client DLL confirmed session capture after " + std::to_wstring(waitedMs) + L" ms.")
+            : L"[SharedMem] Client capture wait elapsed (15000 ms); releasing helper handles.");
     }
+    if (sharedHandles.backup) CloseHandle(sharedHandles.backup);
+    if (sharedHandles.primary) CloseHandle(sharedHandles.primary);
 
     HelperLog(L"[Status] Operation finished with result: " + std::wstring(success ? L"SUCCESS" : L"FAILED"));
     return success ? 0 : 1;

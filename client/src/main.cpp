@@ -145,6 +145,11 @@ void TruckRoad::ClientJoinInjectorThread() {
 DWORD WINAPI MainThread(LPVOID lpParam) {
     LogClient("[Client] MainThread started in game process! PID: " + std::to_string(GetCurrentProcessId()));
 
+    // Capture & pin launcher shared-memory session IMMEDIATELY on startup while
+    // both TruckRoadLauncher.exe and gamehelper.exe still hold the mapping open
+    // (DX11 first Present can occur 15+ seconds later!).
+    TruckRoad::DirectXHook::capture_initial_session();
+
     // Wait for the game's DirectX 11 pipeline to settle. The wait is split into small
     // slices so a shutdown request is noticed immediately - the DLL must not be resumed
     // into unmapped memory after it was unloaded.

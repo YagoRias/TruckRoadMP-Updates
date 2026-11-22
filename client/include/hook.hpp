@@ -9,6 +9,10 @@ namespace TruckRoad {
 
 class DirectXHook {
 public:
+    /// Captures and pins the launcher's shared-memory session immediately upon DLL attach
+    /// (before the game's DX11 pipeline takes 10-20 seconds to reach its first Present).
+    static void capture_initial_session();
+
     static bool install();
 
     /// Full teardown: stops the network client (joins its worker thread), shuts the voice

@@ -36,6 +36,7 @@ FILES = [
     "truckroad-server-x64",
     "truckroad-server-arm64",
     "truckroad-server-linux",
+    "ncz_zones.txt",
     "index.js",
     "bot.js",
     "package.json",
@@ -113,24 +114,46 @@ def main() -> int:
             remote = posixpath.join(args.remote_dir, name)
             sftp.chmod(remote, 0o755)
 
+        def run(command: str, timeout: int = 60) -> tuple[int, str, str]:
+            stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
+            out = stdout.read().decode("utf-8", "replace")
+            err = stderr.read().decode("utf-8", "replace")
+            return stdout.channel.recv_exit_status(), out, err
+
+        _, arch_out, _ = run("uname -m")
+        remote_arch = (arch_out or "").strip().lower()
+        is_arm64 = remote_arch in ("aarch64", "arm64")
+        preferred_binaries = (
+            ("truckroad-server-arm64",)
+            if is_arm64
+            else ("truckroad-server-x64", "truckroad-server-linux")
+        )
+        print(f"    uzak mimari: {remote_arch or 'bilinmiyor'} -> tercih: {preferred_binaries[0]}")
+
         # ── The systemd directory ──────────────────────────────────────────
         # The unit runs /opt/truckroad/server/truckroad-server and the watchdog
-        # restarts that unit - so the binary in THAT directory is the one that
-        # is actually executed. Uploading only to the remote directory would
-        # leave the old build running.
+        # restarts that unit - so the binary (and ncz_zones.txt) in THAT directory
+        # are what the service actually executes and loads. Uploading only to the
+        # remote directory would leave the old build or 0 NCZ zones running.
         if args.service_dir and not args.upload_only:
             try:
                 sftp.stat(args.service_dir)
             except IOError:
                 print(f"    (uyari): {args.service_dir} yok - servis dizini atlandi")
             else:
-                for name in ("truckroad-server-x64", "truckroad-server-linux"):
+                for name in preferred_binaries:
                     if name not in uploaded:
                         continue
-                    remote = os.path.join(args.service_dir, SERVICE_BINARY).replace("\\", "/")
+                    remote = posixpath.join(args.service_dir, SERVICE_BINARY)
                     sftp.put(os.path.join(args.local_dir, name), remote)
                     sftp.chmod(remote, 0o755)
-                    print(f"    servis binary'si guncellendi: {remote}")
+                    print(f"    servis binary'si guncellendi ({name}): {remote}")
+                    break
+                if "ncz_zones.txt" in uploaded:
+                    local_ncz = os.path.join(args.local_dir, "ncz_zones.txt")
+                    remote_ncz = posixpath.join(args.service_dir, "ncz_zones.txt")
+                    sftp.put(local_ncz, remote_ncz)
+                    print(f"    servis ncz_zones.txt guncellendi: {remote_ncz}")
 
         if args.sync_account:
             local_acc_path = os.path.join(args.local_dir, "accounts.json")
@@ -188,12 +211,6 @@ def main() -> int:
 
         sftp.close()
 
-        def run(command: str, timeout: int = 60) -> tuple[int, str, str]:
-            stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
-            out = stdout.read().decode("utf-8", "replace")
-            err = stderr.read().decode("utf-8", "replace")
-            return stdout.channel.recv_exit_status(), out, err
-
         if not args.upload_only:
             print("[3/4] servis yeniden baslatiliyor...")
             code, out, err = run(
@@ -209,7 +226,8 @@ def main() -> int:
                 print("    systemd aktif degil - elle baslatiliyor...")
                 run("pkill -f 'truckroad-server' || true")
                 time.sleep(2)
-                start = (f"cd {args.remote_dir} && nohup ./truckroad-server-x64 >> server_stdout.log 2>&1 & "
+                fallback_bin = preferred_binaries[0]
+                start = (f"cd {args.remote_dir} && nohup ./{fallback_bin} >> server_stdout.log 2>&1 & "
                          "sleep 4; pgrep -af truckroad-server | head -5")
                 code, out, err = run(start)
                 print(f"    cikti: {out.strip() or '(bos)'}")

@@ -239,13 +239,20 @@ function initPlayButton() {
                 playBtn.classList.add('in-game');
                 if (playText) playText.innerText = 'YOLDASIN';
 
-                // Check "close launcher on launch" preference
+                // Check "close launcher on launch" preference:
+                // Hide the launcher window while keeping the background process alive so
+                // Local\TruckRoadMP_Session_SharedMem & periodic ticket refresh stay active
+                // for truckroad.dll; the launcher exits automatically when the game closes.
                 const chkClose = document.getElementById('toggleCloseOnLaunch');
                 const shouldClose = chkClose ? chkClose.checked : true;
-                if (shouldClose && window.api && window.api.closeWindow) {
-                    console.log('[Launcher]: Game is in-game. Closing launcher window in 1500ms...');
+                if (shouldClose && window.api) {
+                    console.log('[Launcher]: Game is in-game. Hiding launcher to background for session ticket persistence...');
                     setTimeout(() => {
-                        window.api.closeWindow();
+                        if (window.api.hideForGame) {
+                            window.api.hideForGame();
+                        } else if (window.api.minimizeWindow) {
+                            window.api.minimizeWindow();
+                        }
                     }, 1500);
                 }
             } else if (data.state === 'idle' || data.state === 'error') {

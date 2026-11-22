@@ -27,6 +27,7 @@
 #include <chrono>
 #include <iostream>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <cmath>
 
@@ -73,6 +74,65 @@ static std::vector<std::string> GetNczZoneCandidatePaths() {
         paths.push_back(std::string(appData) + "\\truckroad-launcher\\ncz_zones.txt");
     }
     return paths;
+}
+
+static std::mutex g_early_session_mutex;
+static HANDLE g_pinned_session_map = nullptr;
+struct CapturedEarlySession {
+    bool valid = false;
+    std::string username;
+    std::string server_host;
+    uint16_t server_port = 0;
+    uint64_t steam_id = 0;
+    std::string session_ticket;
+};
+static CapturedEarlySession g_early_session;
+
+static void ReleasePinnedSessionHandle() {
+    std::lock_guard<std::mutex> lock(g_early_session_mutex);
+    if (g_pinned_session_map) {
+        CloseHandle(g_pinned_session_map);
+        g_pinned_session_map = nullptr;
+    }
+}
+
+static bool ReadSharedSessionView(HANDLE hMap, bool markClientRead, CapturedEarlySession& out) {
+    if (!hMap) return false;
+    bool writable = markClientRead;
+    auto* pSession = static_cast<TruckRoad::TruckRoadSharedSession*>(
+        MapViewOfFile(hMap, writable ? FILE_MAP_ALL_ACCESS : FILE_MAP_READ, 0, 0, sizeof(TruckRoad::TruckRoadSharedSession)));
+    if (!pSession && writable) {
+        writable = false;
+        pSession = static_cast<TruckRoad::TruckRoadSharedSession*>(
+            MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoad::TruckRoadSharedSession)));
+    }
+    if (!pSession) return false;
+
+    bool ok = false;
+    if (pSession->magic == TruckRoad::TRMP_MAGIC) {
+        if (pSession->username[0] != '\0') {
+            out.username.assign(pSession->username, strnlen(pSession->username, sizeof(pSession->username)));
+        }
+        if (pSession->server_host[0] != '\0') {
+            out.server_host.assign(pSession->server_host, strnlen(pSession->server_host, sizeof(pSession->server_host)));
+        }
+        if (pSession->server_port > 0) {
+            out.server_port = pSession->server_port;
+        }
+        if (pSession->steam_id != 0) {
+            out.steam_id = pSession->steam_id;
+        }
+        if (pSession->session_ticket[0] != '\0') {
+            out.session_ticket.assign(pSession->session_ticket, strnlen(pSession->session_ticket, sizeof(pSession->session_ticket)));
+        }
+        out.valid = true;
+        ok = true;
+        if (writable) {
+            pSession->flags |= TruckRoad::TRMP_FLAG_CLIENT_READ;
+        }
+    }
+    UnmapViewOfFile(pSession);
+    return ok;
 }
 
 static void HookLog(const std::string& msg) {
@@ -1082,22 +1142,38 @@ HRESULT __stdcall HookedPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, U
                 if (GetEnvironmentVariableA("TRMP_STEAM_ID", buf, sizeof(buf)) > 0) steamId = std::strtoull(buf, nullptr, 10);
                 sessionTicket = envTicketBuf;
             } else {
-                HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
-                if (!hMap) {
-                    hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\TruckRoadMP_LaunchConfig");
-                }
+                // First try live shared memory (picks up any ticket refreshed while DX11 initialized).
+                CapturedEarlySession live{};
+                HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, TRMP_SHARED_MEM_NAME);
+                if (!hMap) hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+                if (!hMap) hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_LAUNCH_CONFIG_MEM_NAME);
                 if (hMap) {
-                    auto* pSession = (const TruckRoadSharedSession*)MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, sizeof(TruckRoadSharedSession));
-                    if (pSession && pSession->magic == TRMP_MAGIC) {
-                        if (pSession->username[0] != '\0') playerName = pSession->username;
-                        if (pSession->server_host[0] != '\0') serverHost = pSession->server_host;
-                        if (pSession->server_port > 0) serverPort = pSession->server_port;
-                        if (pSession->steam_id != 0) steamId = pSession->steam_id;
-                        if (pSession->session_ticket[0] != '\0') sessionTicket = pSession->session_ticket;
-                    }
-                    if (pSession) UnmapViewOfFile(pSession);
+                    ReadSharedSessionView(hMap, true, live);
                     CloseHandle(hMap);
-                } else {
+                }
+
+                // Merge with the early snapshot pinned at DllMain/MainThread attach time (t=0ms)
+                // so a closed launcher or helper exit before the first DX11 Present can never lose the ticket.
+                CapturedEarlySession early{};
+                {
+                    std::lock_guard<std::mutex> lock(g_early_session_mutex);
+                    early = g_early_session;
+                }
+
+                auto apply_session = [&](const CapturedEarlySession& src) {
+                    if (!src.valid) return;
+                    if (!src.username.empty()) playerName = src.username;
+                    if (!src.server_host.empty()) serverHost = src.server_host;
+                    if (src.server_port > 0) serverPort = src.server_port;
+                    if (src.steam_id != 0) steamId = src.steam_id;
+                    if (!src.session_ticket.empty()) sessionTicket = src.session_ticket;
+                };
+
+                // Apply early snapshot first, then overlay live values so fresher tickets win.
+                apply_session(early);
+                apply_session(live);
+
+                if (!live.valid && !early.valid) {
                     char buf[256];
                     if (GetEnvironmentVariableA("TRMP_AUTH_USER", buf, sizeof(buf)) > 0) playerName = buf;
                     if (GetEnvironmentVariableA("TRMP_SERVER_HOST", buf, sizeof(buf)) > 0) serverHost = buf;
@@ -1844,11 +1920,49 @@ static void RestoreOriginalWndProc() {
     g_original_wndproc = nullptr;
 }
 
+void DirectXHook::capture_initial_session() {
+    std::lock_guard<std::mutex> lock(g_early_session_mutex);
+
+    HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, TRMP_SHARED_MEM_NAME);
+    bool writable = (hMap != nullptr);
+    if (!hMap) {
+        hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_SHARED_MEM_NAME);
+        writable = false;
+    }
+    if (!hMap) {
+        hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, TRMP_LAUNCH_CONFIG_MEM_NAME);
+        writable = false;
+    }
+    if (!hMap) {
+        HookLog("Early SharedMem capture: mapping not found (err=" + std::to_string(GetLastError()) + ")");
+        return;
+    }
+
+    CapturedEarlySession snap{};
+    if (ReadSharedSessionView(hMap, writable, snap)) {
+        g_early_session = snap;
+        if (g_pinned_session_map) {
+            CloseHandle(g_pinned_session_map);
+        }
+        // Keep the mapping handle open inside the game process so the kernel
+        // preserves Local\TruckRoadMP_Session_SharedMem across launcher/helper exit.
+        g_pinned_session_map = hMap;
+        HookLog("Early SharedMem captured & pinned: PlayerName=" + snap.username +
+                ", SteamID=" + std::to_string(snap.steam_id) +
+                ", Target=" + snap.server_host + ":" + std::to_string(snap.server_port) +
+                ", Ticket=" + (snap.session_ticket.empty() ? "NONE" : "RUST_SIGNED_TICKET"));
+    } else {
+        CloseHandle(hMap);
+        HookLog("Early SharedMem capture: invalid magic or MapViewOfFile failed");
+    }
+}
+
 void DirectXHook::uninstall() {
     // Stop the injector thread first: it must not install the hook while the teardown is
     // running. This is the FULL teardown and it joins threads - it therefore must never be
     // called from DllMain (the loader lock would be held while joining).
     TruckRoad::ClientJoinInjectorThread();
+    ReleasePinnedSessionHandle();
 
     NativeActorRuntime::get().shutdown();
     VoiceEngine::get().shutdown();

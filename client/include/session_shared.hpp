@@ -18,6 +18,7 @@ struct TruckRoadSharedSession {
 #pragma pack(pop)
 
 constexpr const wchar_t* TRMP_SHARED_MEM_NAME = L"Local\\TruckRoadMP_Session_SharedMem";
+constexpr const wchar_t* TRMP_LAUNCH_CONFIG_MEM_NAME = L"Local\\TruckRoadMP_LaunchConfig";
 constexpr uint32_t TRMP_MAGIC = 0x54524D50;
 
 // Shared session flags bitmask (backward-compatible with existing 246-byte layout)
@@ -28,6 +29,9 @@ constexpr uint32_t TRMP_FLAG_RUST_VERIFIED     = 1u << 2; // 0x04
 // the launcher refreshes a fresh single-use Ed25519 ticket immediately (~2s) instead
 // of waiting for the periodic 45-60s timer. Cleared by launcher upon writing a new ticket.
 constexpr uint32_t TRMP_FLAG_REFRESH_REQUESTED = 1u << 3; // 0x08
+// Set by truckroad.dll as soon as it captures & pins the shared memory session on DLL
+// startup so gamehelper.exe knows the ticket was safely handed off before exiting.
+constexpr uint32_t TRMP_FLAG_CLIENT_READ       = 1u << 4; // 0x10
 
 static_assert(sizeof(TruckRoadSharedSession) == 246, "TruckRoadSharedSession wire/SHM layout must remain 246 bytes");
 

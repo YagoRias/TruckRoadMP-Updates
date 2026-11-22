@@ -32,11 +32,20 @@ use tao::platform::windows::WindowExtWindows;
 
 use crate::types::*;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// When "close launcher on launch" is enabled, we hide the window instead of exiting
+/// immediately so the launcher keeps `Local\TruckRoadMP_Session_SharedMem` alive and
+/// refreshes single-use Ed25519 tickets in the background while the game runs. Once
+/// the game exits (`state == "idle"`), the launcher closes automatically.
+static EXIT_WHEN_GAME_ENDS: AtomicBool = AtomicBool::new(false);
+
 pub enum UserEvent {
     Eval(String),
     WindowDrag,
     WindowMinimize,
     WindowMaximize,
+    WindowHideForGame,
     WindowClose,
 }
 
@@ -238,6 +247,10 @@ fn main() {
             }
             Event::UserEvent(UserEvent::WindowMaximize) => {
                 window.set_maximized(!window.is_maximized());
+            }
+            Event::UserEvent(UserEvent::WindowHideForGame) => {
+                EXIT_WHEN_GAME_ENDS.store(true, Ordering::SeqCst);
+                window.set_visible(false);
             }
             Event::UserEvent(UserEvent::WindowClose) => {
                 *control_flow = ControlFlow::Exit;
@@ -556,8 +569,17 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let _ = proxy.send_event(UserEvent::WindowMaximize);
             if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
         }
+        "window-hide-for-game" => {
+            let _ = proxy.send_event(UserEvent::WindowHideForGame);
+            if id > 0 { resolve_ipc(&proxy, id, serde_json::json!(null)); }
+        }
         "window-close" => {
-            let _ = proxy.send_event(UserEvent::WindowClose);
+            let auto_on_launch = env.args.get("autoOnLaunch").and_then(|v| v.as_bool()).unwrap_or(false);
+            if auto_on_launch && game::IS_GAME_RUNNING.load(Ordering::SeqCst) {
+                let _ = proxy.send_event(UserEvent::WindowHideForGame);
+            } else {
+                let _ = proxy.send_event(UserEvent::WindowClose);
+            }
         }
         "open-external" => {
             if let Some(url) = env.args.get("url").and_then(|v| v.as_str()) {
@@ -1312,8 +1334,13 @@ fn handle_ipc_message(raw_json: &str, proxy: EventLoopProxy<UserEvent>, root_dir
             let proxy_event = proxy.clone();
 
             let emit = move |event: &str, data: serde_json::Value| {
+                let is_game_idle = event == "game-status-update"
+                    && data.get("state").and_then(|v| v.as_str()) == Some("idle");
                 let s = format!("window.__trmp_ipc_emit('{}', {});", event, data);
                 let _ = proxy_event.send_event(UserEvent::Eval(s));
+                if is_game_idle && EXIT_WHEN_GAME_ENDS.swap(false, Ordering::SeqCst) {
+                    let _ = proxy_event.send_event(UserEvent::WindowClose);
+                }
             };
 
             // The stand-ins are installed BEFORE the game starts: a player who
@@ -1456,7 +1483,8 @@ fn get_preload_script() -> &'static str {
         window.api = {
             minimizeWindow: () => invoke('window-minimize'),
             maximizeWindow: () => invoke('window-maximize'),
-            closeWindow: () => invoke('window-close'),
+            hideForGame: () => invoke('window-hide-for-game'),
+            closeWindow: (opts) => invoke('window-close', opts || {}),
 
             launchGame: (gameType) => invoke('launch-game', { gameType }),
             checkGameStatus: () => invoke('check-game-status'),

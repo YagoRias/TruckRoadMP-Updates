@@ -501,7 +501,28 @@ const TRMP_OFF_FLAGS: usize = 242;
 /// receives InvalidTicket, signalling the launcher to mint a fresh single-use
 /// ticket right away (~2 s) instead of waiting for the periodic timer.
 const TRMP_FLAG_REFRESH_REQUESTED: u32 = 1 << 3;
+/// Client sets this bit as soon as `truckroad.dll` opens & pins the shared
+/// session mapping inside `MainThread` (before DX11 `Present`).
+const TRMP_FLAG_CLIENT_READ: u32 = 1 << 4;
 const TRMP_FLAGS_READY: u32 = 5; // active (1) | rust_verified (4)
+
+/// Appends a timestamped diagnostic line to `%APPDATA%\truckroad-launcher\launcher.log`.
+/// SECURITY: Callers MUST NEVER pass raw bearer tickets or auth secrets here.
+fn append_launcher_log(msg: &str) {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let dir = PathBuf::from(&appdata).join("truckroad-launcher");
+        let _ = fs::create_dir_all(&dir);
+        let log_path = dir.join("launcher.log");
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(log_path) {
+            use std::io::Write;
+            let _ = writeln!(f, "[{}] {}", ts, msg);
+        }
+    }
+}
 
 #[cfg(windows)]
 fn is_ticket_refresh_requested() -> bool {
@@ -566,29 +587,37 @@ fn write_field(dst: &mut [u8], src: &str) {
     dst[n] = 0;
 }
 
-/// Publishes the session (including the ticket) into the shared-memory mapping that the
-/// game DLL reads (`Local\TruckRoadMP_Session_SharedMem`).
-///
-/// WHY: On Windows the full command line of every running process is readable by any
-/// other process (`Get-CimInstance Win32_Process`, `tasklist`) and the environment block
-/// of a child process is readable via `NtQueryInformationProcess`. The session ticket is
-/// a bearer credential, so it must not travel through either of those channels. The
-/// shared-memory mapping is the channel the game DLL already uses, so the ticket never
-/// has to be exposed to the process list.
-///
-/// The mapping handle is kept open for the lifetime of the launcher: the DLL reads the
-/// ticket a couple of seconds after the injection, so closing the handle right away
-/// could destroy the mapping before the game ever saw it.
-#[cfg(windows)]
-fn publish_session_shared_mem(
+/// Serializes session data into the exact 246-byte packed layout expected by
+/// `gamehelper.exe` and `truckroad.dll` (`TruckRoadSharedSession`).
+fn build_shared_session_bytes(
     ticket: &str,
     steam_id: &str,
     username: &str,
     server_host: &str,
     server_port: u16,
+) -> [u8; TRMP_SHARED_MEM_SIZE] {
+    let mut buf = [0u8; TRMP_SHARED_MEM_SIZE];
+    buf[0..4].copy_from_slice(&TRMP_MAGIC.to_le_bytes());
+    buf[4..8].copy_from_slice(&2u32.to_le_bytes()); // version
+    let sid: u64 = steam_id.trim().parse().unwrap_or(0);
+    buf[8..16].copy_from_slice(&sid.to_le_bytes());
+    write_field(&mut buf[TRMP_OFF_USERNAME..TRMP_OFF_TICKET], username);
+    write_field(&mut buf[TRMP_OFF_TICKET..TRMP_OFF_SERVER_HOST], ticket);
+    write_field(&mut buf[TRMP_OFF_SERVER_HOST..TRMP_OFF_SERVER_PORT], server_host);
+    buf[TRMP_OFF_SERVER_PORT..TRMP_OFF_FLAGS].copy_from_slice(&server_port.to_le_bytes());
+    // active | rust_verified (clears refresh-requested & stale client-read bits)
+    buf[TRMP_OFF_FLAGS..TRMP_SHARED_MEM_SIZE].copy_from_slice(&TRMP_FLAGS_READY.to_le_bytes());
+    buf
+}
+
+#[cfg(windows)]
+fn write_named_shared_mem(
+    handle_slot: &std::sync::atomic::AtomicIsize,
+    map_name: &str,
+    buf: &[u8; TRMP_SHARED_MEM_SIZE],
 ) -> bool {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::Ordering;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -614,27 +643,13 @@ fn publish_session_shared_mem(
     const PAGE_READWRITE: u32 = 0x04;
     const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
 
-    // Handle of the mapping - deliberately never closed, see the doc comment above.
-    static SHARED_MEM_HANDLE: AtomicIsize = AtomicIsize::new(0);
-
-    let name: Vec<u16> = "Local\\TruckRoadMP_Session_SharedMem"
+    let name: Vec<u16> = map_name
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
 
-    let mut buf = [0u8; TRMP_SHARED_MEM_SIZE];
-    buf[0..4].copy_from_slice(&TRMP_MAGIC.to_le_bytes());
-    buf[4..8].copy_from_slice(&2u32.to_le_bytes()); // version
-    let sid: u64 = steam_id.trim().parse().unwrap_or(0);
-    buf[8..16].copy_from_slice(&sid.to_le_bytes());
-    write_field(&mut buf[TRMP_OFF_USERNAME..TRMP_OFF_TICKET], username);
-    write_field(&mut buf[TRMP_OFF_TICKET..TRMP_OFF_SERVER_HOST], ticket);
-    write_field(&mut buf[TRMP_OFF_SERVER_HOST..TRMP_OFF_SERVER_PORT], server_host);
-    buf[TRMP_OFF_SERVER_PORT..TRMP_OFF_FLAGS].copy_from_slice(&server_port.to_le_bytes());
-    buf[TRMP_OFF_FLAGS..TRMP_SHARED_MEM_SIZE].copy_from_slice(&TRMP_FLAGS_READY.to_le_bytes()); // active | verified (clears refresh request)
-
     unsafe {
-        let existing = SHARED_MEM_HANDLE.load(Ordering::SeqCst);
+        let existing = handle_slot.load(Ordering::SeqCst);
         let hmap = if existing != 0 {
             existing as *mut c_void
         } else {
@@ -647,28 +662,80 @@ fn publish_session_shared_mem(
                 name.as_ptr(),
             );
             if h.is_null() {
-                eprintln!(
-                    "[SECURITY] Paylaşılan bellek oluşturulamadı (ticket aktarılamadı): {}",
-                    std::io::Error::last_os_error()
+                let err = std::io::Error::last_os_error();
+                let msg = format!(
+                    "[SECURITY] Paylaşılan bellek oluşturulamadı ({}): {}",
+                    map_name, err
                 );
+                eprintln!("{}", msg);
+                append_launcher_log(&msg);
                 return false;
             }
-            SHARED_MEM_HANDLE.store(h as isize, Ordering::SeqCst);
+            handle_slot.store(h as isize, Ordering::SeqCst);
             h
         };
 
         let view = MapViewOfFile(hmap, FILE_MAP_ALL_ACCESS, 0, 0, TRMP_SHARED_MEM_SIZE);
         if view.is_null() {
-            eprintln!(
-                "[SECURITY] Paylaşılan belleğe eşlenemedi (ticket aktarılamadı): {}",
-                std::io::Error::last_os_error()
+            let err = std::io::Error::last_os_error();
+            let msg = format!(
+                "[SECURITY] Paylaşılan belleğe eşlenemedi ({}): {}",
+                map_name, err
             );
+            eprintln!("{}", msg);
+            append_launcher_log(&msg);
             return false;
         }
         std::ptr::copy_nonoverlapping(buf.as_ptr(), view as *mut u8, TRMP_SHARED_MEM_SIZE);
         UnmapViewOfFile(view);
         true
     }
+}
+
+/// Publishes the session (including the ticket) into both shared-memory mappings
+/// that `gamehelper.exe` and `truckroad.dll` read (`Local\TruckRoadMP_Session_SharedMem`
+/// and backup `Local\TruckRoadMP_LaunchConfig`).
+///
+/// WHY: On Windows the full command line of every running process is readable by any
+/// other process (`Get-CimInstance Win32_Process`, `tasklist`) and the environment block
+/// of a child process is readable via `NtQueryInformationProcess`. The session ticket is
+/// a bearer credential, so it must not travel through either of those channels. The
+/// shared-memory mapping is the channel the game DLL already uses, so the ticket never
+/// has to be exposed to the process list.
+///
+/// The mapping handles are kept open for the lifetime of the launcher so Windows never
+/// destroys the section before `truckroad.dll` opens & pins it inside the game process.
+#[cfg(windows)]
+fn publish_session_shared_mem(
+    ticket: &str,
+    steam_id: &str,
+    username: &str,
+    server_host: &str,
+    server_port: u16,
+) -> bool {
+    use std::sync::atomic::AtomicIsize;
+
+    // Handles of both mappings - deliberately never closed for launcher lifetime.
+    static SHARED_MEM_HANDLE: AtomicIsize = AtomicIsize::new(0);
+    static LAUNCH_CFG_HANDLE: AtomicIsize = AtomicIsize::new(0);
+
+    if ticket.trim().is_empty() {
+        append_launcher_log("[SECURITY] Boş oturum bileti paylaşılan belleğe yazılamaz.");
+        return false;
+    }
+
+    let buf = build_shared_session_bytes(ticket, steam_id, username, server_host, server_port);
+    let primary_ok = write_named_shared_mem(
+        &SHARED_MEM_HANDLE,
+        "Local\\TruckRoadMP_Session_SharedMem",
+        &buf,
+    );
+    let backup_ok = write_named_shared_mem(
+        &LAUNCH_CFG_HANDLE,
+        "Local\\TruckRoadMP_LaunchConfig",
+        &buf,
+    );
+    primary_ok || backup_ok
 }
 
 /// Non-Windows fallback: the ticket cannot be published without a shared mapping.
@@ -684,6 +751,35 @@ fn publish_session_shared_mem(
     false
 }
 
+/// Formats the user-facing error response & log entry when a launch ticket cannot be obtained.
+fn build_ticket_failure_response(
+    username: &str,
+    server_host: &str,
+    server_port: u16,
+    reason: &str,
+) -> serde_json::Value {
+    let log_msg = format!(
+        "[SECURITY] Sunucu imzalı session ticket alınamadı (kullanıcı: {}, sunucu: {}:{}, sebep: {}).",
+        username, server_host, server_port, reason
+    );
+    eprintln!("{}", log_msg);
+    append_launcher_log(&log_msg);
+    let user_msg = match reason {
+        "EMPTY_TICKET" => "Sunucu boş oturum bileti döndürdü. Oyun kimlik doğrulaması olmadan başlatılamaz.",
+        "INVALID_PROOF" => "Hesap kimlik doğrulama sırrı (auth_secret) sunucuyla uyuşmuyor (INVALID_PROOF). Sunucudaki accounts.json ile yerel kasa eşitlenmelidir.",
+        "UNKNOWN_ACCOUNT" => "Hesap sunucu veritabanında kayıtlı değil (UNKNOWN_ACCOUNT).",
+        "NO_AUTH_SECRET" => "Sunucudaki hesap kaydında auth_secret eksik (NO_AUTH_SECRET).",
+        "REQUEST_EXPIRED" | "REQUEST_FROM_FUTURE" => "Bilgisayarınızın saat ayarı sunucuyla uyuşmuyor. Lütfen Windows saatini otomatik eşitleyin.",
+        _ => "Sunucudan güvenli oturum bileti alınamadı. İnternet bağlantınızı ve sunucu durumunu kontrol edip tekrar deneyin.",
+    };
+    serde_json::json!({
+        "success": false,
+        "code": if reason == "INVALID_PROOF" { "INVALID_PROOF" } else { "TICKET_UNAVAILABLE" },
+        "reason": reason,
+        "error": user_msg
+    })
+}
+
 pub fn launch_game<F>(
     game_type: &str,
     root_dir: &Path,
@@ -693,6 +789,28 @@ pub fn launch_game<F>(
 ) -> serde_json::Value
 where
     F: Fn(&str, serde_json::Value) + Send + Sync + 'static,
+{
+    launch_game_with_ticket_fetcher(
+        game_type,
+        root_dir,
+        user,
+        config,
+        emit_event,
+        create_launch_ticket_detailed,
+    )
+}
+
+fn launch_game_with_ticket_fetcher<F, T>(
+    game_type: &str,
+    root_dir: &Path,
+    user: &UserObject,
+    config: &AppConfig,
+    emit_event: F,
+    fetch_ticket: T,
+) -> serde_json::Value
+where
+    F: Fn(&str, serde_json::Value) + Send + Sync + 'static,
+    T: Fn(&UserObject, &str, u16) -> Result<String, String>,
 {
     let proc_name = if game_type == "ats" { "amtrucks.exe" } else { "eurotrucks2.exe" };
     let app_id = if game_type == "ats" { "270880" } else { "227300" };
@@ -739,6 +857,28 @@ where
         }
     };
 
+    // GÜVENLİK: Sunucu imzalı ticket alınamadıysa veya boş döndüyse oyun
+    // KİMLİĞİ DOĞRULANMADAN başlatılmaz (hiçbir yan etki oluşmadan önce iptal edilir).
+    let launch_ticket = match fetch_ticket(user, &config.server_host, config.server_port) {
+        Ok(ticket) if !ticket.trim().is_empty() => ticket,
+        Ok(_) => {
+            return build_ticket_failure_response(
+                &user.username,
+                &config.server_host,
+                config.server_port,
+                "EMPTY_TICKET",
+            );
+        }
+        Err(reason) => {
+            return build_ticket_failure_response(
+                &user.username,
+                &config.server_host,
+                config.server_port,
+                &reason,
+            );
+        }
+    };
+
     // Deploy scs-telemetry.dll
     ensure_telemetry_installed(&target_exe, root_dir);
 
@@ -762,32 +902,6 @@ where
         let appid_file = bin_dir.join("steam_appid.txt");
         let _ = fs::write(appid_file, app_id);
     }
-
-    let launch_ticket = match create_launch_ticket_detailed(user, &config.server_host, config.server_port) {
-        Ok(ticket) => ticket,
-        Err(reason) => {
-            // GÜVENLİK: Sunucu imzalı ticket alınamadıysa oyun KİMLİĞİ DOĞRULANMADAN
-            // başlatılmaz. Gerçek sunucu hata kodu (örn. INVALID_PROOF / UNKNOWN_ACCOUNT)
-            // kullanıcıya açıkça raporlanır.
-            eprintln!(
-                "[SECURITY] Sunucu imzalı session ticket alınamadı (kullanıcı: {}, sebep: {}).",
-                user.username, reason
-            );
-            let user_msg = match reason.as_str() {
-                "INVALID_PROOF" => "Hesap kimlik doğrulama sırrı (auth_secret) sunucuyla uyuşmuyor (INVALID_PROOF). Sunucudaki accounts.json ile yerel kasa eşitlenmelidir.",
-                "UNKNOWN_ACCOUNT" => "Hesap sunucu veritabanında kayıtlı değil (UNKNOWN_ACCOUNT).",
-                "NO_AUTH_SECRET" => "Sunucudaki hesap kaydında auth_secret eksik (NO_AUTH_SECRET).",
-                "REQUEST_EXPIRED" | "REQUEST_FROM_FUTURE" => "Bilgisayarınızın saat ayarı sunucuyla uyuşmuyor. Lütfen Windows saatini otomatik eşitleyin.",
-                _ => "Sunucudan güvenli oturum bileti alınamadı. İnternet bağlantınızı ve sunucu durumunu kontrol edip tekrar deneyin.",
-            };
-            return serde_json::json!({
-                "success": false,
-                "code": if reason == "INVALID_PROOF" { "INVALID_PROOF" } else { "TICKET_UNAVAILABLE" },
-                "reason": reason,
-                "error": user_msg
-            });
-        }
-    };
     let steam_id = user.steam_id64.as_ref()
         .or(user.steam_id.as_ref())
         .cloned()
@@ -849,10 +963,22 @@ where
         config.server_port,
     );
     if !session_published {
-        eprintln!(
-            "[SECURITY] Oturum bilgisi paylaşılan belleğe yazılamadı - oyun kimlik doğrulamasız başlayacak."
+        let log_msg = format!(
+            "[SECURITY] Oturum bileti paylaşılan belleğe yazılamadı (kullanıcı: {}, sunucu: {}:{}). Başlatma iptal edildi.",
+            driver_name, config.server_host, config.server_port
         );
+        eprintln!("{}", log_msg);
+        append_launcher_log(&log_msg);
+        return serde_json::json!({
+            "success": false,
+            "code": "SHARED_MEM_FAILED",
+            "error": "Oturum bileti paylaşılan belleğe yazılamadı. Lütfen TruckRoadLauncher'ı yeniden başlatıp tekrar deneyin."
+        });
     }
+    append_launcher_log(&format!(
+        "[AUTH] İmzalı oturum bileti paylaşılan belleğe yazıldı (steam_id={}, sunucu={}:{}).",
+        steam_id, config.server_host, config.server_port
+    ));
 
     // Apply the server-authoritative environment (time/weather/traffic) to the game profile.
     // If the server does not answer, the game still launches normally.
@@ -968,10 +1094,12 @@ where
                         }
                         Ok(_) => {}
                         Err(reason) => {
-                            eprintln!(
-                                "[SECURITY] Arka plan ticket yenilemesi başarısız (sebep: {}).",
-                                reason
+                            let log_msg = format!(
+                                "[SECURITY] Arka plan ticket yenilemesi başarısız (sunucu: {}:{}, sebep: {}).",
+                                refresh_host, refresh_port, reason
                             );
+                            eprintln!("{}", log_msg);
+                            append_launcher_log(&log_msg);
                         }
                     }
                 }
@@ -1382,6 +1510,214 @@ uset g_traffic \"0.0\"\n"
         assert_eq!(TRMP_SHARED_MEM_SIZE, 246);
         assert_eq!(TRMP_OFF_FLAGS, 242);
         assert_eq!(TRMP_FLAG_REFRESH_REQUESTED, 0x08);
+        assert_eq!(TRMP_FLAG_CLIENT_READ, 0x10);
         assert_eq!(TRMP_FLAGS_READY & TRMP_FLAG_REFRESH_REQUESTED, 0);
+        assert_eq!(TRMP_FLAGS_READY & TRMP_FLAG_CLIENT_READ, 0);
+    }
+
+    /// E2E regression: Launcher requests a signed ticket over UDP (`0x13 TicketRequest`),
+    /// serializes it into the exact 246-byte `TruckRoadSharedSession` mapping, and a
+    /// reader (`gamehelper` / `truckroad.dll`) reads back every field intact.
+    #[cfg(windows)]
+    #[test]
+    fn test_e2e_ticket_request_to_shared_mem_246_bytes() {
+        use std::ffi::c_void;
+        use std::net::UdpSocket;
+        use std::sync::atomic::{AtomicIsize, Ordering};
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenFileMappingW(dw_desired_access: u32, b_inherit_handle: i32, lp_name: *const u16) -> *mut c_void;
+            fn MapViewOfFile(
+                h_file: *mut c_void,
+                dw_access: u32,
+                dw_file_offset_high: u32,
+                dw_file_offset_low: u32,
+                dw_bytes_to_map: usize,
+            ) -> *mut c_void;
+            fn UnmapViewOfFile(base_address: *const c_void) -> i32;
+            fn CloseHandle(h_object: *mut c_void) -> i32;
+        }
+        const FILE_MAP_READ: u32 = 0x0004;
+
+        let server_sock = UdpSocket::bind("127.0.0.1:0").expect("bind mock ticket server");
+        let port = server_sock.local_addr().unwrap().port();
+        server_sock
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+
+        let server_keys = crypto::TicketKeyPair::generate();
+        let secret_bytes = [0x42u8; 32];
+        let expected_sid = 76561198888313060u64;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let nonce = crypto::random_nonce();
+        let proof = crypto::identity_proof(&secret_bytes, expected_sid, "YAGOME", &nonce, now);
+        let req_str = crypto::create_ticket_request(expected_sid, "YAGOME", now, &nonce, &proof);
+
+        let server_handle = thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            let (n, src) = server_sock.recv_from(&mut buf).expect("recv TicketRequest");
+            assert!(n > 5, "packet must include TRMP header + type + payload");
+            assert_eq!(&buf[0..4], &0x504D5254u32.to_le_bytes());
+            assert_eq!(buf[4], 0x13u8);
+            let body = std::str::from_utf8(&buf[5..n]).expect("utf8 ticket request");
+            let (sid, ts, r_nonce, r_proof, uname) =
+                crypto::parse_ticket_request(body).expect("valid TicketRequest payload");
+            assert_eq!(sid, expected_sid);
+            assert_eq!(uname, "yagome");
+
+            let expected_proof =
+                crypto::identity_proof(&secret_bytes, sid, &uname, &r_nonce, ts);
+            assert!(crypto::constant_time_eq_hex(
+                expected_proof.as_bytes(),
+                r_proof.as_bytes()
+            ));
+
+            let ticket = crypto::create_ticket(&server_keys.signing, sid, &uname, ts, &r_nonce);
+            let reply = format!(r#"{{"success":true,"ticket":"{}"}}"#, ticket);
+            server_sock.send_to(reply.as_bytes(), src).unwrap();
+            (ticket, server_keys.verifying)
+        });
+
+        let ticket = request_server_signed_ticket_detailed(&req_str, "127.0.0.1", port)
+            .expect("launcher must obtain signed ticket from mock server");
+        let (server_ticket, verifying_key) = server_handle.join().unwrap();
+        assert_eq!(ticket, server_ticket);
+        assert!(crypto::verify_ticket(&verifying_key, &ticket, expected_sid, "YAGOME", 300).is_ok());
+
+        // Publish into a unique test shared-memory mapping and verify byte-exact 246B layout.
+        let map_name = format!(
+            "Local\\TruckRoadMP_TestSession_{}",
+            std::process::id()
+        );
+        let slot = AtomicIsize::new(0);
+        let bytes = build_shared_session_bytes(
+            &ticket,
+            &expected_sid.to_string(),
+            "[TRMP] YAGOME",
+            "127.0.0.1",
+            port,
+        );
+        assert!(write_named_shared_mem(&slot, &map_name, &bytes));
+
+        let wname: Vec<u16> = map_name.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let hread = OpenFileMappingW(FILE_MAP_READ, 0, wname.as_ptr());
+            assert!(!hread.is_null(), "reader must open launcher shared memory");
+            let view = MapViewOfFile(hread, FILE_MAP_READ, 0, 0, TRMP_SHARED_MEM_SIZE);
+            assert!(!view.is_null());
+            let raw = std::slice::from_raw_parts(view as *const u8, TRMP_SHARED_MEM_SIZE);
+
+            assert_eq!(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]), TRMP_MAGIC);
+            assert_eq!(u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]), 2);
+            assert_eq!(
+                u64::from_le_bytes(raw[8..16].try_into().unwrap()),
+                expected_sid
+            );
+            let read_cstr = |slice: &[u8]| -> String {
+                let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+                String::from_utf8_lossy(&slice[..end]).to_string()
+            };
+            assert_eq!(read_cstr(&raw[TRMP_OFF_USERNAME..TRMP_OFF_TICKET]), "[TRMP] YAGOME");
+            assert_eq!(read_cstr(&raw[TRMP_OFF_TICKET..TRMP_OFF_SERVER_HOST]), ticket);
+            assert_eq!(read_cstr(&raw[TRMP_OFF_SERVER_HOST..TRMP_OFF_SERVER_PORT]), "127.0.0.1");
+            assert_eq!(
+                u16::from_le_bytes([raw[TRMP_OFF_SERVER_PORT], raw[TRMP_OFF_SERVER_PORT + 1]]),
+                port
+            );
+            assert_eq!(
+                u32::from_le_bytes(raw[TRMP_OFF_FLAGS..TRMP_SHARED_MEM_SIZE].try_into().unwrap()),
+                TRMP_FLAGS_READY
+            );
+
+            UnmapViewOfFile(view);
+            CloseHandle(hread);
+            let hwrite = slot.load(Ordering::SeqCst) as *mut c_void;
+            if !hwrite.is_null() {
+                CloseHandle(hwrite);
+            }
+        }
+    }
+
+    /// Regression: `launch_game` MUST refuse to launch when no signed ticket can be obtained
+    /// (instead of silently starting the game with an empty ticket).
+    #[test]
+    fn test_launch_game_aborts_when_ticket_unavailable() {
+        let dir = std::env::temp_dir().join(format!("trmp_launch_abort_{}", std::process::id()));
+        let exe_dir = dir.join("bin").join("win_x64");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::write(exe_dir.join("eurotrucks2.exe"), b"stub").unwrap();
+
+        // Bind then drop a local UDP socket so we have a port that refuses/ignores TicketRequest
+        let dead_port = {
+            let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            s.local_addr().unwrap().port()
+        };
+
+        let user = UserObject {
+            id: 1,
+            username: "TEST_ABORT_USER".to_string(),
+            display_name: "TEST_ABORT_USER".to_string(),
+            email: "test@truckroad.local".to_string(),
+            role: "Driver".to_string(),
+            level: 1,
+            vtc: String::new(),
+            country: "TR".to_string(),
+            steam_id: Some("76561198888313060".to_string()),
+            steam_id64: Some("76561198888313060".to_string()),
+            verified_steam: false,
+            ets2_verified: false,
+            ets2_playtime_hours: 0.0,
+            auth_provider: "local".to_string(),
+            registered_date: "2026-01-01".to_string(),
+        };
+        let mut cfg = AppConfig::default();
+        cfg.ets2_path = dir.to_string_lossy().to_string();
+        cfg.server_host = "127.0.0.1".to_string();
+        cfg.server_port = dead_port;
+
+        // 1. Server rejection -> aborts with TICKET_UNAVAILABLE (no vault or game side effects)
+        let res = launch_game_with_ticket_fetcher(
+            "ets2",
+            &dir,
+            &user,
+            &cfg,
+            |_ev, _val| {},
+            |_u, _h, _p| Err("UNKNOWN_ACCOUNT".to_string()),
+        );
+        assert_eq!(res.get("success").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            res.get("code").and_then(|v| v.as_str()),
+            Some("TICKET_UNAVAILABLE")
+        );
+        assert_eq!(
+            res.get("reason").and_then(|v| v.as_str()),
+            Some("UNKNOWN_ACCOUNT")
+        );
+        assert!(
+            res.get("error").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false),
+            "clear user-facing error message must be returned"
+        );
+
+        // 2. Empty ticket string -> MUST also abort instead of silently launching unauthenticated
+        let res_empty = launch_game_with_ticket_fetcher(
+            "ets2",
+            &dir,
+            &user,
+            &cfg,
+            |_ev, _val| {},
+            |_u, _h, _p| Ok("   ".to_string()),
+        );
+        assert_eq!(res_empty.get("success").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            res_empty.get("reason").and_then(|v| v.as_str()),
+            Some("EMPTY_TICKET")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

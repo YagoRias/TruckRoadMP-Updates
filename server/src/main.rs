@@ -196,6 +196,32 @@ enum SessionAuth {
 /// * `require_token == false` → paket kabul edilir (geriye dönük uyum).
 /// * `require_token == true` → muafiyet penceresi içindeyse kabul edilir,
 ///   sonrasında **reddedilir** (adres taklidi saldırısı burada durur).
+/// Oturumu olmayan bir UDP kaynağından gelen paketin `authorise_session` filtresinden
+/// muaf tutulup tutulamayacağını belirler (`TRMP_REQUIRE_SESSION_TOKEN=1` aktifken).
+///
+/// Yalnızca kimlik doğrulama ve durum sorgusu paketleri muaf tutulur:
+/// * `HandshakeRequest` (`0x01`) — oturum açma
+/// * `TicketRequest` (`0x13`) — Ed25519 oturum bileti talebi
+/// * `WorldStateQuery` (`0x0F`) — başlatıcı öncesi saat/hava sorgusu
+/// * `Ping` (`0x03`, tam 17 bayt) — YALNIZCA aktif oturumu olmayan kaynaklar için
+///   (launcher sunucu tarayıcısı ping/durum kontrolü; aktif oturumu olan adreslerde
+///   `Ping` yine `authorise_session` + token doğrulamasından geçer).
+///
+/// Diğer tüm paket türleri (`PlayerSync`, `ChatMessage`, `AdminCommand`, `VoiceData`,
+/// `VehicleDefinition`, bozuk/fazla boyutlu paketler) `NO_SESSION` ile reddedilir.
+fn allow_unauthenticated_packet(data: &[u8], has_active_session: bool) -> bool {
+    if data.len() < 5 || &data[0..4] != &MAGIC_HEADER.to_le_bytes() {
+        return false;
+    }
+    match data[4] {
+        x if x == PacketType::HandshakeRequest as u8 => true,
+        PACKET_TYPE_TICKET_REQUEST => true,
+        x if x == PacketType::WorldStateQuery as u8 => true,
+        x if x == PacketType::Ping as u8 => !has_active_session && data.len() == PingPongPacket::SIZE,
+        _ => false,
+    }
+}
+
 fn authorise_session(
     src_addr: &SocketAddr,
     data: &[u8],
@@ -431,15 +457,14 @@ fn main() -> io::Result<()> {
         while let Ok((amt, src_addr)) = socket.recv_from(&mut buf) {
             let data = &buf[..amt];
             let is_handshake = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == (PacketType::HandshakeRequest as u8);
-            // Ticket isteği ve dünya durumu sorgusu oturum gerektirmez
-            // (istemci henüz bağlanmamış olabilir).
-            let is_ticket_request = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == PACKET_TYPE_TICKET_REQUEST;
-            let is_world_query = amt >= 5 && &data[0..4] == &MAGIC_HEADER.to_le_bytes() && data[4] == (PacketType::WorldStateQuery as u8);
+            let has_active_session = sessions.get_id_by_addr(&src_addr).is_some();
             let now = Instant::now();
 
             // OTURUM YETKİSİ (DEFECT 1): paket yalnızca kaynak adresine göre
             // değil, sunucunun verdiği oturum tokenına da bağlıdır.
-            let session_id = if is_handshake || is_ticket_request || is_world_query {
+            // Yalnızca auth/durum paketleri (HandshakeRequest, TicketRequest,
+            // WorldStateQuery ve oturumsuz 17B Ping) oturum tokenı olmadan geçer.
+            let session_id = if allow_unauthenticated_packet(data, has_active_session) {
                 None
             } else {
                 match authorise_session(&src_addr, data, &mut sessions, &token_policy, now) {
@@ -470,9 +495,10 @@ fn main() -> io::Result<()> {
                                 }
                             }
                         }
+                        let pkt_byte = if amt >= 5 { data[4] } else { 0xFF };
                         println!(
-                            "[SECURITY] Packet rejected from {} ({}).",
-                            src_addr, reason
+                            "[SECURITY] Packet rejected from {} ({}, pkt=0x{:02X}, len={}).",
+                            src_addr, reason, pkt_byte, amt
                         );
                         continue;
                     }
@@ -2971,5 +2997,244 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    #[test]
+    fn unauthenticated_filter_exempts_only_auth_status_and_stateless_ping() {
+        let mut ping_17 = [0u8; PingPongPacket::SIZE];
+        ping_17[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+        ping_17[4] = PacketType::Ping as u8;
+
+        // Stateless launcher status ping (no active session, exact 17 B) -> allowed
+        assert!(allow_unauthenticated_packet(&ping_17, false));
+        // Active session ping -> MUST go through authorise_session (NOT bypassed)
+        assert!(!allow_unauthenticated_packet(&ping_17, true));
+        // Oversized or truncated ping -> rejected
+        let mut ping_oversized = vec![0u8; PingPongPacket::SIZE + 21];
+        ping_oversized[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+        ping_oversized[4] = PacketType::Ping as u8;
+        assert!(!allow_unauthenticated_packet(&ping_oversized, false));
+        assert!(!allow_unauthenticated_packet(&ping_17[..10], false));
+
+        // HandshakeRequest, TicketRequest, WorldStateQuery -> always allowed pre-session
+        for ptype in [
+            PacketType::HandshakeRequest as u8,
+            PACKET_TYPE_TICKET_REQUEST,
+            PacketType::WorldStateQuery as u8,
+        ] {
+            let mut pkt = [0u8; 17];
+            pkt[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+            pkt[4] = ptype;
+            assert!(allow_unauthenticated_packet(&pkt, false), "0x{:02X} must be allowed", ptype);
+            assert!(allow_unauthenticated_packet(&pkt, true), "0x{:02X} must be allowed even with session", ptype);
+        }
+
+        // Gameplay / admin / chat / voice / definition packets -> NEVER allowed without session
+        for ptype in [
+            PacketType::PlayerSync as u8,
+            PacketType::ChatMessage as u8,
+            PacketType::VoiceData as u8,
+            PacketType::AdminCommand as u8,
+            PacketType::VehicleCustomization as u8,
+            PacketType::VehicleDefinition as u8,
+            PacketType::Disconnect as u8,
+            PacketType::Pong as u8,
+        ] {
+            let mut pkt = [0u8; 32];
+            pkt[0..4].copy_from_slice(&MAGIC_HEADER.to_le_bytes());
+            pkt[4] = ptype;
+            assert!(!allow_unauthenticated_packet(&pkt, false), "0x{:02X} must NOT bypass NO_SESSION", ptype);
+        }
+
+        // Wrong magic / empty -> rejected
+        assert!(!allow_unauthenticated_packet(b"BAD!\x03", false));
+        assert!(!allow_unauthenticated_packet(&[], false));
+    }
+
+    #[test]
+    fn e2e_strict_token_ping_ticket_request_and_handshake_flow() {
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let launcher_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let game_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        launcher_sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        game_sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+
+        let kp = truckroad_shared::crypto::TicketKeyPair::generate();
+        let mut sessions = SessionManager::new();
+        let cfg = ServerConfig::default();
+        let anticheat = anticheat::AntiCheatEngine::new(anticheat::AntiCheatConfig::default());
+        let zones = zones::ZoneRegistry::default();
+        let mut db = BanDatabase::new(std::env::temp_dir().join("trmp_e2e_bans.json"));
+        let mut accounts = AccountDatabase::new(std::env::temp_dir().join("trmp_e2e_accounts.json"));
+        let secret_hex = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+        let steam_id = 76561198888313060u64;
+        accounts.accounts.insert(
+            "yagome".to_string(),
+            db::AccountRecord {
+                steam_id,
+                username: "YAGOME".to_string(),
+                email: String::new(),
+                email_hash: String::new(),
+                registered_at: 1700000000,
+                last_seen_at: 1700000000,
+                auth_secret: secret_hex.to_string(),
+            },
+        );
+        let mut world = ServerWorld::new();
+        let mut regional_weather = regional_weather::RegionalWeatherManager::new(42);
+        let mut road_events = road_events::RoadEventManager::new();
+        let used_tickets: UsedTickets = std::sync::Mutex::new(std::collections::HashMap::new());
+        let policy = SessionTokenPolicy {
+            require_token: true,
+            grace_secs: 0, // strictest possible mode: zero grace!
+        };
+
+        // Step 1: Unauthenticated launcher Ping (17 B) from ephemeral port must NOT be rejected as NO_SESSION
+        let launcher_addr = launcher_sock.local_addr().unwrap();
+        let ping_pkt = PingPongPacket {
+            magic: MAGIC_HEADER,
+            packet_type: PacketType::Ping as u8,
+            sequence: 1,
+            timestamp_ms: 1_700_000_000_000,
+        };
+        let ping_bytes = ping_pkt.to_bytes();
+        assert!(allow_unauthenticated_packet(&ping_bytes, sessions.get_id_by_addr(&launcher_addr).is_some()));
+        handle_packet(
+            &ping_bytes,
+            launcher_addr,
+            &server_sock,
+            &mut sessions,
+            &cfg,
+            &anticheat,
+            &zones,
+            &mut db,
+            &mut accounts,
+            &mut world,
+            &mut regional_weather,
+            &mut road_events,
+            1000,
+            &kp.signing,
+            &kp.verifying,
+            &used_tickets,
+            None,
+        );
+        let mut rx = [0u8; 1024];
+        let (n, _) = launcher_sock.recv_from(&mut rx).expect("expected Pong reply");
+        let pong = PingPongPacket::from_bytes(&rx[..n], PacketType::Pong).expect("valid Pong");
+        let pong_ts = pong.timestamp_ms;
+        assert_eq!(pong_ts, 1_700_000_000_000);
+
+        // Step 2: Unauthenticated launcher TicketRequest (0x13) must succeed and return a valid Ed25519 ticket
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let nonce = truckroad_shared::crypto::random_nonce();
+        let secret = truckroad_shared::crypto::hex_decode(secret_hex).unwrap();
+        let proof = truckroad_shared::crypto::identity_proof(&secret, steam_id, "YAGOME", &nonce, now_unix);
+        let req_str = truckroad_shared::crypto::create_ticket_request(steam_id, "YAGOME", now_unix, &nonce, &proof);
+        let mut treq_pkt = Vec::with_capacity(5 + req_str.len());
+        treq_pkt.extend_from_slice(&MAGIC_HEADER.to_le_bytes());
+        treq_pkt.push(PACKET_TYPE_TICKET_REQUEST);
+        treq_pkt.extend_from_slice(req_str.as_bytes());
+        assert!(allow_unauthenticated_packet(&treq_pkt, sessions.get_id_by_addr(&launcher_addr).is_some()));
+        handle_packet(
+            &treq_pkt,
+            launcher_addr,
+            &server_sock,
+            &mut sessions,
+            &cfg,
+            &anticheat,
+            &zones,
+            &mut db,
+            &mut accounts,
+            &mut world,
+            &mut regional_weather,
+            &mut road_events,
+            1010,
+            &kp.signing,
+            &kp.verifying,
+            &used_tickets,
+            None,
+        );
+        let (n, _) = launcher_sock.recv_from(&mut rx).expect("expected TicketRequest JSON reply");
+        let reply = String::from_utf8_lossy(&rx[..n]).to_string();
+        let marker = "\"ticket\":\"";
+        let start = reply.find(marker).expect("ticket present in reply") + marker.len();
+        let end = reply[start..].find('"').unwrap() + start;
+        let ticket = reply[start..end].to_string();
+        assert!(ticket.starts_with("TRMP-V4-ED25519-"));
+
+        // Step 3: Game client sends HandshakeRequest carrying the signed ticket from a DIFFERENT UDP port
+        let game_addr = game_sock.local_addr().unwrap();
+        let hs = HandshakeRequest {
+            protocol_version: PROTOCOL_VERSION,
+            player_name: "[TRMP] YAGOME".to_string(),
+            steam_id,
+            session_ticket: ticket,
+        };
+        let hs_bytes = hs.serialize();
+        assert!(allow_unauthenticated_packet(&hs_bytes, sessions.get_id_by_addr(&game_addr).is_some()));
+        handle_packet(
+            &hs_bytes,
+            game_addr,
+            &server_sock,
+            &mut sessions,
+            &cfg,
+            &anticheat,
+            &zones,
+            &mut db,
+            &mut accounts,
+            &mut world,
+            &mut regional_weather,
+            &mut road_events,
+            1020,
+            &kp.signing,
+            &kp.verifying,
+            &used_tickets,
+            None,
+        );
+
+        // Drain HandshakeResponse + TRMS session token grant
+        let mut hs_ok = false;
+        let mut session_token: Option<[u8; SESSION_TOKEN_LEN]> = None;
+        for _ in 0..8 {
+            match game_sock.recv_from(&mut rx) {
+                Ok((len, _)) => {
+                    if len >= 61 && rx[4] == PacketType::HandshakeResponse as u8 {
+                        let resp = HandshakeResponse::deserialize(&rx[..len])
+                            .expect("valid HandshakeResponse");
+                        assert_eq!(resp.status, HandshakeStatus::Ok);
+                        hs_ok = true;
+                    } else if len == SESSION_TOKEN_GRANT_LEN
+                        && &rx[0..4] == &SESSION_TOKEN_MAGIC.to_le_bytes()
+                        && rx[4] == SESSION_TOKEN_VERSION
+                        && rx[5] == SESSION_TOKEN_KIND_GRANT
+                    {
+                        let mut tok = [0u8; SESSION_TOKEN_LEN];
+                        tok.copy_from_slice(&rx[10..26]);
+                        session_token = Some(tok);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        assert!(hs_ok, "HandshakeResponse(Ok) must be received");
+        let tok = session_token.expect("TRMS session token grant must be received");
+
+        // Step 4: Active session ping WITHOUT token is rejected (grace=0), WITH token echo is authorised!
+        assert!(!allow_unauthenticated_packet(&ping_bytes, true));
+        assert!(matches!(
+            authorise_session(&game_addr, &ping_bytes, &mut sessions, &policy, Instant::now()),
+            SessionAuth::Rejected("TOKEN_MISSING")
+        ));
+        let mut authed_ping = ping_bytes.to_vec();
+        authed_ping.extend_from_slice(&SESSION_TOKEN_MAGIC.to_le_bytes());
+        authed_ping.push(SESSION_TOKEN_VERSION);
+        authed_ping.extend_from_slice(&tok);
+        assert!(matches!(
+            authorise_session(&game_addr, &authed_ping, &mut sessions, &policy, Instant::now()),
+            SessionAuth::Authorised(_)
+        ));
     }
 }
