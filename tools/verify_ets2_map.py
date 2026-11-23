@@ -162,7 +162,15 @@ def main():
           f"nodes={len(src_nodes)} roads={len(src_roads)}")
 
     check("meta.cities count == 155", len(meta["cities"]) == 155, str(len(meta["cities"])))
-    check("meta.countries count == 36", len(meta["countries"]) == 36, str(len(meta["countries"])))
+    # 35 of the 36 source countries keep their label. Iceland is the single
+    # country whose label is dropped: this dataset has NO Iceland landmass at
+    # all (no roads, no nodes, no cities north of z = -64 000), so its label
+    # would float over open sea.
+    check("meta.countries count == 35 (Iceland dropped - no landmass in extract)",
+          len(meta["countries"]) == 35, str(len(meta["countries"])))
+    country_names = {str(c.get("name", "")).strip().lower() for c in meta["countries"]}
+    check("Iceland label is NOT in the metadata", "iceland" not in country_names,
+          ", ".join(sorted(n for n in country_names if "iceland" in n)) or "absent")
     check("meta.ncz count == 719", len(meta["ncz"]) == 719, str(len(meta["ncz"])))
 
     # ---------------------------------------------------------------- B

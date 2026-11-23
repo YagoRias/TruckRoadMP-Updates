@@ -39,13 +39,17 @@ $w = $r.Right - $r.Left
 $h = $r.Bottom - $r.Top
 
 # Click the "Harita" item in the left icon rail (fixed offset from the window
-# origin) so the map tab opens.
+# origin) so the map tab opens. Click twice: the first click can be consumed
+# by the window manager to give it focus.
 $px = $r.Left + 40
-$py = $r.Top + 227
+$py = $r.Top + 222
 [void][Win32]::SetCursorPos($px, $py)
-Start-Sleep -Milliseconds 250
-[Win32]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
-[Win32]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 300
+for ($i = 0; $i -lt 2; $i++) {
+    [Win32]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    [Win32]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+}
 Write-Host "Clicked the Harita nav item at $px,$py - waiting for the canvas..."
 Start-Sleep -Seconds 8
 

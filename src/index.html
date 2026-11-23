@@ -21,7 +21,7 @@
     <div class="splash-body">
       <div class="splash-brand-row">
         <span class="splash-brand-mark">
-          <img src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
+          <img src="assets/brand_mark.png" alt="TruckRoadMP" onerror="this.style.display='none';">
         </span>
         <div class="splash-title">
           TRUCKROADMP <span class="slash">/</span> <span data-i18n="splash_subtitle">YOLA HAZIRLANIYOR</span>
@@ -41,7 +41,7 @@
     <!-- Left Slim Vertical Icon Sidebar -->
     <aside class="trmp-sidebar">
       <div class="sidebar-emblem" title="TruckRoadMP">
-        <img class="sidebar-emblem-img" src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
+        <img class="sidebar-emblem-img" src="assets/brand_mark.png" alt="TruckRoadMP" onerror="this.style.display='none';">
       </div>
 
       <nav class="sidebar-nav" aria-label="Ana Menü">
@@ -158,7 +158,7 @@
                     <span id="selectorAtsDot" class="status-dot"></span>
                     <span id="selectorAtsStatusText" data-i18n="ats_not_installed">Kurulu değil · Yakında</span>
                   </div>
-                  <button id="btnOpenAts" class="btn-ghost-pill" onclick="handleAtsCardClick()">
+                  <button id="btnOpenAts" class="btn-ghost-pill" disabled aria-disabled="true" data-i18n="ats_coming_soon" title="Yakında">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     <span id="btnOpenAtsText" data-i18n="ats_coming_soon">Yakında</span>
                   </button>

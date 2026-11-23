@@ -31,10 +31,10 @@
     maxZ: 78000
   };
   // How much the landmass may overflow the canvas vertically on a wide window.
-  // 1.45 makes the continent fill ~85 % of a wide canvas while still keeping
-  // Oslo / Istanbul / Madrid on screen; on a squarer canvas the width limit
-  // kicks in and the landmass fills the frame completely.
-  const VIEW_VERTICAL_OVERFLOW = 1.45;
+  // 1.27 keeps the northern edge (Oslo, Stockholm, Copenhagen) on screen while
+  // the continent still fills the frame; on a squarer canvas the width limit
+  // kicks in and the landmass fills it completely.
+  const VIEW_VERTICAL_OVERFLOW = 1.27;
 
   // Local server probe ports (HAT 3: dual local port). Both are scanned so the
   // whichever one is actually running becomes the selectable (green) local entry.

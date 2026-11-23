@@ -880,26 +880,29 @@
     if (readyDot) readyDot.className = `status-dot ${activeOk ? 'online' : 'offline'}`;
     if (readyLabel) readyLabel.textContent = activeOk ? t('ready_to_play') : t('path_missing');
 
-    // ATS Selector card state
+    // ATS Selector card state.
+    //
+    // TruckRoadMP does not run an American Truck Simulator server yet, so the
+    // ATS entry is a TEASER: it always reads "Yakında" and the button stays
+    // disabled - even when ATS itself is installed on the machine.
     const atsCard = document.getElementById('selectorAtsCard');
     const atsDot = document.getElementById('selectorAtsDot');
     const atsStatus = document.getElementById('selectorAtsStatusText');
     const atsBtn = document.getElementById('btnOpenAts');
     const atsBtnTxt = document.getElementById('btnOpenAtsText');
-    if (atsOk) {
-      if (atsCard) atsCard.classList.remove('game-muted');
-      if (atsCard) atsCard.classList.add('game-active');
-      if (atsDot) atsDot.className = 'status-dot online';
-      if (atsStatus) atsStatus.textContent = t('ats_ready_installed');
-      if (atsBtn) atsBtn.className = 'btn-amber';
-      if (atsBtnTxt) atsBtnTxt.textContent = t('btn_open_ats');
-    } else {
-      if (atsCard) atsCard.classList.add('game-muted');
-      if (atsDot) atsDot.className = 'status-dot';
-      if (atsStatus) atsStatus.textContent = t('ats_not_installed');
-      if (atsBtn) atsBtn.className = 'btn-ghost-pill';
-      if (atsBtnTxt) atsBtnTxt.textContent = t('ats_coming_soon');
+    if (atsCard) {
+      atsCard.classList.add('game-muted');
+      atsCard.classList.remove('game-active');
     }
+    if (atsDot) atsDot.className = 'status-dot';
+    if (atsStatus) atsStatus.textContent = t('ats_coming_soon');
+    if (atsBtn) {
+      atsBtn.className = 'btn-ghost-pill';
+      atsBtn.disabled = true;
+      atsBtn.setAttribute('aria-disabled', 'true');
+      atsBtn.title = t('ats_coming_soon');
+    }
+    if (atsBtnTxt) atsBtnTxt.textContent = t('ats_coming_soon');
   }
 
   window.browseEts2Folder = async function () {

@@ -84,6 +84,13 @@ FAR_ZOOM_HUBS = {
 # (Madrid, Istanbul, ...) do not, and are therefore not painted on the canvas.
 CITY_BACKED_RADIUS_M = 3000.0
 
+# A country label counts as "on the map" when a real ETS 2 road lies within this
+# radius of its anchor. Country anchors are label positions that often sit well
+# off the coast (Portugal is 33 km from its nearest road, Spain 20 km), so the
+# radius is generous - but Iceland is 47 km away and has no landmass at all in
+# this extract, so its label is dropped instead of floating over open sea.
+COUNTRY_BACKED_RADIUS_M = 40000.0
+
 # Supplementary major ETS 2 DLC cities from ETS 2 mileage targets / known city defs
 # when not present in the base europe-cities.json extract
 SUPPLEMENTARY_CITIES = [
@@ -376,13 +383,21 @@ def build_road_index(roads: list, nodes_by_uid: dict, cell: float = 2000.0):
     return index, cell
 
 
-def nearest_road_distance(index: dict, cell: float, wx: float, wz: float) -> float:
-    """Distance from a world point to the closest real ETS 2 road endpoint."""
+def nearest_road_distance(index: dict, cell: float, wx: float, wz: float,
+                          max_radius_m: float | None = None) -> float:
+    """Distance from a world point to the closest real ETS 2 road endpoint.
+
+    `max_radius_m` widens the cell neighbourhood. The default (7x7 cells) is
+    tuned for city anchors, where a 14 km horizon is plenty; country anchors
+    are label positions that can sit tens of kilometres offshore, so they need
+    a much wider horizon.
+    """
+    rings = 3 if max_radius_m is None else max(3, int(math.ceil(max_radius_m / cell)))
     gx = int(math.floor(wx / cell))
     gz = int(math.floor(wz / cell))
     best = float("inf")
-    for nx in range(gx - 3, gx + 4):
-        for nz in range(gz - 3, gz + 4):
+    for nx in range(gx - rings, gx + rings + 1):
+        for nz in range(gz - rings, gz + rings + 1):
             for (px, pz) in index.get((nx, nz), ()):  # noqa: E501
                 d = math.hypot(px - wx, pz - wz)
                 if d < best:
@@ -692,21 +707,42 @@ def main():
     if unbacked:
         print(f"    no map content at (kept in sidebar, not drawn on canvas): {unbacked}")
 
+    # Country labels.
+    #
+    # A country label is only drawn when this extract actually contains road
+    # content for it. This dump holds the base European map only, so Iceland
+    # (and the paid Iberia / Baltic / Balkans / Going-East regions) are absent:
+    # their anchors point at open sea and a floating label reads as a broken
+    # map. Everything within COUNTRY_BACKED_RADIUS_M of a real road keeps its
+    # label, exactly like the reference build.
     countries_meta = []
+    skipped_countries = []
     for co in countries:
+        cx_raw = float(co["x"])
+        cz_raw = float(co["y"])
+        dist = nearest_road_distance(road_index, road_cell, cx_raw, cz_raw,
+                                      max_radius_m=COUNTRY_BACKED_RADIUS_M)
+        if dist > COUNTRY_BACKED_RADIUS_M:
+            skipped_countries.append(str(co.get("name", "")))
+            continue
         # ETS 2 places some country labels outside the drivable landmass
-        # (e.g. Iceland / Portugal sit in the ocean by design). Those anchors
-        # fall outside the calibrated map rectangle and would never be drawn,
-        # so clamp them onto the map edge — the label stays reachable and the
+        # (e.g. Portugal sits in the ocean by design). Those anchors fall
+        # outside the calibrated map rectangle and would never be drawn, so
+        # clamp them onto the map edge - the label stays reachable and the
         # watermark still reads as the correct country.
-        cx = min(MAX_X, max(MIN_X, float(co["x"])))
-        cz = min(MAX_Z, max(MIN_Z, float(co["y"])))
+        cx = min(MAX_X, max(MIN_X, cx_raw))
+        cz = min(MAX_Z, max(MIN_Z, cz_raw))
         countries_meta.append({
             "name": str(co.get("name", "")).strip(),
             "code": str(co.get("code", "")).strip(),
             "x": round(cx, 1),
             "z": round(cz, 1),
         })
+    if skipped_countries:
+        print(
+            f"  Country labels without road content in this extract (not drawn): "
+            f"{sorted(skipped_countries)}"
+        )
 
     ncz_zones = parse_ncz_zones(TRMP_BIN_DIR / "ncz_zones.txt", min_spacing_m=260.0)
 
