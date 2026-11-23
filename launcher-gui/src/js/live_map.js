@@ -13,11 +13,28 @@
     height: 4096
   };
 
-  const DEFAULT_CAM_X = -4000;
-  const DEFAULT_CAM_Z = -2000;
-  const DEFAULT_ZOOM = 1.15;
+  const DEFAULT_CAM_X = 3000;
+  const DEFAULT_CAM_Z = 2000;
+  const DEFAULT_ZOOM = 1.0;
   const MIN_ZOOM = 0.55;
   const MAX_ZOOM = 28.0;
+
+  // The calibrated raster is a 160 km SQUARE that carries a wide sea margin.
+  // Framing the whole square leaves the continent floating in the middle of the
+  // canvas, so the view scale is derived from the real European LANDMASS
+  // extent instead - the map then fills the frame the way the reference build
+  // does. The world <-> raster-pixel calibration itself is untouched.
+  const VIEW_BOUNDS = {
+    minX: -61000,
+    maxX: 68000,
+    minZ: -64500,
+    maxZ: 78000
+  };
+  // How much the landmass may overflow the canvas vertically on a wide window.
+  // 1.45 makes the continent fill ~85 % of a wide canvas while still keeping
+  // Oslo / Istanbul / Madrid on screen; on a squarer canvas the width limit
+  // kicks in and the landmass fills the frame completely.
+  const VIEW_VERTICAL_OVERFLOW = 1.45;
 
   // Local server probe ports (HAT 3: dual local port). Both are scanned so the
   // whichever one is actually running becomes the selectable (green) local entry.
@@ -260,10 +277,12 @@
   }
 
   function getViewScale(width, height) {
-    const b = assets.bounds;
-    const spanX = b.maxX - b.minX;
-    const spanZ = b.maxZ - b.minZ;
-    const baseScale = Math.min(width / spanX, height / spanZ) * 1.12;
+    const spanX = VIEW_BOUNDS.maxX - VIEW_BOUNDS.minX;
+    const spanZ = VIEW_BOUNDS.maxZ - VIEW_BOUNDS.minZ;
+    // Fit the European landmass: width-limited, but allowed to overflow the
+    // canvas vertically a little so a wide window still shows the whole
+    // continent instead of a small island in the middle of the frame.
+    const baseScale = Math.min(width / spanX, (height * VIEW_VERTICAL_OVERFLOW) / spanZ);
     return baseScale * state.zoom;
   }
 

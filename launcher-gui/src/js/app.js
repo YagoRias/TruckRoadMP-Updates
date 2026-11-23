@@ -420,19 +420,32 @@
     if (showcaseStage) mountDeferredBackgrounds(showcaseStage);
 
     const logoImg = document.getElementById('showcaseLogoImg');
-    const titleFallback = document.getElementById('showcaseTitleFallback');
+    const logoImgAts = document.getElementById('showcaseLogoImgAts');
+    const showcaseBg = document.getElementById('showcaseBgLayer');
     const launchText = document.getElementById('btnLaunchGameText');
     const t = window.t || ((k) => k);
 
     if (appState.selectedGame === 'ats') {
+      // ATS gets the official ATS logo image - no plain text, same as HaulMP.
       if (logoImg) logoImg.style.display = 'none';
-      if (titleFallback) titleFallback.style.display = 'block';
+      if (logoImgAts) logoImgAts.style.display = 'block';
+      // The American truck is mirrored so it faces the same way as the reference.
+      if (showcaseBg) {
+        showcaseBg.classList.add('cine-mirror');
+        showcaseBg.setAttribute('data-bg', 'assets/cinematic_ats.webp');
+        showcaseBg.dataset.bgMounted = '0';
+      }
       if (launchText && !appState.inGame && !appState.isLaunching) {
         launchText.textContent = t('btn_launch_ats');
       }
     } else {
       if (logoImg) logoImg.style.display = 'block';
-      if (titleFallback) titleFallback.style.display = 'none';
+      if (logoImgAts) logoImgAts.style.display = 'none';
+      if (showcaseBg) {
+        showcaseBg.classList.remove('cine-mirror');
+        showcaseBg.setAttribute('data-bg', appState.selectedBackground || 'assets/truck_scania_branded.webp');
+        showcaseBg.dataset.bgMounted = '0';
+      }
       if (launchText && !appState.inGame && !appState.isLaunching) {
         launchText.textContent = t('btn_launch_ets2');
       }

@@ -20,18 +20,9 @@
     </div>
     <div class="splash-body">
       <div class="splash-brand-row">
-        <svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="trmpSplashGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#F59E0B"/>
-              <stop offset="100%" stop-color="#EA580C"/>
-            </linearGradient>
-          </defs>
-          <rect x="2" y="2" width="36" height="36" rx="10" fill="url(#trmpSplashGrad)"/>
-          <path d="M12 30L16.2 10H23.8L28 30H23.2L21.3 20.5H18.7L16.8 30H12Z" fill="#0B0D11"/>
-          <rect x="18.9" y="12.5" width="2.2" height="4.2" rx="1" fill="#F8FAFC"/>
-          <rect x="18.9" y="23.2" width="2.2" height="4.5" rx="1" fill="#F8FAFC"/>
-        </svg>
+        <span class="splash-brand-mark">
+          <img src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
+        </span>
         <div class="splash-title">
           TRUCKROADMP <span class="slash">/</span> <span data-i18n="splash_subtitle">YOLA HAZIRLANIYOR</span>
         </div>
@@ -96,7 +87,6 @@
       <!-- Custom Frameless Top Titlebar -->
       <header class="trmp-titlebar">
         <div class="titlebar-brand">
-          <img class="brand-mark" src="assets/app_icon_tr.png" alt="TruckRoadMP" onerror="this.style.display='none';">
           <span class="brand-wordmark">TruckRoad<span class="accent">MP</span></span>
           <span id="titlebarVersionBadge" class="version-badge">v0.3.15</span>
         </div>
@@ -157,14 +147,13 @@
               <!-- American Truck Simulator -->
               <div id="selectorAtsCard" class="game-card-split game-muted">
                 <div class="cine-root">
-                  <div id="selectorAtsBg" class="game-card-bg cine-bg" style="background-image:url('assets/cinematic_ats.webp');"></div>
+                  <div id="selectorAtsBg" class="game-card-bg cine-bg cine-mirror" style="background-image:url('assets/cinematic_ats.webp');"></div>
                   <div class="cine-grain"></div>
                   <div class="cine-sweep"></div>
                 </div>
                 <div class="game-card-scrim"></div>
                 <div class="game-card-content">
-                  <div class="game-emblem-sub">AMERICAN TRUCK</div>
-                  <div class="game-emblem-title">SIMULATOR</div>
+                  <img class="game-logo-img" src="assets/ats_logo.png" alt="American Truck Simulator" onerror="this.style.display='none';">
                   <div class="game-live-meta">
                     <span id="selectorAtsDot" class="status-dot"></span>
                     <span id="selectorAtsStatusText" data-i18n="ats_not_installed">Kurulu değil · Yakında</span>
@@ -188,7 +177,7 @@
 
               <div class="showcase-content">
                 <img id="showcaseLogoImg" class="game-logo-img" src="assets/ets2_logo.png" alt="Euro Truck Simulator 2" onerror="this.style.display='none';">
-                <div id="showcaseTitleFallback" class="game-emblem-title" style="display:none;">AMERICAN TRUCK SIMULATOR</div>
+                <img id="showcaseLogoImgAts" class="game-logo-img" src="assets/ats_logo.png" alt="American Truck Simulator" style="display:none;" onerror="this.style.display='none';">
 
                 <div class="showcase-ready-row">
                   <span id="showcaseReadyDot" class="status-dot online"></span>
